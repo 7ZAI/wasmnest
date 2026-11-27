@@ -5,7 +5,7 @@
 <h1 align="center">WasmNest</h1>
 
 <p align="center">
-  <strong>你的工具，住进你的巢。</strong><br>
+  <strong>你的应用，由你构建。</strong><br>
   双端 Wasm 应用宿主 —— 能力即权限，宿主保持极简。
 </p>
 
@@ -208,15 +208,19 @@ WasmNest 由四个平级仓库组成，默认按同场（sibling）布局摆放�
 | 业务应用 | 插件 id | 端 | 能力 |
 | --- | --- | --- | --- |
 | [**BedCode**](https://github.com/7ZAI/wasmnest-apps/tree/dev/apps/bedcode) | `com.wasmnest.bedcode` | 桌面 + 移动 | 终端会话中心：配对与信任、会话编排、任务队列与 Agent 集成；移动端为远程终端控制端 |
-| [**AI Chatbox**](https://github.com/7ZAI/wasmnest-apps/tree/dev/apps/ai-chatbox) | `com.wasmnest.ai-chatbox` | 桌面 + 移动 | 多供应商 AI 对话：流式输出、多会话管理、JSONL 对话日志 |
+| [**News**](https://github.com/7ZAI/wasmnest-apps/tree/dev/apps/news) | `com.wasmnest.news` | 桌面 + 移动 | 个人新闻聚合：按源与圈子汇集 24 小时内的信息条；今日 / 圈子 / 实时 / 收藏 / 热榜五段切换 |
 | [**File Transfer**](https://github.com/7ZAI/wasmnest-apps/tree/dev/apps/file-transfer) | `com.wasmnest.file-transfer` | 桌面 + 移动 | 内网对端发现与双向文件传输：队列、暂停 / 恢复、断点续传、共享目录 |
 | [**烂笔头**](https://github.com/7ZAI/wasmnest-apps/tree/dev/apps/lanbitou) | `com.wasmnest.lanbitou` | 桌面 | 轻量级 Markdown 记事本：纯文本编辑 + 实时预览、自动保存、时间分隔符、系统剪贴板集成 |
+
+> AI Chatbox 不再随宿主安装包分发，保留为应用开发范例（worker / 多语言 wasm 测试工程）；产品默认 AI 助手由 Nest 助手承担。应用仓仍独立发布，用户可通过应用安装入口自行安装。
 
 **系统服务**不进多任务卡，入口已收敛到「服务管理」页（桌面 / 移动），关闭入口为服务管理页（桌面「停止服务」）/ 应用详情页（移动）的「停用」。
 
 | 系统服务 | 插件 id | 端 | 能力 |
 | --- | --- | --- | --- |
 | [**Monitor**](https://github.com/7ZAI/wasmnest-apps/tree/dev/servers/monitor) | `com.wasmnest.monitor` | 桌面 + 移动 | 运行监控：只读查看已加载 wasm 应用的运行时指标 |
+| [**Nest 助手**](https://github.com/7ZAI/wasmnest-apps/tree/dev/servers/assistant) | `com.wasmnest.assistant` | 桌面 + 移动 | 系统级个人助手：情感陪伴对话 + 应用调度执行；本地加密存储记忆与密钥；工具按风险分级确认 |
+| [**Speech**](https://github.com/7ZAI/wasmnest-apps/tree/dev/servers/speech) | `com.wasmnest.speech` | 桌面 + 移动 | 语音识别服务：本地 host-stt（whisper.cpp）离线识别与远端供应商调度，支持模型管理 / 通道探测 / 元数据记录 |
 | [**Auth Center**](https://github.com/7ZAI/wasmnest-apps/tree/dev/servers/auth-center) | `com.wasmnest.auth-center` | 桌面 | 认证中心：本机入站连接的唯一裁决者（fail-closed）；配对码 / QR / 信任 / 认证策略 / 生物凭证 |
 | [**网络配置中心**](https://github.com/7ZAI/wasmnest-apps/tree/dev/servers/net-config) | `com.wasmnest.net-config` | 桌面 | 穿透配置的跨应用唯一真源：一处导入中继地址、按插件维护「是否允许外网」注册表、部署文本生成与地址校验；唯一例外是只读连通性探测（tunnel:probe） |
 

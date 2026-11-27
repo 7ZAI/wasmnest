@@ -11,10 +11,10 @@
   3. `contract.version` == `../wasmnest-lib/wasmnest-contract/src/lib.rs` 的 `PACKAGE_VERSION`（`wasmnest:plugin` 公共轴）；
   3b. `contract.packages` == 双端生成物里出现过的**全部** WIT 包 → 版本（并集；同名包双版本即红），且 `packages['wasmnest:plugin']` == `contract.version`（ADR 0061 逐包兼容判据的真源）；
   4. `contract.witSha256` == 双端组合 WIT 产物指纹（`node scripts/check-release-manifest.mjs --print-hash` 重算）；
-  5. `apps` 段覆盖应用仓**全部** `apps/<slug>/<end>/plugin.json`（end 感知，`ends.<end>.artifact` == 该端 `rustLibrary + '.wasm'`）；每个 app 必填 `version`（semver），`ends.desktop` 必填 `package`（`<slug>-desktop-v<version>.zip`，应用仓 `app-release.yml` 的固定命名）与 `sha256`（64 位 hex）—— 发布时由 `scripts/vendor-apps.mjs` 按这两项下载并校验成品包；
+  5. `apps` 段覆盖应用仓**全部随包应用**——`apps/<slug>/<end>/plugin.json` 与 `servers/<slug>/<end>/plugin.json`（end 感知，`ends.<end>.artifact` == 该端 `rustLibrary + '.wasm'`）；每个 app 必填 `version`（semver），`ends.desktop` 必填 `package`（`<slug>-desktop-v<version>.zip`，应用仓 `app-release.yml` 的固定命名）与 `sha256`（64 位 hex）—— 发布时由 `scripts/vendor-apps.mjs` 按这两项下载并校验成品包。**不随宿主安装包分发**的应用登记在顶层 `unbundledApps`（当前 `com.wasmnest.ai-chatbox`：作为 apps 开发范例保留——worker / 多语言 wasm 测试工程参考，默认不自动构建；产品默认 AI 助手由 Nest 助手承担；vendor 不下载）；`apps` 与 `unbundledApps` 必须覆盖应用仓全部端、互斥，且不得指向不存在的应用（缺登记 / 多写即红）；
   6. `repos.apps.tag` == 应用仓 HEAD 精确 tag（发布装配口径）；
   7. `hostRuntime` 段（宿主运行时独立版本线）：`version` 为 semver；`sourceCommit` 为 40 位 hex；`libTag` / `witVersion` / `sdkVersion` / `mountContract` 分别等于 `repos.lib.tag` / `contract.version` / 桌面 SDK 版本 / 宿主 `MOUNT_CONTRACT`。`artifacts` 字段**已退役**（2026-10-28：平台仓不再构建 / 发布任何 tar.gz，机器工件线 `host-release.yml` 与其回写脚本已删除）；字段残留即红（退役面 fail-visible），分发改走终端用户安装包。
-- **什么时候必须动它**：新增 / 改名 / 停用应用或变更 `rustLibrary`；WIT / 契约版本变更；能力仓指针移动；发布版本号变更。改动后跑 `pnpm run check:manifest`。
+- **什么时候必须动它**：新增 / 改名 / 停用应用或变更 `rustLibrary`；应用在「随包 / 不随包」之间移动（同步 `apps` 段与 `unbundledApps`）；WIT / 契约版本变更；能力仓指针移动；发布版本号变更。改动后跑 `pnpm run check:manifest`。
 
 ## 2. WIT / 契约真源链
 
@@ -137,12 +137,18 @@
 
 > 应用版本是**清单字段**，不是「latest」：任何一个 app 发版，都要把平台清单里该 app 的
 > `version` + `sha256`（+ `package`）同批更新，否则 `vendor` 会因 sha 不符直接红。
+>
+> **不随包应用**（`unbundledApps`，当前 `com.wasmnest.ai-chatbox`：apps 开发范例，
+> worker / 多语言 wasm 测试工程参考，默认不自动构建）不进入 `apps` 段，vendor 计划
+> 不会下载它；应用仓仍独立发布，用户可从应用安装入口自行安装。
+> `apps` 与 `unbundledApps` 的并集必须覆盖应用仓全部端，二者交集即红（见 §1 判据 5）。
 
 移动端**不走 vendor**：应用仓 `app-release` 只产出 desktop zip，`apps.<id>.ends.mobile`
 只有 `artifact`（无 `package` / `sha256`）。`android` job 按清单 `repos.apps.tag` 检出应用仓
 源码，由 APK 的 `beforeBuildCommand`（`pnpm run build:all` → `plugins:build`）现场构建移动
 插件（wasm32-unknown-unknown + componentize）到 `resources/plugins/mobile/` 再打进 APK assets；
-随包范围仍由清单 `ends.mobile` 决定，空壳判据 = APK 内至少一个 `assets/resources/plugins/**/plugin.json`。
+随包范围为应用仓全部 mobile 工程减去 `unbundledApps`（当前排除 `com.wasmnest.ai-chatbox`），
+空壳判据 = APK 内至少一个 `assets/resources/plugins/**/plugin.json`。
 
 ### 7.2 `latest.json`（自动升级入口）
 

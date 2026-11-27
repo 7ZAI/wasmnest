@@ -61,13 +61,7 @@ const ROOT = resolve(__dirname, '..')
  */
 export const PLUGIN_WATCH_CMDS = [
   {
-    slug: 'ai-chatbox',
-    id: 'com.wasmnest.ai-chatbox',
-    args: ['scripts/build.js', '--watch'],
-    // 票 03 起桌面插件统一 wasm32-wasip3（cdylib 直出 Component，免 componentize）
-    wasmFile: 'rust/target/wasm32-wasip3/release/wasmnest_plugin_ai_chatbox.wasm',
-  },
-  {
+
     // bedcode（bedcode）：前端挂载包在 dev 期**不参与 watch**——它的整包
     // 构建最重（实测 ~20s），且每次写入 resources 都会让宿主重启一次。改了它的 UI
     // 请单独重建：`pnpm run plugins:build` 或该目录 `node scripts/build.js --frontend-only`。

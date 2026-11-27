@@ -17,9 +17,12 @@
  *     `wasmnest-{desktop,mobile}/packages/plugin-sdk-{desktop,mobile}/rust/wit/**` 全部文件
  *     按仓内相对路径升序，逐文件喂 `relpath \0 content \0` 的 sha256（十六进制）；
  *     `--print-hash` 打印当前值（bump WIT 后用它更新 manifest）；
- *  5. `apps` 段覆盖应用仓全部 `apps/<slug>/<end>/plugin.json`（end 感知：同一 plugin id
- *     可双端各一份，`ends.<end>.artifact` 必须等于该端 `rustLibrary` + `.wasm`；
- *     清单多写 / 少写一个端都红）；
+ *  5. `apps` 段覆盖应用仓全部**随包**应用（end 感知：同一 plugin id 可双端各一份，
+ *     `ends.<end>.artifact` 必须等于该端 `rustLibrary` + `.wasm`）；`unbundledApps`
+ *     显式登记不随宿主安装包分发的应用（当前 ai-chatbox：作为 apps 开发范例保留，
+ *     默认不自动构建；产品默认 AI 助手由 Nest 助手承担）——
+ *     apps 段与 unbundledApps 必须覆盖应用仓全部端、互斥，且不得指向不存在的应用
+ *     （新增应用漏登记 / 退役应用残留都红，不静默漏包）；
  *  6. `repos.apps.tag` == 应用仓 HEAD 的精确 tag（应用仓不是 git 仓时打印显式 skip，
  *     计 warning 但不失败——本地快照布局用；发布装配必须是 git checkout）；
  *  7. `hostRuntime` 段（CONTRACT §2.3）：必填字段齐全、version 为 semver、sourceCommit 为
@@ -270,6 +273,16 @@ export function runManifestCheck({ root = ROOT } = {}) {
     '缺 contract.packages（ADR 0061：全包 → 版本映射）',
   )
   requireField(manifest.apps && Object.keys(manifest.apps).length > 0, '缺 apps 段（或为空）')
+  const unbundledApps = manifest.unbundledApps
+  if (unbundledApps !== undefined) {
+    if (!Array.isArray(unbundledApps) || unbundledApps.length === 0) {
+      fail('unbundledApps 必须是非空数组（不随宿主安装包分发的应用 id 清单）')
+    } else if (unbundledApps.some((id) => typeof id !== 'string' || id === '')) {
+      fail('unbundledApps 每项必须是非空 plugin id 字符串')
+    } else if (new Set(unbundledApps).size !== unbundledApps.length) {
+      fail('unbundledApps 含重复 plugin id')
+    }
+  }
 
   const pkgJson = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
   requireField(
@@ -394,11 +407,29 @@ export function runManifestCheck({ root = ROOT } = {}) {
       }
     }
 
+    // 不随包应用（当前 ai-chatbox，作为 apps 开发范例保留）：必须显式登记，防止
+    // 「新增应用忘登记」静默漏包；与 apps 段互斥，防止同一应用既下载成品包又声明不随包。
+    const unbundled = new Set(
+      Array.isArray(manifest.unbundledApps)
+        ? manifest.unbundledApps.filter((id) => typeof id === 'string' && id !== '')
+        : [],
+    )
+    for (const id of unbundled) {
+      if (manifest.apps?.[id]) {
+        fail(`plugin id ${id} 同时出现在 apps 与 unbundledApps（随包与不随包只能二选一）`)
+      }
+      if (!actual.has(id)) {
+        fail(`unbundledApps 多写 plugin id ${id}（应用仓不存在）`)
+      }
+    }
+
     for (const [id, { group, slug, ends }] of actual) {
       const entry = manifest.apps[id]
       if (!entry) {
+        if (unbundled.has(id)) continue
         fail(
-          `manifest.apps 缺 plugin id ${id}（应用仓 ${group}/${slug}，端 ${[...ends.keys()].join('/')}）`,
+          `manifest.apps 缺 plugin id ${id}（应用仓 ${group}/${slug}，端 ${[...ends.keys()].join('/')}）；` +
+            '随包应用登记到 apps 段，不随宿主打包的登记到 unbundledApps',
         )
         continue
       }
@@ -514,7 +545,8 @@ if (isMain) {
   const hostRuntime = manifest.hostRuntime
   console.log(
     `[manifest] ok：product=${manifest.product} lib=${manifest.repos.lib.tag} apps=${manifest.repos.apps.tag} ` +
-      `contract=${manifest.contract.package}@${manifest.contract.version}（${Object.keys(manifest.apps).length} app id） ` +
+      `contract=${manifest.contract.package}@${manifest.contract.version}（${Object.keys(manifest.apps).length} 随包 app id，` +
+      `${manifest.unbundledApps?.length ?? 0} unbundled） ` +
       `host=${hostRuntime.version}`,
   )
 }

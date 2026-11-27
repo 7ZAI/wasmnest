@@ -399,7 +399,7 @@ SAF 选择器、系统通知）仍需真机验证。首次运行自动安装 dev
 | SDK 模板 | `wasmnest-mobile/packages/plugin-sdk-mobile/template/` |
 | SDK 浏览器开发环境 | `wasmnest-mobile/packages/plugin-sdk-mobile/dev-shell/` |
 | 插件宿主 | `wasmnest-mobile/src-tauri/src/plugin/`（manager / loader / downloader / wasm_runtime / wasm_host / registry / commands / storage / transfer / saf_io / saf_path / fs_auth / approval / message_bus / validation / android_plugins） |
-| 内置 wasm 应用 | 应用仓 `../wasmnest-apps/apps/{ai-chatbox,bedcode,file-transfer,monitor}`（`bedcode` 目录 = 显示名 BedCode，插件 id `com.wasmnest.bedcode`） |
+| 内置 wasm 应用 | 应用仓 `../wasmnest-apps/apps/{bedcode,file-transfer,news}` + `servers/{monitor,speech,assistant}`（`bedcode` 目录 = 显示名 BedCode，插件 id `com.wasmnest.bedcode`；`ai-chatbox` 为开发范例、不随包） |
 | 应用管理页 | `wasmnest-mobile/src/shell/components/screens/ShellAppsScreen.vue`（壳内系统屏） |
 | 前端插件运行时 | `wasmnest-mobile/src/plugin/`（loader / registry / context / commands / events / permission / shared-runtime / routes / dialog-host / components） |
 | 宿主壳（平台机制） | `wasmnest-mobile/src/shell/`（运行面挂载 / 权限总览与审批 / 通知栏 / 设置）——壳内不落业务页面（ADR 0046） |

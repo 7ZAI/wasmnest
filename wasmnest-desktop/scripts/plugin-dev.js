@@ -20,7 +20,12 @@ const __dirname = dirname(__filename)
 const ROOT = resolve(__dirname, '..')
 const IS_WIN = platform() === 'win32'
 
-// 插件配置 — `slug` 经 app-paths 解析到应用仓工程目录（<appsRoot>/apps/<slug>/desktop）
+// 插件配置 — `slug` 经 app-paths 解析到应用仓工程目录
+// （<appsRoot>/<group>/<slug>/desktop；group = apps 产品应用 / servers 服务型 wasm）
+//
+// ai-chatbox 是 apps 开发范例（worker / 多语言 wasm 后端与测试工程），不默认随包；
+// 仍保留在单应用 dev 注册表中，显式 `--plugin com.wasmnest.ai-chatbox` 可启动范例的
+// watch 构建（默认 `plugins:dev` 仍构建 bedcode）。
 const PLUGINS = {
   'com.wasmnest.ai-chatbox': {
     slug: 'ai-chatbox',
@@ -43,6 +48,28 @@ const PLUGINS = {
   'com.wasmnest.bedcode': {
     slug: 'bedcode',
     frontendRetired: true,
+  },
+  'com.wasmnest.news': {
+    slug: 'news',
+  },
+  'com.wasmnest.lanbitou': {
+    slug: 'lanbitou',
+  },
+  'com.wasmnest.speech': {
+    group: 'servers',
+    slug: 'speech',
+  },
+  'com.wasmnest.auth-center': {
+    group: 'servers',
+    slug: 'auth-center',
+  },
+  'com.wasmnest.net-config': {
+    group: 'servers',
+    slug: 'net-config',
+  },
+  'com.wasmnest.assistant': {
+    group: 'servers',
+    slug: 'assistant',
   },
 }
 

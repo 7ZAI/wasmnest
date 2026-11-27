@@ -5,7 +5,7 @@
 <h1 align="center">WasmNest</h1>
 
 <p align="center">
-  <strong>Your tools. Your nest. Your rules.</strong><br>
+  <strong>Your apps. Built by you.</strong><br>
   A dual-end Wasm app host — capability is permission, the host stays thin.
 </p>
 
@@ -165,15 +165,19 @@ Releases currently cover Windows, Linux and Android; macOS / iOS are not part of
 | Business app | Plugin id | Ends | Capability |
 | --- | --- | --- | --- |
 | [**BedCode**](https://github.com/7ZAI/wasmnest-apps/tree/dev/apps/bedcode) | `com.wasmnest.bedcode` | desktop + mobile | Terminal session center: pairing and trust, session orchestration, task queue and agent integration; the mobile side is a remote terminal controller |
-| [**AI Chatbox**](https://github.com/7ZAI/wasmnest-apps/tree/dev/apps/ai-chatbox) | `com.wasmnest.ai-chatbox` | desktop + mobile | Multi-provider AI chat: streaming output, multi-session management, JSONL conversation logs |
+| [**News**](https://github.com/7ZAI/wasmnest-apps/tree/dev/apps/news) | `com.wasmnest.news` | desktop + mobile | Personal news aggregator: items from the last 24 hours by source and circle; Today / Circles / Live / Saved / Trending sections |
 | [**File Transfer**](https://github.com/7ZAI/wasmnest-apps/tree/dev/apps/file-transfer) | `com.wasmnest.file-transfer` | desktop + mobile | LAN peer discovery and bidirectional file transfer: queues, pause/resume, resumable transfers, shared directories |
 | [**Lanbitou**](https://github.com/7ZAI/wasmnest-apps/tree/dev/apps/lanbitou) | `com.wasmnest.lanbitou` | desktop | Lightweight Markdown notepad: plain-text editing with live preview, auto-save, time-based separators, system clipboard integration |
+
+> AI Chatbox is no longer bundled with the host installer and is kept as an app development reference (worker / multi-language wasm test project); the Nest assistant is the default AI assistant. The apps repo still publishes it independently, and users can install it from the app installation entry.
 
 **System services** do not appear in the task switcher; the only close entry is "Disable" on the app management page (desktop) / app details page (mobile).
 
 | System service | Plugin id | Ends | Capability |
 | --- | --- | --- | --- |
 | [**Monitor**](https://github.com/7ZAI/wasmnest-apps/tree/dev/servers/monitor) | `com.wasmnest.monitor` | desktop + mobile | Runtime monitoring: read-only runtime metrics for loaded wasm apps |
+| [**Nest Assistant**](https://github.com/7ZAI/wasmnest-apps/tree/dev/servers/assistant) | `com.wasmnest.assistant` | desktop + mobile | System-level personal assistant: companion chat plus app orchestration; locally encrypted memory and keys; risk-tiered tool confirmation |
+| [**Speech**](https://github.com/7ZAI/wasmnest-apps/tree/dev/servers/speech) | `com.wasmnest.speech` | desktop + mobile | Speech recognition service: offline local host-stt (whisper.cpp) plus remote provider dispatch, with model management / channel probing / metadata records |
 | [**Auth Center**](https://github.com/7ZAI/wasmnest-apps/tree/dev/servers/auth-center) | `com.wasmnest.auth-center` | desktop | Authentication center: the sole fail-closed authority for inbound connections; pairing codes / QR / trust / auth policy / biometric credentials |
 | [**Net Config**](https://github.com/7ZAI/wasmnest-apps/tree/dev/servers/net-config) | `com.wasmnest.net-config` | desktop | Network configuration center (T18): the single source of truth for tunneling config across apps — one place to import relay addresses, a per-plugin "allow WAN" registry, deployment text generation and address validation; the only exception is the read-only connectivity probe (tunnel:probe) |
 

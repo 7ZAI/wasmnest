@@ -194,18 +194,12 @@ const PKG_MGR_CLI =
  * 应用源码自三仓拆分起住独立应用仓：`<WASMNEST_APPS_ROOT 或兄弟目录>/apps/<slug>/mobile`
  * （spec §5-E7），路径统一经 `scripts/app-paths.mjs` 解析；`--resources-dir` 用绝对路径
  * （本端资源目录），不再依赖「相对插件目录」的旧深度。
+ *
+ * 不随宿主安装包分发的 ai-chatbox（apps 开发范例，产品默认 AI 助手由 Nest 助手承担）
+ * 不在此表：默认 dev 不 watch、不补建；需要范例时用
+ * `node scripts/plugin-build.js --plugin com.wasmnest.ai-chatbox` 显式构建。
  */
 const PLUGIN_WATCH_CMDS = [
-  {
-    slug: 'ai-chatbox',
-    id: 'com.wasmnest.ai-chatbox',
-    args: [
-      resolve(ROOT, 'packages/plugin-sdk-mobile/bin/cli.js'),
-      'build', '--watch',
-      '--resources-dir', resolve(ROOT, 'src-tauri/resources/plugins/mobile'),
-    ],
-    wasmFile: 'rust/target/wasm32-unknown-unknown/release/wasmnest_plugin_ai_chatbox.wasm',
-  },
   {
     slug: 'bedcode',
     id: 'com.wasmnest.bedcode',
@@ -227,6 +221,19 @@ const PLUGIN_WATCH_CMDS = [
     wasmFile: 'rust/target/wasm32-unknown-unknown/release/wasmnest_plugin_file_transfer.wasm',
   },
   {
+    // News：双端单产物（应用级 `apps/news/rust` 共享 crate，wasm32-unknown-unknown +
+    // componentize），WASM 由 plugin-build.js 的共享 rust 分支构建。wasmFile 只被
+    // ensurePluginWasm 取 basename() 定位 resources 产物，路径不参与查找。
+    slug: 'news',
+    id: 'com.wasmnest.news',
+    args: [
+      resolve(ROOT, 'packages/plugin-sdk-mobile/bin/cli.js'),
+      'build', '--watch',
+      '--resources-dir', resolve(ROOT, 'src-tauri/resources/plugins/mobile'),
+    ],
+    wasmFile: 'target/wasm-apps/wasm32-unknown-unknown/release/wasmnest_plugin_news.wasm',
+  },
+  {
     // Monitor：只读运行指标看板，自有 rust（非共享 crate），走与其他移动插件同一条
     // watch 闭环（前端改动 → SDK CLI 重建 → resources；WASM 走 ensurePluginWasm()
     // 的缺失 / 陈旧补建，补建经 scripts/plugin-build.js 委派 SDK CLI --rust-only）。
@@ -241,6 +248,31 @@ const PLUGIN_WATCH_CMDS = [
       '--resources-dir', resolve(ROOT, 'src-tauri/resources/plugins/mobile'),
     ],
     wasmFile: 'rust/target/wasm32-unknown-unknown/release/wasmnest_plugin_monitor.wasm',
+  },
+  {
+    // Speech（服务型 wasm，L2）：工程住应用仓 `servers/` 分组，自有 rust。
+    group: 'servers',
+    slug: 'speech',
+    id: 'com.wasmnest.speech',
+    args: [
+      resolve(ROOT, 'packages/plugin-sdk-mobile/bin/cli.js'),
+      'build', '--watch',
+      '--resources-dir', resolve(ROOT, 'src-tauri/resources/plugins/mobile'),
+    ],
+    wasmFile: 'rust/target/wasm32-unknown-unknown/release/wasmnest_plugin_speech.wasm',
+  },
+  {
+    // Nest 助手（服务型 wasm，L2）：工程住应用仓 `servers/assistant`，双端单产物
+    // （共享 rust crate + componentize），构建路径同 news。
+    group: 'servers',
+    slug: 'assistant',
+    id: 'com.wasmnest.assistant',
+    args: [
+      resolve(ROOT, 'packages/plugin-sdk-mobile/bin/cli.js'),
+      'build', '--watch',
+      '--resources-dir', resolve(ROOT, 'src-tauri/resources/plugins/mobile'),
+    ],
+    wasmFile: 'target/wasm-apps/wasm32-unknown-unknown/release/wasmnest_plugin_assistant.wasm',
   },
 ]
 

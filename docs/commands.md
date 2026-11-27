@@ -161,18 +161,19 @@ crates.io 精确版本；同场开发由平台仓根 `.cargo/config.toml` 的
 
 ### 5.1 构建注册表与工具链
 
-- **桌面**：应用名单单一真源 = `scripts/plugin-build.js` 的 `PLUGINS`（4 个：ai-chatbox / bedcode / file-transfer / monitor）；`pnpm run plugins:build`（= `--all`，CI/release 走这条）遍历它。
-- **移动**：无宿主侧注册表，`scripts/plugin-build.js` 自动扫描 `apps/*/mobile`。
-- 桌面一般应用走 `wasm32-wasip3`（cdylib 直出 Component）；**file-transfer 例外**：双端单产物，走 `wasm32-unknown-unknown` + 桌面 SDK 的 `tools/componentize`（随 npm 包发布；产物落应用仓共享 target `<appsRoot>/target/wasm-apps/…`）。
+- **桌面**：应用名单单一真源 = `scripts/plugin-build.js` 的 `PLUGINS`（随包 9 个：bedcode / file-transfer / news / monitor / speech / auth-center / net-config / assistant / lanbitou；另含 `com.wasmnest.ai-chatbox`，标记 `bundled: false` 作为 apps 开发范例）；`pnpm run plugins:build`（= `--all`，CI/release 走这条）只遍历随包名单。显式 `node scripts/plugin-build.js --plugin com.wasmnest.ai-chatbox` 可构建范例，产物保留到下一次全量构建 / dev precheck 清理，不会默认进入安装包。
+- **移动**：无宿主侧注册表，`scripts/plugin-build.js` 自动扫描 `apps/*/mobile` + `servers/*/mobile`；`EXCLUDED_PLUGINS` 让默认全量构建跳过 ai-chatbox，但显式 `--plugin` 仍可构建（产物保留供本地验证，下一次全量构建清理）。
+- 桌面一般应用走 `wasm32-wasip3`（cdylib 直出 Component）；**file-transfer / news / assistant 例外**：双端单产物，走 `wasm32-unknown-unknown` + 桌面 SDK 的 `tools/componentize`（随 npm 包发布；产物落共享 target `target/wasm-apps/…`）。
 
 ### 5.2 单应用（单插件）调试命令
 
 | 命令（在 `wasmnest-desktop/` 或 `wasmnest-mobile/` 跑） | 说明 |
 | --- | --- |
-| `pnpm run plugins:dev -- --plugin <id>` | 单插件 dev 构建（桌面 `scripts/plugin-dev.js`；可用 id 见 §5.1 PLUGINS 键，如 `com.wasmnest.ai-chatbox`） |
+| `pnpm run plugins:dev -- --plugin <id>` | 单插件 dev 构建（桌面 `scripts/plugin-dev.js`；可用 id 见 §5.1 PLUGINS 键，如 `com.wasmnest.assistant`） |
 | `node scripts/plugin-build.js --plugin <id>` | 单插件全量（前端 + rust）构建 |
+| `node scripts/plugin-build.js --plugin com.wasmnest.ai-chatbox` | 构建 apps 开发范例（桌面 / 移动均可；不随包，产物保留到下一次全量构建） |
 | `node scripts/plugin-build.js` | 无参数默认构建 `com.wasmnest.bedcode`（bedcode） |
-| `pnpm run plugins:build:frontend` / `plugins:build:rust` | 桌面便捷转发（ai-chatbox 单 app，走 `app-script.mjs`） |
+| `pnpm run plugins:build:frontend` / `plugins:build:rust` | 桌面便捷转发（assistant 单 app，走 `app-script.mjs`） |
 | `node ../scripts/app-script.mjs <slug> <desktop\|mobile> <script>` | 转发应用仓单 app 脚本（见 §5.3） |
 
 **bedcode 前端 dev 口径**：默认 `tauri:dev` 不做会话内热加载（全量重建一次后产物固定，含 bedcode）；需要会话内热改前端时加 `--watch`，但 bedcode 仍不在 watch 名单里（整包构建最重且每次写入都触发宿主重启）——改它的 UI 请单独重建：`pnpm run plugins:build` 或应用目录 `node scripts/build.js --frontend-only`。

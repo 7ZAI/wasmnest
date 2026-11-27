@@ -24,6 +24,12 @@
  * `src-tauri/resources/plugins/mobile/*` 与 gen/android 生成资源里的插件目录全部清掉
  * （含同 id 目录里的陈旧文件），然后逐插件走完整构建。「每次都更新 wasmnest apps」
  * 就靠这条；编译缓存（target/、.build/）不受影响。
+ *
+ * 不随宿主安装包分发的开发范例（当前 ai-chatbox；产品默认 AI 助手由 Nest 助手承担）
+ * 登记在 `EXCLUDED_PLUGINS`：默认全量构建跳过，且每轮非显式构建后清理其历史产物
+ * （非 --fresh 路径同样清理），避免 Tauri 增量复制把旧目录继续打进 APK。显式
+ * `--plugin com.wasmnest.ai-chatbox` 仍可构建（产物保留供本地验证，直到下一次
+ * 全量构建）。范围与 `release-manifest.json` 的 `unbundledApps` 一致。
  */
 
 import { execSync } from 'child_process'
@@ -62,23 +68,32 @@ const appsRootDir = appsRoot()
 const PROJECT_GROUPS = ['apps', 'servers']
 const resourcesDir = resolve(ROOT, 'src-tauri/resources/plugins/mobile')
 
-// 暂停开发的插件：不参与构建，恢复开发时从列表移除
-const EXCLUDED_PLUGINS = []
+// 不随宿主安装包分发的开发范例：默认全量构建跳过；历史产物由
+// pruneExcludedPluginArtifacts 每轮清理。ai-chatbox 是多语言 wasm 后端 / worker
+// 测试的参考实现；显式 `--plugin com.wasmnest.ai-chatbox` 仍可构建。范围与
+// release-manifest.json 的 `unbundledApps` 一致。
+const EXCLUDED_PLUGINS = [
+  { slug: 'ai-chatbox', id: 'com.wasmnest.ai-chatbox' },
+]
 
-// 扫描插件目录（两个分组、跳过模板/隐藏目录/暂停开发的插件，需含 plugin.json）
-const candidates = PROJECT_GROUPS.flatMap((group) => {
+// 扫描全部插件目录（两个分组、跳过模板/隐藏目录，需含 plugin.json）。
+// 默认全量构建只取随包名单；显式 --plugin 可在全部工程中查找（含开发范例）。
+const allCandidates = PROJECT_GROUPS.flatMap((group) => {
   const dir = join(appsRootDir, group)
   if (!existsSync(dir)) return []
   return readdirSync(dir, { withFileTypes: true })
     .filter((d) => d.isDirectory() && !d.name.startsWith('_') && !d.name.startsWith('.'))
     .map((d) => ({ group, name: d.name }))
-    .filter(({ name }) => !EXCLUDED_PLUGINS.includes(name))
     .filter(({ group, name }) => existsSync(join(appsRootDir, group, name, 'mobile', 'plugin.json')))
 })
 
+const bundledCandidates = allCandidates.filter(
+  ({ name }) => !EXCLUDED_PLUGINS.some((excluded) => excluded.slug === name),
+)
+
 const selected = targetPlugin
-  ? candidates.filter((candidate) => readManifest(candidate).id === targetPlugin)
-  : candidates
+  ? allCandidates.filter((candidate) => readManifest(candidate).id === targetPlugin)
+  : bundledCandidates
 
 if (selected.length === 0) {
   console.error(
@@ -265,7 +280,9 @@ function buildSharedRust(cwd, manifest, sharedRustManifest) {
 }
 
 // Tauri 的 gen/android 资源复制不清理已删除条目：插件改名 / 下架后旧目录会残留并
-// 进入 APK。每次构建后按当前资源目录对齐一次（dev-run 启动时亦会兜底执行）。
+// 进入 APK。每轮构建后先删不随包插件的历史产物（显式构建该范例时除外，保留供本地
+// 验证；非 --fresh 路径也必须清），再按当前资源目录对齐 Android 生成资源。
+pruneExcludedPluginArtifacts(targetPlugin)
 pruneStaleAndroidPluginAssets(ROOT)
 
 // 构建产物已写入 src-tauri/resources/plugins/mobile（APK 资源源），
@@ -273,7 +290,34 @@ pruneStaleAndroidPluginAssets(ROOT)
 // `.wasmnest-source` 标记 `apk-asset:{appVersion}` 跳过已复制/已解压目录：
 // 插件重构建而应用版本未变时，dev 环境会一直加载旧产物。
 // 此处刷新本地宿主 dev 运行副本，使下次启动即复制最新产物。
-refreshMobileDevCopies(builtIds)
+// 不随包插件的历史 dev 副本也一并清（显式构建该范例时由 builtIds 走正常刷新；
+// 只清 apk-asset 来源，用户安装的保留）。
+const excludedToRefresh = EXCLUDED_PLUGINS.map((plugin) => plugin.id).filter(
+  (id) => id !== targetPlugin,
+)
+refreshMobileDevCopies([...builtIds, ...excludedToRefresh])
+
+/**
+ * 清理不随包插件的历史产物
+ *
+ * EXCLUDED_PLUGINS 默认不参与构建，但非 --fresh 构建不会清空源目录；Tauri 的增量
+ * 资源复制会把旧目录继续打进 APK。按 plugin id 删除并打印（fail-visible），
+ * 删除失败仅告警（可能被 Gradle / 宿主占用），随后 Android 生成资源对齐仍会兜底。
+ * `keepId` = 本轮显式构建的范例 id：保留产物供本地验证，下一次全量构建再清理。
+ */
+function pruneExcludedPluginArtifacts(keepId) {
+  for (const { id } of EXCLUDED_PLUGINS) {
+    if (id === keepId) continue
+    const target = join(resourcesDir, id)
+    if (!existsSync(target)) continue
+    try {
+      rmSync(target, { recursive: true, force: true })
+      console.log(`[plugin-build] 已清理不随包插件产物：${target}`)
+    } catch (e) {
+      console.warn(`[plugin-build] 清理不随包插件产物失败（可能被占用）：${target} — ${e.message}`)
+    }
+  }
+}
 
 // ==================== 宿主 dev 运行副本刷新 ====================
 
