@@ -58,6 +58,7 @@ import {
   type MonitorPanelEnv,
 } from '@/shell/mount/useAppMount'
 import { MONITOR_PLUGIN_ID, useShellApps } from '@/shell/composables/useShellApps'
+import { useShellOverlays } from '@/shell/composables/useShellOverlays'
 import { useAppUpdates } from '@/shell/composables/useAppUpdates'
 import { rememberAppRoute } from '@/shell/mount/appSession'
 import { useSettingsStore } from '@/stores/settings'
@@ -83,8 +84,43 @@ const props = defineProps<{
 
 const { t } = useI18n()
 const router = useRouter()
-const { mountAppBundle, hasAppSurface, attachAppSurface, detachAppBundle, notifyAppRoute } =
-  useAppMount()
+const {
+  mountAppBundle,
+  hasAppSurface,
+  attachAppSurface,
+  detachAppBundle,
+  notifyAppRoute,
+  notifyAppOverlayState,
+} = useAppMount()
+const overlays = useShellOverlays()
+
+/**
+ * 当前应用应看到的壳级浮层状态（挂载快照 + 变化通知共用）。
+ *
+ * 只有「该应用是当前浮层属主」才 supported；壳级浮层已就绪才 enabled，
+ * 装载失败 / 关闭时回落应用内浮球，不让用户同时失去两个入口。
+ */
+function overlayStateFor(appId: string): {
+  supported: boolean
+  enabled: boolean
+  reason?: 'unsupported' | 'disabled' | 'load-failed'
+} {
+  const entry = overlays.activeEntry.value
+  if (!entry || entry.appId !== appId) return { supported: false, enabled: false }
+  if (!overlays.enabled.value) return { supported: true, enabled: false, reason: 'disabled' }
+  if (overlays.phase.value === 'failed') {
+    return { supported: true, enabled: false, reason: 'load-failed' }
+  }
+  return { supported: true, enabled: overlays.phase.value === 'ready' }
+}
+
+watch(
+  () => {
+    const state = overlayStateFor(props.appId)
+    return `${state.supported}:${state.enabled}:${state.reason ?? ''}`
+  },
+  () => notifyAppOverlayState(props.appId, overlayStateFor(props.appId)),
+)
 
 const slotEl = ref<HTMLElement | null>(null)
 const status = ref<'idle' | 'loading' | 'mounted' | 'error'>('idle')
@@ -131,6 +167,7 @@ async function buildEnv(initialRoute: string, appId: string): Promise<AppMountEn
     theme: settingsStore.settings.ui.theme || 'dark',
     platform: platformInfo.value.isDesktop ? 'desktop' : 'mobile',
     initialRoute,
+    overlay: overlayStateFor(appId),
     // 自定义监控面板装载：只对 monitor 注入；面板实现住提供方 app bundle。
     // monitor 只拿容器 + 句柄，不直接 import 他人 bundle / 不拼 asset URL。
     mountMonitorPanel:

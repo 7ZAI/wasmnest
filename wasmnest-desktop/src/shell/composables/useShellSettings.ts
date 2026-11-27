@@ -49,6 +49,37 @@ export function normalizeFloatingNavPos(value: unknown): FloatingNavPosition {
 
 const prefs = ref<ShellUiPrefs>(load())
 
+/** 全局浮层偏好键：`<appId>/<overlayId>`（缺省全开、右下） */
+export function overlayPrefKey(appId: string, overlayId: string): string {
+  return `${appId}/${overlayId}`
+}
+
+/** 全局浮层位置归一（缺省 `{x:1,y:1}` = 右下；坏值逐轴回落） */
+export function normalizeOverlayPos(value: unknown): FloatingNavPosition {
+  const pos = (value ?? {}) as Partial<FloatingNavPosition>
+  return { x: clampRatio(pos.x, 1), y: clampRatio(pos.y, 1) }
+}
+
+/** 全局浮层开关读取：只接受布尔值，空键 / 非对象不产生条目 */
+function readOverlayEnabled(raw: unknown): Record<string, boolean> | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined
+  const out: Record<string, boolean> = {}
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (key.trim() !== '' && typeof value === 'boolean') out[key] = value
+  }
+  return Object.keys(out).length > 0 ? out : undefined
+}
+
+/** 全局浮层位置读取：逐键校验，坏值回落右下 */
+function readOverlayPositions(raw: unknown): Record<string, FloatingNavPosition> | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined
+  const out: Record<string, FloatingNavPosition> = {}
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (key.trim() !== '') out[key] = normalizeOverlayPos(value)
+  }
+  return Object.keys(out).length > 0 ? out : undefined
+}
+
 function load(): ShellUiPrefs {
   const fallback: ShellUiPrefs = {
     wallpaper: WALLPAPER_DEFAULT,
@@ -57,6 +88,8 @@ function load(): ShellUiPrefs {
     theme: SHELL_THEME_DEFAULT,
     floatingNav: false,
     floatingNavPos: { ...FLOATING_NAV_POS_DEFAULT },
+    overlayEnabled: {},
+    overlayPositions: {},
   }
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
@@ -81,6 +114,8 @@ function load(): ShellUiPrefs {
       shortcuts: readShortcuts(parsed.shortcuts),
       floatingNav: typeof parsed.floatingNav === 'boolean' ? parsed.floatingNav : false,
       floatingNavPos: normalizeFloatingNavPos(parsed.floatingNavPos),
+      overlayEnabled: readOverlayEnabled(parsed.overlayEnabled),
+      overlayPositions: readOverlayPositions(parsed.overlayPositions),
     }
   } catch {
     return fallback

@@ -264,6 +264,28 @@ export default {
         title: '导航',
         label: '悬浮导航',
       },
+      // 应用设置模块区域：声明 contributes.settingsPanel 的应用在此渲染设置卡
+      appPanels: {
+        title: '应用设置',
+        empty: '暂无应用提供设置面板。',
+        loading: '正在准备应用设置…',
+        failed: '应用设置面板装载失败，请稍后重试或查看日志。',
+        blocked: '应用未就绪：请先启动应用或到「应用管理」处理。',
+        blockedApproval: '应用待审批：请先到「应用管理」批准并启动。',
+        blockedError: '应用启动失败：请到「应用管理」重试。',
+        overlay: {
+          label: '全局悬浮球',
+          reset: '重置位置',
+          ready: '浮球已在所有界面可用',
+          loading: '正在装载浮球…',
+          blocked: '浮球未生效：应用未就绪',
+          blockedApproval: '浮球未生效：应用待审批',
+          failed: '浮球装载失败，查看日志或重试',
+          disabled: '浮球已关闭',
+          idle: '等待应用声明浮层',
+          retry: '重试',
+        },
+      },
       ui: {
         title: '界面',
         // 术语（2026-10-27）：「主题」只指主题预设；深浅色在壳页叫「明暗模式」。

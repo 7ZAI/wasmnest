@@ -89,7 +89,16 @@
         :aria-label="entry.title"
         @click="openEntry(entry.appId)"
       >
-        <ShellIcon name="bolt" :size="15" />
+        <ShellIcon v-if="entry.glyph" :name="entry.glyph" :size="15" />
+        <ShellAppTile
+          v-else
+          icon="grid"
+          :plugin-id="entry.appId"
+          :icon-file="entry.iconFile"
+          :size="18"
+          decorative
+          clickable
+        />
         <span class="tb-entry-label">{{ entry.title }}</span>
       </button>
     </div>
@@ -176,6 +185,7 @@ import { useSettingsStore } from '@/stores/settings'
 import { useTheme } from '@/composables/useTheme'
 import { useShellState } from '../composables/useShellState'
 import { useGlobalEntries } from '../composables/useGlobalEntries'
+import ShellAppTile from './ShellAppTile.vue'
 import ShellIcon from './ShellIcon.vue'
 
 const { t } = useI18n()

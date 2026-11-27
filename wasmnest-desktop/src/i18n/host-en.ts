@@ -272,6 +272,28 @@ export default {
         title: 'Navigation',
         label: 'Floating navigation',
       },
+      // App settings area: apps declaring contributes.settingsPanel render a card here
+      appPanels: {
+        title: 'App settings',
+        empty: 'No app provides a settings panel.',
+        loading: 'Preparing app settings…',
+        failed: 'The app settings panel failed to load. Retry later or check the logs.',
+        blocked: 'The app is not ready: start it or open App management first.',
+        blockedApproval: 'The app needs approval: approve and start it in App management.',
+        blockedError: 'The app failed to start: retry in App management.',
+        overlay: {
+          label: 'Global float ball',
+          reset: 'Reset position',
+          ready: 'Visible on every screen',
+          loading: 'Loading the float ball…',
+          blocked: 'Inactive: the app is not ready',
+          blockedApproval: 'Inactive: the app needs approval',
+          failed: 'The float ball failed to load. Check the logs or retry.',
+          disabled: 'Off',
+          idle: 'Waiting for an overlay declaration',
+          retry: 'Retry',
+        },
+      },
       ui: {
         title: 'Appearance',
         // Terminology (2026-10-27): "theme" means the preset only; light/dark is

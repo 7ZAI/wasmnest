@@ -52,6 +52,11 @@
     </div>
   </ShellCard>
 
+  <!-- ==================== 应用设置模块区域（通用机制） ====================
+       声明 contributes.settingsPanel 的应用在此渲染设置卡；壳只提供卡片、
+       全局悬浮开关与面板装载点，供应商 / 模型等业务设置由应用自绘。 -->
+  <SettingsAppPanelsSection />
+
   <!-- ==================== 系统 / 日志（复用既有设置分组组件，零重写） ====================
        链路加密策略属于应用（2026-11-04 裁决）：每个应用在自己的设置页决定，
        宿主不设整机下限、没有开关；本页的链路加密分组只是只读审计（应用策略 +
@@ -98,6 +103,7 @@ import SettingsLinkCryptoSection from '@/shell/settings/SettingsLinkCryptoSectio
 import SettingsLoggingSection from '@/shell/settings/SettingsLoggingSection.vue'
 import SettingsAboutSection from '@/shell/settings/SettingsAboutSection.vue'
 import SettingsResetSection from '@/shell/settings/SettingsResetSection.vue'
+import SettingsAppPanelsSection from '@/shell/settings/SettingsAppPanelsSection.vue'
 import { useShellState } from '../composables/useShellState'
 import { useShellSettings } from '../composables/useShellSettings'
 import ShellIcon from '../components/ShellIcon.vue'

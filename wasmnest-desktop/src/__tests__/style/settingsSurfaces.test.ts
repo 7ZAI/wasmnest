@@ -19,6 +19,7 @@ import { readFileSync } from 'node:fs'
 const SETTINGS_FILES = [
   'src/shell/sys/SysSettingsView.vue',
   'src/shell/sys/SysAppearanceView.vue',
+  'src/shell/settings/SettingsAppPanelsSection.vue',
   'src/shell/settings/SettingsSystemSection.vue',
   'src/shell/settings/SettingsLinkCryptoSection.vue',
   'src/shell/settings/SettingsLoggingSection.vue',

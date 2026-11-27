@@ -26,6 +26,7 @@ import { logger } from '@/utils/frontendLogger'
 import { ensureHostCredential, invalidateChannelToken } from '@/utils/appCommands'
 import { HOST_INTERNAL_CODE, parseInvokeError, showUserError } from '@/utils/userError'
 import { toneOf, type AppTone } from './state'
+import { invalidateManifestFacets } from './manifestFacets'
 import type { AppDisplayState } from '../types'
 import type { GlobalEntryContribution } from '@binblink/wasmnest-plugin-sdk-desktop'
 
@@ -126,10 +127,12 @@ export interface ShellAppEntry {
 /**
  * 宿主挂载运行面路由表（桌面 UI 宿主修正 2026-10-17）：应用前端由壳经挂载槽承载
  * 其独立构建的前端整包（机制 B，非贡献面）。每个有前端界面的挂载包都在此登记
- * （现状 10 个：bedcode / ai-chatbox / file-transfer / monitor / auth-center /
- * net-config / lanbitou / news / speech / assistant；agent-hub 已并入 bedcode 的
- * Agent 管理域）；`auth-center` / `net-config` / `monitor` / `speech` / `assistant`
- * 住应用仓 `servers/` 分组（服务型 wasm）；无前端界面的应用无挂载路由。
+ * （随包 9 个：bedcode / file-transfer / monitor / auth-center / net-config /
+ * lanbitou / news / speech / assistant；另保留 ai-chatbox 的 /chat——该应用不随
+ * 宿主安装包分发，保留为 apps 开发范例，但用户已安装 / 手动构建的包仍需可运行；
+ * agent-hub 已并入
+ * bedcode 的 Agent 管理域）；`auth-center` / `net-config` / `monitor` / `speech` /
+ * `assistant` 住应用仓 `servers/` 分组（服务型 wasm）；无前端界面的应用无挂载路由。
  * registerSurface 契约为多应用扩展预留（防回接锁保持）。
  *
  * 插件 id 家族随 ADR 0056 全改 `com.wasmnest`（bedcode 应用豁免仅显示名 / rust
@@ -447,6 +450,7 @@ async function uninstall(appId: string, keepData = false): Promise<boolean> {
     await invoke('plugin_uninstall', { pluginId: appId, credential, keepData })
     // 卸载同样回收通道令牌：清前端缓存，防残留死令牌
     invalidateChannelToken(appId)
+    invalidateManifestFacets(appId)
   })
 }
 
@@ -475,6 +479,7 @@ async function installFromZip(
       restoreData,
     })
     lastError.value = null
+    invalidateManifestFacets()
     await refresh()
     return true
   } catch (e) {

@@ -15,7 +15,8 @@
  * - com.wasmnest.bedcode 增：/agents（Agent 管理域，并入自 agent-hub）
  *   /orchestrations（Agent 编排，列表 + /:id 详情）
  *   /projects（项目容器，issue #23 M2）
- * - com.wasmnest.ai-chatbox：/chat
+ * - com.wasmnest.ai-chatbox：/chat（不随宿主安装包分发，保留为 apps 开发范例；
+ *   路由保留给已安装 / 手动构建的包）
  * - com.wasmnest.file-transfer：/transfer
  * - com.wasmnest.monitor：/monitor
  * - com.wasmnest.auth-center：/auth（服务型 wasm，应用仓 servers/auth-center）
