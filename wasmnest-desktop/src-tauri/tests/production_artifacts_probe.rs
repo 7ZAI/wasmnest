@@ -1,12 +1,12 @@
-//! a03 探针的产品产物闭环（P1-b / P1-c 段，wasm-core 纯净性收口票 05c 拆出）
+//! 生产 wasm 产物在 async store 下的全链路闭环（跨 crate 集成测试）
 //!
-//! 原在 `manager/runtime/tests/a03_probe.rs`：`a03_p1b_wasip3_artifact_full_closed_loop`
+//! 原在 `manager/runtime/tests/async_store_probe.rs`：`a03_p1b_wasip3_artifact_full_closed_loop`
 //! 与 `a03_p1c_production_artifacts_async_store_no_change` 加载真实生产产物
 //! （`resources/plugins/desktop/*.wasm`），用户裁定加载真实产物的跨 crate 集成测试
 //! 全部归宿主侧 `src-tauri/tests/`。机制用例（P1-a / P1-c 同步调用实证 / P2 燃料与
-//! 资源限制 / P5 微基准）留在 wasm-core `a03_probe.rs`。
+//! 资源限制 / P5 微基准）留在 wasm-core `async_store_probe.rs`。
 //!
-//! 注册表闸门：P1-b 的 activate/deactivate 写进程级单中心注册表（ADR 0031 K1），
+//! 注册表闸门：P1-b 的 activate/deactivate 写进程级单中心注册表，
 //! 本文件持 `hold_registry_desk` permit 只包写表那几行（与 wasm-core 内同口径）。
 
 use std::sync::Arc;
@@ -30,10 +30,11 @@ fn a03_p1b_wasip3_artifact_full_closed_loop() {
     let gate_rt = tokio::runtime::Runtime::new().expect("auth center gate runtime");
     let wasm_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../resources/plugins/desktop/com.wasmnest.bedcode/bedcode_plugin_terminal_session.wasm");
-    if !wasm_path.exists() {
-        eprintln!("[skip] a03_p1b: session wasip3 产物未构建");
-        return;
-    }
+    assert!(
+        wasm_path.exists(),
+        "缺少 bedcode session wasip3 产物：{}；请先构建生产插件",
+        wasm_path.display()
+    );
     let (wasm_runtime, mut host_ctx) = setup_wasm_runtime();
     // 私有库根目录隔离：session 插件激活会写私有库（migrate 标记/建表）。进程级
     // `plugin_db_root()` 被既有共享库用例共用（互斥锁串行），本探针用唯一临时目录
@@ -102,7 +103,7 @@ fn a03_p1b_wasip3_artifact_full_closed_loop() {
 }
 
 /// P1-c：全部生产产物（resources/plugins/desktop/*）在 async store 下加载 +
-/// manifest 往返；现状证据：四产物均为 wasip3 组件（magic `\0asm` + `0d 00 01 00`），
+/// manifest 往返；现状证据：随包应用产物均为组件形态（magic `\0asm` + `0d 00 01 00`），
 /// 无 unknown-unknown 残留可回归；同步 `call` 在 async-required store 上按文档报错
 /// （bindgen `exports: { default: async }` 统一 async 路径，见 component.rs bindgen! 注释）。
 #[test]
@@ -123,17 +124,21 @@ fn a03_p1c_production_artifacts_async_store_no_change() {
 
     for dir in entries {
         let plugin_id = dir.file_name().to_string_lossy().to_string();
-        // 产物命名约定：目录 com.wasmnest.<name> → 文件 wasmnest_plugin_<name>.wasm
-        // （<name> 中 '-'/'·' 替换为 '_'，见 scripts/plugin-wasm-config.mjs）
-        let file_stem = plugin_id
-            .strip_prefix("com.wasmnest.")
-            .unwrap_or(&plugin_id)
-            .replace(['.', '-'], "_");
-        let wasm_path = dir.path().join(format!("wasmnest_plugin_{}.wasm", file_stem));
-        if !wasm_path.exists() {
-            eprintln!("[a03][P1-c] 跳过 {}（产物缺失）", plugin_id);
-            continue;
-        }
+        let mut artifacts = std::fs::read_dir(dir.path())
+            .unwrap_or_else(|e| panic!("读 {} 失败: {e}", dir.path().display()))
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .filter(|path| path.is_file() && path.extension().is_some_and(|ext| ext == "wasm"))
+            .collect::<Vec<_>>();
+        artifacts.sort();
+        assert_eq!(
+            artifacts.len(),
+            1,
+            "{} 必须恰好有一个 .wasm 产物，实际 {:?}",
+            plugin_id,
+            artifacts
+        );
+        let wasm_path = artifacts.remove(0);
         let bytes = std::fs::read(&wasm_path).expect("read artifact");
         // 组件 magic：\0asm + 0d 00 01 00（wasip3 直出组件 / wit-component 编码）
         let is_component = bytes.len() >= 8 && &bytes[4..8] == [0x0d, 0x00, 0x01, 0x00];
