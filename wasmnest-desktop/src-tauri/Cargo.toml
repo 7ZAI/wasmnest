@@ -218,8 +218,9 @@ wasmnest-server-browser = { path = "../../../wasmnest-lib/wasmnest-server-browse
 wasmnest-server-http = { path = "../../../wasmnest-lib/wasmnest-server-http", features = ["common-host"] }
 
 # WebSocket 传输面（conn/channel/registry/endpoint/routes/manager）
-# wasmnest-server-websocket = { version = "0.1.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.0", features = ["common-host"] }
-wasmnest-server-websocket = { path = "../../../wasmnest-lib/wasmnest-server-websocket", features = ["common-host"] }
+# client-wss 为桌面出站连接启用 TLS（系统根证书）；移动端不跟演。
+# wasmnest-server-websocket = { version = "0.1.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.0", features = ["common-host", "client-wss"] }
+wasmnest-server-websocket = { path = "../../../wasmnest-lib/wasmnest-server-websocket", features = ["common-host", "client-wss"] }
 
 # 对等网络引擎域（节点身份/节点与发现守护生命周期/host-peer 引擎转发）
 # wasmnest-server-peer-net = { version = "0.1.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.0", features = ["common-host", "relay"] }
@@ -245,6 +246,8 @@ nosleep = "0.2"
 async-trait = "0.1"
 
 # WebSocket
+# 出站 TLS 由上面的 wasmnest-server-websocket 的 client-wss feature 经 feature
+# unification 提升为带 TLS 的同一构建；此处不重复声明 feature，避免两处分叉。
 tokio-tungstenite = "0.24"
 futures-util = "0.3"
 dirs = "6.0.0"
