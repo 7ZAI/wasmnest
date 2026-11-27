@@ -222,6 +222,27 @@ describe('SplashLoading (mobile)', () => {
     wrapper.unmount()
   })
 
+  it('should hand off from the launch background without a color flash', () => {
+    const source = readFileSync('src/shell/components/SplashLoading.vue', 'utf-8')
+    const launchCss = readFileSync('public/launch.css', 'utf-8')
+    const mobileCss = readFileSync('src/styles/mobile.css', 'utf-8')
+
+    // 首帧必须是纯底色（与静态首屏 / Android 原生开屏同源）；品牌渐变、
+    // 高光、vignette、halo 与 logo 外发光拆到独立氛围层，延迟渐入。
+    expect(source).toContain('background-color: var(--mobile-bg-primary);')
+    expect(source).toMatch(/\.splash-atmosphere\s*\{[^}]*opacity:\s*0;/)
+    expect(source).toContain('@keyframes splash-atmosphere-in')
+    expect(source).toContain('animation: splash-atmosphere-in')
+    expect(source).toContain('@keyframes splash-halo-in')
+    expect(source).toContain('@keyframes splash-logo-glow-in')
+
+    // 启动期预渲染底色（launch.css）与主题 token 深/浅两套逐字同源。
+    expect(launchCss).toContain('background-color: #f5f4f0;')
+    expect(launchCss).toContain('background-color: #15130f;')
+    expect(mobileCss).toContain('--mobile-bg-primary: #F5F4F0;')
+    expect(mobileCss).toContain('--mobile-bg-primary: #15130F;')
+  })
+
   it('should finish the drawing in 1s on mobile', async () => {
     // 移动端节奏裁决：整段绘画（含底板淡入）1s 收笔；桌面端保持 1.26s。
     const timing = await vi.importActual<typeof import('@/shell/components/splashTiming')>(

@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
+import androidx.core.content.ContextCompat
 
 class MainActivity : TauriActivity() {
     companion object {
@@ -20,6 +21,13 @@ class MainActivity : TauriActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         android.util.Log.d(TAG, "onCreate: done")
+
+        // 启动期 WebView 底色：WebView 在页面首帧前默认白底，深色设备会先闪白一下。
+        // 用与 windowBackground / launch.css 同一资源色（values-night 自动取深色）填底，
+        // 页面首帧覆盖后不可见；只影响启动瞬间，不改变运行期页面背景。
+        resolveWebView()?.setBackgroundColor(
+            ContextCompat.getColor(this, R.color.wasmnest_launch_bg)
+        )
 
         // 冷启动直达 action（通知 action 点击时进程已死）：处理意图后继续正常启动
         routeTransferBatchAction(intent)

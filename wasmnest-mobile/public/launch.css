@@ -24,7 +24,11 @@
    windowSplashScreenBackground = wasmnest_launch_bg）同色，并跟随系统深浅色
    （prefers-color-scheme 与 values/values-night 资源限定符同语义）。
    消除「原生开屏（#F5F4F0 / #15130F）→ WebView 首帧」之间的白/错色闪变；
-   Vue 挂载后由应用主题接管（.mobile-app 背景与滚动条覆盖）。 */
+   Vue 挂载后由应用主题接管（.mobile-app 背景与滚动条覆盖）。
+
+   交接纪律（2026-11-27，修启动闪烁）：SplashLoading 首帧底色必须与本文件
+   逐字同源（--mobile-bg-primary），品牌渐变 / 高光 / halo 只在挂载后延迟渐入。
+   改这里的色值必须同步 SplashLoading.vue；反向亦然（SplashLoading 测试锁住）。 */
 html,
 body {
   background-color: #f5f4f0;

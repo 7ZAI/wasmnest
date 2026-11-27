@@ -7,6 +7,11 @@
         role="status"
         :aria-label="t('mobile.splash.status')"
       >
+        <!-- 背景氛围层：首帧透明，挂载后渐入。首帧必须是纯底色——与 public/launch.css
+             和 Android windowBackground 同色；否则「原生纯色 → Vue 挂载」会在第一帧
+             硬切成品牌渐变，被读成启动闪烁。 -->
+        <div class="splash-atmosphere" aria-hidden="true"></div>
+
         <!-- 呼吸辉光层（装饰，屏幕阅读器忽略） -->
         <div class="splash-halo" aria-hidden="true"></div>
 
@@ -200,6 +205,12 @@
  * 品牌墨色渐变（镜像 src-tauri/icons/icon.svg）。主题 class 由 main.ts
  * presetThemeBeforeMount / App.vue setupTheme 落定；WebView 首帧之前的底色仍由
  * public/launch.css 与 Android 原生开屏承担（两者均不在本组件职责内）。
+ *
+ * 交接纪律（2026-11-27，修启动闪烁）：本组件**首帧底色必须与 launch.css /
+ * Android 原生开屏同色**（--mobile-bg-primary），品牌渐变、高光、vignette 与
+ * halo / logo 外发光全部拆到独立氛围层并延迟渐入。任何一层若在挂载第一帧就
+ * 以最终值出现，都会让「原生纯色 → Vue 挂载」硬切成另一套配色，即用户感知的
+ * 「打开先闪一下，开屏动画才出来」。
  */
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -370,11 +381,30 @@ onMounted(() => {
   --splash-vignette: color-mix(in srgb, var(--mobile-text-primary) 8%, transparent);
   --splash-glow: transparent;
 
-  /* 三层背景：中央高光 + 底部 vignette + 主渐变 */
+  /* 首帧底色：与 public/launch.css（WebView 首帧）和 Android 原生开屏
+     （wasmnest_launch_bg）逐字同源。品牌氛围层另起 .splash-atmosphere，
+     挂载后渐入——首帧就铺渐变会在交接瞬间闪一次全屏色变。 */
+  background-color: var(--mobile-bg-primary);
+}
+
+/* 品牌氛围层：三层背景（中央高光 + 底部 vignette + 主渐变）。
+   首帧 opacity 0（fill both + delay 覆盖挂载第一帧），90ms 后 480ms 渐入；
+   与纯色底的交接是渐变而不是硬切。 */
+.splash-atmosphere {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
   background:
     radial-gradient(ellipse 68% 46% at 50% 40%, color-mix(in srgb, var(--splash-bloom) 6%, transparent), transparent 70%),
     radial-gradient(ellipse 100% 60% at 50% 110%, var(--splash-vignette), transparent 60%),
     linear-gradient(135deg, var(--splash-bg-from), var(--splash-bg-to));
+  opacity: 0;
+  animation: splash-atmosphere-in 480ms cubic-bezier(0.4, 0, 0.2, 1) 90ms both;
+}
+
+@keyframes splash-atmosphere-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
 }
 
 html.dark .splash-root {
@@ -400,8 +430,17 @@ html.dark .splash-root {
   background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--splash-ambient) 9%, transparent), color-mix(in srgb, var(--splash-ambient) 2%, transparent) 40%, transparent 65%);
   filter: blur(36px);
   opacity: 0.4;
-  animation: splash-halo-breath 8s ease-in-out infinite;
+  /* 入场渐入 + 呼吸：in 在 480ms 完成（与氛围层同步到位），breath 同刻接管，
+     两者在 0.4 处无缝衔接，挂载第一帧不会凭空亮起一层光晕。 */
+  animation:
+    splash-halo-in 260ms ease-out 220ms both,
+    splash-halo-breath 8s ease-in-out 480ms infinite;
   pointer-events: none;
+}
+
+@keyframes splash-halo-in {
+  from { opacity: 0; }
+  to   { opacity: 0.4; }
 }
 
 @keyframes splash-halo-breath {
@@ -427,6 +466,13 @@ html.dark .splash-root {
   filter: blur(16px);
   z-index: -1;
   pointer-events: none;
+  opacity: 0;
+  animation: splash-logo-glow-in 360ms ease-out 240ms both;
+}
+
+@keyframes splash-logo-glow-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
 }
 
 .splash-logo svg {
@@ -476,9 +522,16 @@ html.dark .splash-root {
 /* reduced-motion：JS 直接落 complete（组件头注），这里兜底关掉所有动画；
    呼吸辉光停掉并保持静态 */
 @media (prefers-reduced-motion: reduce) {
+  .splash-atmosphere,
+  .splash-logo::before,
   .splash-halo,
   .logo-base {
     animation: none !important;
+  }
+
+  .splash-atmosphere,
+  .splash-logo::before {
+    opacity: 1;
   }
 
   .splash-halo {
