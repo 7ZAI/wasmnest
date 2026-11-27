@@ -1,0 +1,47 @@
+/**
+ * 壳内置图标名白名单（manifest `globalEntries[].glyph` / `globalOverlay.glyph` 校验用）
+ *
+ * 与壳 `src/shell/components/ShellIcon.vue` 的路径表保持同一语汇。构建期只放行
+ * 已知名称，避免清单里写了一个壳画不出来的图标名，运行期才静默回退。
+ */
+export const SHELL_GLYPH_NAMES = new Set([
+  'ai',
+  'back',
+  'bell',
+  'bolt',
+  'check',
+  'clock',
+  'exit',
+  'file',
+  'folder',
+  'gear',
+  'grid',
+  'home',
+  'hub',
+  'info',
+  'layers',
+  'lock',
+  'menu',
+  'mic',
+  'minus',
+  'network',
+  'play',
+  'plus',
+  'pulse',
+  'recents',
+  'reset',
+  'search',
+  'server',
+  'shield',
+  'sliders',
+  'sleep',
+  'square',
+  'stop',
+  'sun',
+  'terminal',
+  'theme',
+  'trash',
+  'transfer',
+  'warn',
+  'x',
+])

@@ -53,6 +53,12 @@ export interface AppMountEnv {
    */
   appLinkCryptoGet?: () => Promise<'off' | 'preferred' | 'required'>
   appLinkCryptoSet?: (policy: 'off' | 'preferred' | 'required') => Promise<void>
+  /** 全局浮层状态快照（可选：旧宿主不注入） */
+  overlay?: {
+    supported: boolean
+    enabled: boolean
+    reason?: 'unsupported' | 'disabled' | 'load-failed'
+  }
   /** 宿主面事实（挂载时快照；后续变更经 handle.setLocale / setTheme 通知） */
   locale: string
   theme: string
@@ -96,6 +102,74 @@ export type MountMonitorPanel = (
   env: MonitorPanelEnv,
 ) => Promise<MonitorPanelHandle>
 
+/** 浮层位置（归一化比例 0..1，窗口 / DPI 变化不失效） */
+export interface OverlayPosition {
+  x: number
+  y: number
+}
+
+/** 浮层装载环境（收窄面：不提供宿主 invoke / apps 桥 / 监控面板装载） */
+export interface MountOverlayEnv {
+  appId: string
+  mountContract: string
+  overlay: {
+    api: '1'
+    position: OverlayPosition
+    ballSize: number
+    onPositionChange: (position: OverlayPosition) => void
+    openFullView: () => void
+  }
+  appInvoke: <T = unknown>(command: string, ...args: unknown[]) => Promise<T>
+  appStorageGet: <T = unknown>(key: string) => Promise<T | undefined>
+  appStorageSet: (key: string, value: unknown) => Promise<void>
+  appStorageDelete: (key: string) => Promise<void>
+  locale: string
+  theme: string
+  platform?: string
+}
+
+export interface MountOverlayHandle {
+  unmount(): Promise<void>
+  setTheme?(theme: string): void
+  setLocale?(locale: string): void
+  setActive?(active: boolean): void
+  setPosition?(position: OverlayPosition): void
+}
+
+export type MountOverlay = (
+  root: HTMLElement,
+  env: MountOverlayEnv,
+) => Promise<MountOverlayHandle>
+
+/** 应用设置面板环境 */
+export interface MountSettingsEnv {
+  appId: string
+  mountContract: string
+  appInvoke: <T = unknown>(command: string, ...args: unknown[]) => Promise<T>
+  appStorageGet: <T = unknown>(key: string) => Promise<T | undefined>
+  appStorageSet: (key: string, value: unknown) => Promise<void>
+  appStorageDelete: (key: string) => Promise<void>
+  locale: string
+  theme: string
+  platform?: string
+  overlay?: {
+    supported: boolean
+    enabled: boolean
+    reason?: 'unsupported' | 'disabled' | 'load-failed'
+  }
+}
+
+export interface MountSettingsHandle {
+  unmount(): Promise<void>
+  setTheme?(theme: string): void
+  setLocale?(locale: string): void
+}
+
+export type MountSettings = (
+  root: HTMLElement,
+  env: MountSettingsEnv,
+) => Promise<MountSettingsHandle>
+
 /** app 前端挂载句柄（宿主卸载 / 路由通知用） */
 export interface AppMountHandle {
   /** 卸载应用实例（销毁 Vue 实例 / 路由 / 监听） */
@@ -108,6 +182,12 @@ export interface AppMountHandle {
    * 表面保活（2026-10-23）契约，旧应用不实现零影响。
    */
   setActive?(active: boolean): void
+  /** 全局浮层状态变化通知（可选） */
+  setOverlayState?(state: {
+    supported: boolean
+    enabled: boolean
+    reason?: 'unsupported' | 'disabled' | 'load-failed'
+  }): void
   /** 宿主面事实变更通知（语言 / 主题） */
   setLocale?(locale: string): void
   setTheme?(theme: string): void
@@ -130,4 +210,6 @@ export interface AppBundleModule {
   mountContract?: string
   mountApp?: (root: HTMLElement, env: AppMountEnv) => Promise<AppMountHandle>
   mountMonitorPanel?: MountMonitorPanel
+  mountOverlay?: MountOverlay
+  mountSettings?: MountSettings
 }

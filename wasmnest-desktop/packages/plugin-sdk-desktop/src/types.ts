@@ -245,6 +245,17 @@ export interface PluginContributes {
    * 服务型应用现行口径）。
    */
   globalEntries?: GlobalEntryContribution[]
+  /**
+   * 全局浮层声明（`ui:globalEntry` 权限门控）：应用在壳级常驻容器中装载一个
+   * 浮球 / 小窗入口。壳只做声明解析、门控、装载与层级仲裁，不解释浮层内容。
+   * 实现由应用包可选导出 `mountOverlay` 提供。
+   */
+  globalOverlay?: GlobalOverlayContribution
+  /**
+   * 应用设置面板声明：应用在宿主「设置 → 应用设置」模块区域登记一块设置面板。
+   * 壳只提供卡片容器与装载环境，面板内容由应用包可选导出 `mountSettings` 提供。
+   */
+  settingsPanel?: SettingsPanelContribution
 }
 
 /** 自定义监控面板声明（只登记元数据） */
@@ -319,8 +330,47 @@ export interface GlobalEntryContribution {
   id: string
   title: string
   icon?: string
+  /**
+   * 壳内置图标名（如 `ai`）：顶栏入口优先渲染该 glyph，避免依赖应用图片资源。
+   * 未知名称在运行期回落到 `icon` / 壳通用图标。
+   */
+  glyph?: string
   /** 排序权重（缺省 100；小者靠前） */
   order?: number
+}
+
+/**
+ * 全局浮层声明（`contributes.globalOverlay`）
+ *
+ * 一个应用至多声明一个浮层；多应用同时声明时壳按 `order` 最小者装载，其余抑制。
+ */
+export interface GlobalOverlayContribution {
+  id: string
+  title: string
+  /** 壳内置图标名（设置卡 / 顶栏用） */
+  glyph?: string
+  /** 应用自带图标文件名（壳回退用） */
+  icon?: string
+  /** 排序权重（缺省 100；小者优先） */
+  order?: number
+  /** 浮球直径（px；缺省 52） */
+  ballSize?: number
+}
+
+/**
+ * 应用设置面板声明（`contributes.settingsPanel`）
+ *
+ * 壳在设置页「应用设置」模块区域渲染一张卡片，并动态装载应用导出的
+ * `mountSettings(root, env)`。面板内容的业务语义完全归应用。
+ */
+export interface SettingsPanelContribution {
+  id: string
+  /** 卡片标题（缺省用应用显示名） */
+  title?: string
+  /** 排序权重（缺省 100；小者靠前） */
+  order?: number
+  /** 面板摘要（设置卡副标题） */
+  description?: string
 }
 
 /** HTTP 端点认证档位（与 WS 端点注册面同一张词汇表，票 08） */

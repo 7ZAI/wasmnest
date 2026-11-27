@@ -14,6 +14,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { WASM_HASH_PATTERN } from './wasm-hash.js'
+import { SHELL_GLYPH_NAMES } from './glyph-names.js'
 
 const SDK_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const VOCABULARY_PATH = join(SDK_ROOT, 'bin', 'permission-vocabulary.json')
@@ -351,9 +352,88 @@ export function validateManifest(dir) {
         if (typeof entry.title !== 'string' || entry.title.trim() === '') {
           errors.push(`contributes.globalEntries 条目缺非空 title: ${JSON.stringify(entry)}`)
         }
+        if (entry.glyph !== undefined && entry.glyph !== null) {
+          if (typeof entry.glyph !== 'string' || !SHELL_GLYPH_NAMES.has(entry.glyph)) {
+            errors.push(
+              `contributes.globalEntries 条目 glyph 非法（须为壳内置图标名: ${[...SHELL_GLYPH_NAMES].join(' / ')}）: ${JSON.stringify(entry)}`,
+            )
+          }
+        }
         if (entry.order !== undefined && !Number.isFinite(entry.order)) {
           errors.push(`contributes.globalEntries 条目 order 非法（须为数字）: ${JSON.stringify(entry)}`)
         }
+      }
+    }
+  }
+
+  // contributes.globalOverlay（全局浮层声明，通用壳级入口）
+  // 只登记 id / title / glyph / icon / order / ballSize；实现由应用包 mountOverlay 导出。
+  // 浮层必须持有 ui:globalEntry（复用既有权限词，不新增权限词汇）。
+  const globalOverlay = manifest.contributes?.globalOverlay
+  if (globalOverlay !== undefined && globalOverlay !== null) {
+    if (!globalOverlay || typeof globalOverlay !== 'object' || Array.isArray(globalOverlay)) {
+      errors.push(`contributes.globalOverlay 形态非法（须为对象）: ${JSON.stringify(globalOverlay)}`)
+    } else {
+      if (typeof globalOverlay.id !== 'string' || globalOverlay.id.trim() === '') {
+        errors.push(`contributes.globalOverlay 缺非空 id: ${JSON.stringify(globalOverlay)}`)
+      }
+      if (typeof globalOverlay.title !== 'string' || globalOverlay.title.trim() === '') {
+        errors.push(`contributes.globalOverlay 缺非空 title: ${JSON.stringify(globalOverlay)}`)
+      }
+      if (globalOverlay.glyph !== undefined && globalOverlay.glyph !== null) {
+        if (
+          typeof globalOverlay.glyph !== 'string' ||
+          !SHELL_GLYPH_NAMES.has(globalOverlay.glyph)
+        ) {
+          errors.push(
+            `contributes.globalOverlay glyph 非法（须为壳内置图标名: ${[...SHELL_GLYPH_NAMES].join(' / ')}）: ${JSON.stringify(globalOverlay)}`,
+          )
+        }
+      }
+      if (globalOverlay.order !== undefined && !Number.isFinite(globalOverlay.order)) {
+        errors.push(
+          `contributes.globalOverlay order 非法（须为数字）: ${JSON.stringify(globalOverlay)}`,
+        )
+      }
+      if (
+        globalOverlay.ballSize !== undefined &&
+        (!Number.isFinite(globalOverlay.ballSize) || globalOverlay.ballSize <= 0)
+      ) {
+        errors.push(
+          `contributes.globalOverlay ballSize 非法（须为正数）: ${JSON.stringify(globalOverlay)}`,
+        )
+      }
+      const permissions = Array.isArray(manifest.permissions) ? manifest.permissions : []
+      if (!permissions.includes('ui:globalEntry')) {
+        errors.push(
+          'contributes.globalOverlay 需要 permissions 声明 ui:globalEntry（壳级常驻 UI 复用该权限词）',
+        )
+      }
+    }
+  }
+
+  // contributes.settingsPanel（应用设置面板声明）
+  // 壳在设置页「应用设置」模块区域装载应用导出的 mountSettings；面板无业务语义解释。
+  const settingsPanel = manifest.contributes?.settingsPanel
+  if (settingsPanel !== undefined && settingsPanel !== null) {
+    if (!settingsPanel || typeof settingsPanel !== 'object' || Array.isArray(settingsPanel)) {
+      errors.push(`contributes.settingsPanel 形态非法（须为对象）: ${JSON.stringify(settingsPanel)}`)
+    } else {
+      if (typeof settingsPanel.id !== 'string' || settingsPanel.id.trim() === '') {
+        errors.push(`contributes.settingsPanel 缺非空 id: ${JSON.stringify(settingsPanel)}`)
+      }
+      if (settingsPanel.title !== undefined && typeof settingsPanel.title !== 'string') {
+        errors.push(`contributes.settingsPanel title 须为字符串: ${JSON.stringify(settingsPanel)}`)
+      }
+      if (settingsPanel.order !== undefined && !Number.isFinite(settingsPanel.order)) {
+        errors.push(
+          `contributes.settingsPanel order 非法（须为数字）: ${JSON.stringify(settingsPanel)}`,
+        )
+      }
+      if (settingsPanel.description !== undefined && typeof settingsPanel.description !== 'string') {
+        errors.push(
+          `contributes.settingsPanel description 须为字符串: ${JSON.stringify(settingsPanel)}`,
+        )
       }
     }
   }
