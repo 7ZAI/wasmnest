@@ -124,6 +124,27 @@ fn l1_desktop_target_allowed() {
     p.clear_desktop_targets();
 }
 
+/// IPv6 目标：发现地址带方括号，URL 解析后 host 不带；两侧须视为同一目标
+#[test]
+fn l1_desktop_target_ipv6_brackets_are_normalized() {
+    let _guard = POLICY_LOCK.lock().unwrap();
+    let p = policy();
+    p.clear_desktop_targets();
+    p.add_desktop_target("[fe80::1]", 4455);
+    assert!(
+        matches!(
+            p.decide("http://[fe80::1]:4455/api/health", "host"),
+            EgressDecision::Allow(GrantSource::L1Desktop)
+        ),
+        "带方括号声明须放行解析后不带方括号的 host"
+    );
+    assert!(
+        p.is_desktop_target("fe80::1", Some(4455)),
+        "不带方括号查询也须命中带方括号声明"
+    );
+    p.clear_desktop_targets();
+}
+
 // ==================== 跳转重校验 ====================
 
 /// 公网跳转：跟随（首跳已过 L1/L2/L3，公网→公网无新增面）
