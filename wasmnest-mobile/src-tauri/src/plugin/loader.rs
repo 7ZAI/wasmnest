@@ -393,6 +393,10 @@ fn wasm_file_inside_plugin_dir(plugin_dir: &Path, wasm_file: &Path) -> bool {
 }
 
 /// 递归复制目录（dev 插件复制用）
+///
+/// 唯一消费方 [`dev_copy_plugins`] 是桌面窗口 dev 专属（Android 走 APK assets，
+/// 无复制步骤）——cfg 与其逐字一致，否则 Android 构建报 dead_code。
+#[cfg(not(target_os = "android"))]
 fn copy_dir_all(src: &Path, dest: &Path) -> crate::Result<()> {
     fs::create_dir_all(dest)?;
     for entry in fs::read_dir(src)? {

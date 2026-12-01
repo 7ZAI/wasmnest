@@ -32,7 +32,7 @@ mod support;
 use support::*;
 
 use wasmnest_desktop_lib::wasm_core::test_support::{
-    hold_registry_desk, plugin_db_root, session_plugin_db_guard, setup_wasm_runtime, TestInstanceDispatcher,
+    plugin_db_root, session_plugin_db_guard, setup_wasm_runtime, TestInstanceDispatcher,
 };
 // 会话 api 清单（票 08 批次三：住宿主测试 support，不再经内核 re-export）
 use futures_util::SinkExt;

@@ -202,7 +202,7 @@ async fn recv_frame_json(stream: &mut WsRecv) -> serde_json::Value {
 }
 
 /// 插件端点首消息 JWT 认证（`{"type":"auth","token":...}`，auth:jwt 的唯一凭证）
-async fn authenticate_endpoint(sink: &mut WsSend, stream: &mut WsRecv, token: &str) {
+async fn authenticate_endpoint(sink: &mut WsSend, _stream: &mut WsRecv, token: &str) {
     sink.send(WsMsg::Text(format!(r#"{{"type":"auth","token":"{token}"}}"#).into()))
         .await
         .expect("send auth frame failed");

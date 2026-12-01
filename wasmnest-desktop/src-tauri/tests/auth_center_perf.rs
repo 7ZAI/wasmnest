@@ -38,9 +38,7 @@
 
 use std::sync::Arc;
 
-use wasmnest_desktop_lib::wasm_core::test_support::{
-    hold_registry_desk, plugin_db_root, session_plugin_db_guard, setup_wasm_runtime,
-};
+use wasmnest_desktop_lib::wasm_core::test_support::setup_wasm_runtime;
 
 fn perf_rounds() -> usize {
     std::env::var("AUTH_CENTER_PERF_N")

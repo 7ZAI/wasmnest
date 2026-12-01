@@ -61,7 +61,8 @@ wasmnest_host_kit::submit_domain_ports_installer!(AUDIO_PORTS_INSTALLER);
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    // 断言面全部走全限定路径（wasmnest_audio_engine:: / wasmnest_host_kit::），
+    // 不消费父模块项，保持与 WIT 契约字面量的逐字对账形态。
 
     #[test]
     fn host_module_declaration_matches_capability_domain_desc() {

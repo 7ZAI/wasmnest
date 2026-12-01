@@ -178,19 +178,6 @@ fn debug_log_lines(body: &str) -> Vec<usize> {
     hits
 }
 
-/// 定位 `fn <name>` 的定义行（1-based）；返回 `(行号, 该行文本)`
-///
-/// 只认「含 `fn` 关键字且紧跟函数名的定义行」：`name(` 出现在注释 / 调用处都不算，
-/// 避免把文档注释里的示例当成函数起点。泛型函数（`fn f<S, B>(`）由
-/// [`fn_definition_line_multiline`] 处理——签名可跨行，需要看后续几行。
-fn fn_definition_line<'a>(src: &'a str, name: &str) -> Option<(usize, &'a str)> {
-    let needle = format!("{name}(");
-    let is_def = |line: &str| line.contains("fn ") && line.contains(&needle);
-    src.lines()
-        .enumerate()
-        .find_map(|(i, line)| is_def(line).then_some((i + 1, line)))
-}
-
 /// 定位 `fn <name>` 的定义行，容忍**跨行 / 泛型签名**（`fn f<S, B>(` 后换行再写参数）
 ///
 /// 判据：某行同时含 `fn ` 与函数名，且从**函数名出现位置**起的签名片段满足

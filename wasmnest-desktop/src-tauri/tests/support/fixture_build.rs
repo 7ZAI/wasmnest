@@ -10,6 +10,10 @@
 //! 不是夹具 crate 里，是因为产物落点（共享 target）与 profile / feature 归档规则
 //! 属于测试基建，夹具 crate 只负责源码。
 
+// 与 `support/mod.rs` 同理：本模块逐份编译进各测试 target，keeper 专用项
+// （`SDK_FIXTURE_BUILD_LOCK` 等构建器面）在只读型 target 视角是死代码，统一豁免。
+#![allow(dead_code)]
+
 use std::path::{Path, PathBuf};
 
 use wasmnest_desktop_lib::wasm_core::config::plugin_debug_mode;

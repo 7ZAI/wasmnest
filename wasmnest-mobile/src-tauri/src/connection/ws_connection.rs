@@ -9,9 +9,11 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::header::{HeaderName, HeaderValue};
 use tokio_tungstenite::tungstenite::protocol::Message as WsMsg;
 use tracing::{debug, error, info, warn};
+// `WS_PLUGIN_CHANNEL` 只被本文件 `#[cfg(test)]` 段消费（业务帧不携带该头），
+// 放顶层导入会在非 test 构建报 unused import——随测试模块自持导入。
 use wasmnest_link_crypto::{
     b64_decode, generate_ephemeral, parse_negotiation, ClientWsCrypto, NEGOTIATION_HEADER, PROTOCOL_VERSION,
-    WS_PLUGIN_CHANNEL, WS_POLICY_HEADER, X25519_KEY_LEN,
+    WS_POLICY_HEADER, X25519_KEY_LEN,
 };
 
 use crate::system::constants::connection::{
@@ -372,7 +374,7 @@ impl WsConnectionManager {
 mod tests {
     use super::*;
     use rand::rngs::OsRng;
-    use wasmnest_link_crypto::derive_server_handshake;
+    use wasmnest_link_crypto::{derive_server_handshake, WS_PLUGIN_CHANNEL};
     use x25519_dalek::{PublicKey, StaticSecret};
 
     fn offer(kd_public: [u8; X25519_KEY_LEN]) -> WsCryptoOffer {

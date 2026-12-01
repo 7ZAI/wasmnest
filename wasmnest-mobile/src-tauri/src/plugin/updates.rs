@@ -120,8 +120,9 @@ fn gate_update_url(url: &str) -> Result<()> {
     match crate::egress::policy().decide(url, "host") {
         EgressDecision::Allow(_) => Ok(()),
         EgressDecision::Deny(e) => Err(crate::AppError::Egress(format!("{}: {}", e.code, e.url))),
-        EgressDecision::NeedConsent(req) => {
+        EgressDecision::NeedConsent(_) => {
             // 更新链路是宿主内置行为，没有弹窗渠道：未声明目标一律拒绝
+            // （请求体本身不消费——拒绝语义只取决于「未声明」这一事实）
             Err(crate::AppError::Egress(format!(
                 "{}: {url}（host-initiated update flow cannot prompt for consent）",
                 crate::egress::ERROR_URL_DENIED
