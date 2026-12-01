@@ -424,6 +424,74 @@ describe('ensurePluginBuilds（内容指纹增量构建）', () => {
     ])
   })
 
+  it('skipWatch 插件（bedcode）启动前仍参与前端 / 后端指纹判定', () => {
+    prepare()
+    const { deps } = makeDeps({ plugins: [pluginEntry({ skipWatch: true })] })
+
+    // 首次无缓存：前后端都没有基线 → 全量（skipWatch 只关闭运行期 watch）
+    const first = recorderBuild()
+    expect(ensurePluginBuilds({ ...deps, runBuild: first.runBuild })).toEqual({
+      built: 1,
+      skipped: 0,
+    })
+    expect(first.calls[0]?.script).toEqual(['scripts/build.js', '--out', resourcesBase])
+
+    // 仅前端变化 → 只重建前端
+    writeFileSync(join(pluginRoot, 'src', 'main.ts'), 'console.log("changed")\n')
+    const second = recorderBuild()
+    expect(ensurePluginBuilds({ ...deps, runBuild: second.runBuild })).toEqual({
+      built: 1,
+      skipped: 0,
+    })
+    expect(second.calls[0]?.script).toEqual([
+      'scripts/build.js',
+      '--frontend-only',
+      '--out',
+      resourcesBase,
+    ])
+
+    // 前端产物被删（源码未再变）→ 仍补前端
+    rmSync(join(resourcesBase, 'com.example.demo', 'index.js'))
+    const third = recorderBuild()
+    expect(ensurePluginBuilds({ ...deps, runBuild: third.runBuild })).toEqual({
+      built: 1,
+      skipped: 0,
+    })
+    expect(third.calls[0]?.script).toEqual([
+      'scripts/build.js',
+      '--frontend-only',
+      '--out',
+      resourcesBase,
+    ])
+
+    // 仅后端变化 → 只重建后端（先补回上一步删掉的产物，模拟真实构建已写出）
+    writeFileSync(join(resourcesBase, 'com.example.demo', 'index.js'), 'bundle')
+    writeFileSync(join(pluginRoot, 'rust', 'src', 'lib.rs'), 'pub fn changed() {}\n')
+    const fourth = recorderBuild()
+    expect(ensurePluginBuilds({ ...deps, runBuild: fourth.runBuild })).toEqual({
+      built: 1,
+      skipped: 0,
+    })
+    expect(fourth.calls[0]?.script).toEqual([
+      'scripts/build.js',
+      '--rust-only',
+      '--out',
+      resourcesBase,
+    ])
+  })
+
+  it('skipWatch 插件后端需构建但 dist 缺失 → 回退全量（与旧 WASM 补建一致）', () => {
+    prepare()
+    const { deps } = makeDeps({ plugins: [pluginEntry({ skipWatch: true })] })
+    ensurePluginBuilds(deps)
+
+    rmSync(join(pluginRoot, 'dist'), { recursive: true, force: true })
+    writeFileSync(join(pluginRoot, 'rust', 'src', 'lib.rs'), 'pub fn changed() {}\n')
+    const rebuilt = recorderBuild()
+    ensurePluginBuilds({ ...deps, runBuild: rebuilt.runBuild })
+    expect(rebuilt.calls[0]?.script).toEqual(['scripts/build.js', '--out', resourcesBase])
+  })
+
   it('构建失败 → fail-fast 且不更新缓存基线', () => {
     prepare()
     const { deps, exiter } = makeDeps()

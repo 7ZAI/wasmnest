@@ -23,6 +23,8 @@
  *                          - 仅前端变 → `--frontend-only`；
  *                          - 仅后端变 → `--rust-only`；
  *                          - 未变且产物在场 → 跳过。
+ * `skipWatch` 只表示「不注册运行时前端 watch」，不跳过启动前预检：无 watch 的插件
+ * （bedcode）同样在宿主启动前按前端指纹补建，避免运行期写产物触发宿主重启。
  *   2. ensurePluginManifests 产物 plugin.json 的 wasmHash 基线对齐（幂等）
  *   3. pruneStalePluginDirs 剪掉不在当前注册表里的产物目录（ADR 0056 改名后的
  *                          幽灵应用清理，fail-visible 打印被删路径）
@@ -74,10 +76,10 @@ const ROOT = resolve(__dirname, '..')
 export const PLUGIN_WATCH_CMDS = [
   {
 
-    // bedcode（bedcode）：前端挂载包在 dev 期**不参与 watch**——它的整包
-    // 构建最重（实测 ~20s），且每次写入 resources 都会让宿主重启一次。改了它的 UI
-    // 请单独重建：`pnpm run plugins:build` 或该目录 `node scripts/build.js --frontend-only`。
-    // 条目保留只为 ensurePluginWasm 的 WASM 缺失/陈旧补建（Rust 侧自启照旧）。
+    // bedcode：`skipWatch` 只表示 dev 期**不注册运行时前端 watch**（不随保存热更，
+    // 避免每次写 resources 都触发宿主重启）；启动前的指纹增量预检仍覆盖前端，
+    // 前端有改动会在宿主起来前用 `--frontend-only` 重建一次。整包构建最重
+    // （实测 ~20s），只在前端指纹变化时支付。
     slug: 'bedcode',
     id: 'com.wasmnest.bedcode',
     args: [],
@@ -494,8 +496,9 @@ export function ensurePluginFrontends(deps = {}) {
     exit = defaultExit,
   } = deps
   for (const { group, slug, id, skipWatch } of plugins) {
-    // 只处理「有前端 watch」的插件：启动后的二次加载正是它们的首次构建触发宿主重启；
-    // 无 watch 的（bedcode）启动后不会再写 resources，不存在重启风险，且其整包构建较重
+    // 只处理注册了运行时前端 watch 的插件：启动后的二次加载正是它们的首次构建
+    // 触发宿主重启。无 watch 的 bedcode 不在运行期写 resources；它的前端由启动前
+    // `ensurePluginBuilds` 按指纹补齐，不走这里。
     if (skipWatch) continue
     const pluginRoot = appDirOf(slug, group)
     const bundleDest = resolve(resourcesBase, id, 'index.js')
@@ -527,8 +530,12 @@ export function ensurePluginFrontends(deps = {}) {
  *   3. 指纹变化 → 只重建变化的半面；
  *   4. 前后端都未变且产物在场 → 跳过。
  *
+ * `skipWatch` 只关闭运行期前端 watch，不跳过启动前预检：前端仍按指纹判定并可用
+ * `--frontend-only` 重建；后端需构建且 `dist/` 缺失时例外回退全量（与旧
+ * ensurePluginWasm 的 WASM 补建一致）。
+ *
  * 仅后端变化但应用 `dist/` 不在场时升级为全量构建：桌面 `build.js --rust-only`
- * 仍会从 `dist/` 复制前端产物，缺 dist 会失败。
+ * 会清空产物目录并从 `dist/` 复制前端产物，缺 dist 时前端产物会丢失（部分插件直接失败）。
  *
  * 每次成功构建后立即写缓存，并对该插件的 `target/debug/resources` 运行时副本
  * 做一次删除：`tauri dev` 的资源复制是增量的，旧副本里的已删文件不会自动消失。
@@ -575,6 +582,8 @@ export function ensurePluginBuilds(deps = {}) {
     const frontendArtifact = resolve(resourcesBase, id, manifest.main || 'index.js')
     const backendArtifact = hasBackend ? resolve(resourcesBase, id, `${manifest.rustLibrary}.wasm`) : null
 
+    // 前端预检对所有条目生效（含无 watch 的 bedcode）：skipWatch 只关闭运行期 watch，
+    // 启动前仍应补齐前端产物——否则源码变了宿主却继续加载旧挂载包。
     const frontendReasons = []
     if (!existsSync(frontendArtifact)) frontendReasons.push('前端产物缺失')
     else if (!cached) frontendReasons.push('前端无构建基线')
@@ -589,6 +598,8 @@ export function ensurePluginBuilds(deps = {}) {
 
     let frontendStale = frontendReasons.length > 0
     let backendStale = backendReasons.length > 0
+    // 后端构建会清空产物目录并复制 dist 前端产物，缺 dist 时只能全量
+    // （与旧 ensurePluginWasm 的「全新目录 → 全量一次」一致）。
     if (
       backendStale &&
       !frontendStale &&

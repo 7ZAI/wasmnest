@@ -122,7 +122,8 @@ export function hashBuildInputs(inputs, { salt = '', skipDirs = DEFAULT_SKIP_DIR
 /**
  * 计算单个插件工程的前端 / 后端构建输入指纹。
  *
- * 前端：应用工程根（排除 rust / go / 产物目录）+ SDK 前端源码 / dist / bin；
+ * 前端：应用工程根（排除 rust / go / 产物目录）+ 应用级 `shared/`（若存在，
+ *      如 servers/assistant/shared 经 vite alias 参与构建）+ SDK 前端源码 / dist / bin；
  * 后端：应用自有 rust、应用级 ../rust、Go、构建脚本 + 对应端 SDK rust/go/组件化工具。
  * `WASMNEST_PLUGIN_DEBUG` 只影响 Rust wasm profile，参与后端指纹。
  *
@@ -139,13 +140,21 @@ export function computePluginFingerprint({
   const pkg = readJsonIfExists(join(appRoot, 'package.json'))
   const sharedRustManifest = pkg?.wasmnest?.sharedRustManifest ?? null
 
-  const frontend = hashBuildInputs([
+  const frontendInputs = [
     { label: 'app', path: appRoot, skipTop: ['rust', 'go'] },
+  ]
+  // 应用级共享前端（如 servers/assistant/shared）在本端 vite root 之外、经 alias
+  // 参与构建。不纳入指纹会让改共享组件 / 会话核后，启动预检误判「前端未变化」并
+  // 继续加载旧挂载包。
+  const sharedRoot = join(parentRoot, 'shared')
+  if (existsSync(sharedRoot)) frontendInputs.push({ label: 'shared', path: sharedRoot })
+  frontendInputs.push(
     { label: 'sdk-src', path: join(sdkRoot, 'src') },
     { label: 'sdk-dist', path: join(sdkRoot, 'dist') },
     { label: 'sdk-bin', path: join(sdkRoot, 'bin') },
     { label: 'sdk-package', path: join(sdkRoot, 'package.json') },
-  ])
+  )
+  const frontend = hashBuildInputs(frontendInputs)
 
   const backendInputs = [
     { label: 'app-rust', path: join(appRoot, 'rust') },

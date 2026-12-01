@@ -176,7 +176,7 @@ crates.io 精确版本；同场开发由平台仓根 `.cargo/config.toml` 的
 | `pnpm run plugins:build:frontend` / `plugins:build:rust` | 桌面便捷转发（assistant 单 app，走 `app-script.mjs`） |
 | `node ../scripts/app-script.mjs <slug> <desktop\|mobile> <script>` | 转发应用仓单 app 脚本（见 §5.3） |
 
-**bedcode 前端 dev 口径**：默认 `tauri:dev` 不做会话内热加载（启动前按指纹增量更新一次后产物固定，含 bedcode）；需要会话内热改前端时加 `--watch`，但 bedcode 仍不在 watch 名单里（整包构建最重且每次写入都触发宿主重启）——改它的 UI 请单独重建：`pnpm run plugins:build` 或应用目录 `node scripts/build.js --frontend-only`。
+**bedcode 前端 dev 口径**：默认 `tauri:dev` 不做会话内热加载；`skipWatch` 只表示不注册运行期 watch，**启动前仍参与内容指纹增量预检**——前端源码或应用级 `shared/` 有变化时，宿主起来前会用 `--frontend-only` 重建一次（整包约 20s），无需手动命令。需要会话内热改其他应用前端时加 `--watch`（bedcode 仍不在 watch 名单）。
 
 ### 5.3 app-script 转发（`scripts/app-script.mjs`）
 
@@ -185,7 +185,7 @@ crates.io 精确版本；同场开发由平台仓根 `.cargo/config.toml` 的
 ### 5.4 产物落点与排查
 
 - 产物目录：`<end>/src-tauri/resources/plugins/<end>/<id>/`（`resources/plugins/**` **不入库**，只由构建 / watch 脚本写入，勿手工拷）。
-- **dev 产物保新闭环（默认内容指纹增量，2026-12-01）**：每次 dev 启动按应用工程的前端 / 后端构建输入指纹与 `.wasmnest-build-cache.json` 比对，只重建有变化的应用 / 半面；产物缺失或无缓存基线时保守重建一次。桌面 `scripts/plugin-precheck.mjs` → `ensurePluginBuilds`（按需 `--frontend-only` / `--rust-only` / 全量），移动 `scripts/plugin-build.js`（共用根 `scripts/build-fingerprint.mjs`）。`--fresh` 强制删旧产物 + 全量重建；`--reuse` / env `WASMNEST_PLUGIN_PRECHECK_REUSE=1` 退回旧的 mtime 陈旧补齐。重建一律 `--out` **直写 resources**：apps 仓 `build.js` 默认只写仓内 `.build/plugins`（G2 设计），不经 `--out` 时 resources 不更新。
+- **dev 产物保新闭环（默认内容指纹增量，2026-12-01）**：每次 dev 启动按应用工程的前端 / 后端构建输入指纹与 `.wasmnest-build-cache.json` 比对，只重建有变化的应用 / 半面；产物缺失或无缓存基线时保守重建一次。前端指纹覆盖应用工程根与应用级 `shared/`（如 assistant 的共享会话核）；桌面 `skipWatch` 只关闭运行期 watch，不跳过启动前预检（bedcode 前端有变化同样按需重建）。后端需构建且 `dist/` 缺失时回退一次全量（与旧 WASM 补建一致）。桌面 `scripts/plugin-precheck.mjs` → `ensurePluginBuilds`（按需 `--frontend-only` / `--rust-only` / 全量），移动 `scripts/plugin-build.js`（共用根 `scripts/build-fingerprint.mjs`）。`--fresh` 强制删旧产物 + 全量重建；`--reuse` / env `WASMNEST_PLUGIN_PRECHECK_REUSE=1` 退回旧的 mtime 陈旧补齐。重建一律 `--out` **直写 resources**：apps 仓 `build.js` 默认只写仓内 `.build/plugins`（G2 设计），不经 `--out` 时 resources 不更新。
 - 桌面 dev 运行时的资源副本在 `target/debug/resources/plugins/desktop/`——源目录删除后副本**不会**自动同步（幽灵目录只在那里活着）；增量构建会删除被重建插件的旧运行时副本（`tauri dev` 启动时重新复制），`--fresh` 清场会连它一起删。排查「改了没生效」先查这条，再看 `scripts/{dev-run,plugin-build,plugin-precheck}.js`、根 `scripts/build-fingerprint.mjs`、`packages/plugin-sdk-desktop/bin/plugin-watch.js` 与根 `scripts/app-paths.mjs`。
 - 会话内热加载（显式 `--watch`）闭环：改 app 源码 → vite rebuild → 复制进 resources → 宿主 `PluginDevWatcher` emit `plugin:dev-reload` → 前端 reloadPlugin 重载。默认关闭的理由见 `scripts/dev-run.js` 头注释「热加载开关」。
 

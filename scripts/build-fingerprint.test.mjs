@@ -9,6 +9,7 @@
  * - C-005：共享 rust 声明（应用级 ../rust）计入后端指纹
  * - C-006：缓存读写原子、损坏缓存回退空缓存、cacheMatches 命中/未命中
  * - C-007：WASMNEST_PLUGIN_DEBUG 只改变后端指纹
+ * - C-008：应用级 ../shared 前端改动计入前端指纹、不计入后端
  */
 import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
@@ -126,6 +127,20 @@ describe('computePluginFingerprint', () => {
     const debug = fp({ debug: true })
     assert.notEqual(release.backend, debug.backend)
     assert.equal(release.frontend, debug.frontend)
+  })
+
+  it('C-008 应用级 shared/ 改动计入前端指纹、不计入后端', () => {
+    const base = fp()
+    mkdirSync(join(appRoot, '..', 'shared', 'chat'), { recursive: true })
+    writeFileSync(join(appRoot, '..', 'shared', 'chat', 'session.ts'), 'export const a = 1\n')
+    const withShared = fp()
+    assert.notEqual(base.frontend, withShared.frontend)
+    assert.equal(base.backend, withShared.backend)
+
+    writeFileSync(join(appRoot, '..', 'shared', 'chat', 'session.ts'), 'export const a = 2\n')
+    const changedShared = fp()
+    assert.notEqual(withShared.frontend, changedShared.frontend)
+    assert.equal(withShared.backend, changedShared.backend)
   })
 })
 
