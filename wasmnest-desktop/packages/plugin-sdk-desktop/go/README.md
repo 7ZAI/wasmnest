@@ -42,10 +42,10 @@ wasm-tools validate go_sdk_probe.wasm   # 组件合法性
 
 ```toml
 # 应用 Go 工程的 go.mod
-require github.com/7ZAI/wasmnest/wasmnest-desktop/packages/plugin-sdk-desktop/go v0.0.3
+require github.com/7ZAI/wasmnest/wasmnest-desktop/packages/plugin-sdk-desktop/go v0.0.2
 ```
 
-模块 tag 形如 `wasmnest-desktop/packages/plugin-sdk-desktop/go/v0.0.3`（发布动作的
+模块 tag 形如 `wasmnest-desktop/packages/plugin-sdk-desktop/go/v0.0.2`（发布动作的
 一部分，与 release-manifest 同批）；tag 发布后应用仓 `go mod tidy` 生成校验和。
 未发布 tag 的本地开发用 `go work use <平台仓>/wasmnest-desktop/packages/plugin-sdk-desktop/go`
 或临时 `replace` 指回源码目录逃生；应用构建链按 `require` 解析已发布版本。
