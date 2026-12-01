@@ -15,12 +15,12 @@
 //! trait 签名（`host/*` 定义）保持不变，插件业务代码零改动。
 
 use crate::host::{
-    BrowserRenderRequest, BrowserRenderResponse, BrowserWaitUntil, ConfigKey,
-    CryptoKeypair, FsDirEntry, FsStat, HostApp, HostAuth, HostBrowser, HostBus, HostClipboard,
-    HostConfig, HostConnection, HostCrypto, HostError, HostEvents, HostFs, HostHttp, HostLog,
-    HostMdns, HostMetrics, HostNotify, HostPeer, HostPlatform, HostPluginDatabase, HostProcess,
-    HostPty, HostStorage, HostTask, HostTunnel, HostWebsocket, NotifyOptions, PeerNodeConfig,
-    PeerNodeInfo, ProcessSyncResult, PtyRingFetch, TunnelConfig, TunnelExposeConfig,
+    BrowserRenderRequest, BrowserRenderResponse, BrowserWaitUntil, ConfigKey, CryptoKeypair,
+    FsDirEntry, FsStat, HostApp, HostAuth, HostBrowser, HostBus, HostClipboard, HostConfig,
+    HostConnection, HostCrypto, HostError, HostEvents, HostFs, HostHttp, HostLog, HostMdns,
+    HostMetrics, HostNotify, HostPeer, HostPlatform, HostPluginDatabase, HostProcess, HostPty,
+    HostStorage, HostTask, HostTunnel, HostWebsocket, NotifyOptions, PeerNodeConfig, PeerNodeInfo,
+    ProcessSyncResult, PtyRingFetch, TunnelConfig, TunnelExposeConfig,
 };
 use crate::wasm::wasmnest::app::host_app;
 use crate::wasm::wasmnest::auth_center::host_auth_center;

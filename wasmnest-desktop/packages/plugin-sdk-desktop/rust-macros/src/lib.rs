@@ -122,10 +122,7 @@ fn parse_methods(trait_item: &mut ItemTrait) -> syn::Result<Vec<ApiMethod>> {
     let mut methods = Vec::new();
     for item in &mut trait_item.items {
         let TraitItem::Fn(f) = item else {
-            return Err(Error::new(
-                item.span(),
-                "plugin_api trait 仅支持方法定义",
-            ));
+            return Err(Error::new(item.span(), "plugin_api trait 仅支持方法定义"));
         };
         if f.sig.receiver().is_some() {
             return Err(Error::new(
@@ -139,12 +136,7 @@ fn parse_methods(trait_item: &mut ItemTrait) -> syn::Result<Vec<ApiMethod>> {
             match input {
                 FnArg::Typed(pat) => match &*pat.pat {
                     syn::Pat::Ident(pid) => args.push((pid.ident.clone(), (*pat.ty).clone())),
-                    _ => {
-                        return Err(Error::new(
-                            pat.span(),
-                            "plugin_api 方法参数必须是具名参数",
-                        ))
-                    }
+                    _ => return Err(Error::new(pat.span(), "plugin_api 方法参数必须是具名参数")),
                 },
                 FnArg::Receiver(r) => {
                     return Err(Error::new(
@@ -225,7 +217,10 @@ fn read_manifest(path: &str) -> syn::Result<(String, Vec<String>)> {
         .ok_or_else(|| {
             Error::new(
                 proc_macro2::Span::call_site(),
-                format!("plugin_api: manifest '{}' 的 api 字段必须是字符串数组", path),
+                format!(
+                    "plugin_api: manifest '{}' 的 api 字段必须是字符串数组",
+                    path
+                ),
             )
         })?;
     Ok((id, apis))
@@ -456,11 +451,8 @@ pub fn plugin_api(attr: TokenStream, item: TokenStream) -> TokenStream {
         let method_ident = &m.ident;
         let method_lit = m.method_name.as_str();
         let ret_ty = &m.ret_ty;
-        let arg_defs: Vec<proc_macro2::TokenStream> = m
-            .args
-            .iter()
-            .map(|(n, t)| quote! { #n: #t })
-            .collect();
+        let arg_defs: Vec<proc_macro2::TokenStream> =
+            m.args.iter().map(|(n, t)| quote! { #n: #t }).collect();
         let params = params_expr(m);
         client_methods.push(quote! {
             /// 类型化调用（参数序列化 / 结果反序列化由宏生成）
@@ -630,9 +622,17 @@ mod tests {
     fn drift_ok_when_sets_match() {
         let dir = std::env::temp_dir().join(format!("wasmnest_macro_ok_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = write_manifest(&dir, "com.wasmnest.test", &["com.wasmnest.test.list", "com.wasmnest.test.add"]);
-        let id = check_drift(&path, &[method("add"), method("list")], DriftRole::Declarant)
-            .expect("must pass");
+        let path = write_manifest(
+            &dir,
+            "com.wasmnest.test",
+            &["com.wasmnest.test.list", "com.wasmnest.test.add"],
+        );
+        let id = check_drift(
+            &path,
+            &[method("add"), method("list")],
+            DriftRole::Declarant,
+        )
+        .expect("must pass");
         assert_eq!(id, "com.wasmnest.test");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -643,9 +643,17 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("wasmnest_macro_miss_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = write_manifest(&dir, "com.wasmnest.test", &["com.wasmnest.test.list"]);
-        let err = check_drift(&path, &[method("add"), method("list")], DriftRole::Declarant)
-            .unwrap_err();
-        assert!(err.to_string().contains("trait 有但 manifest 缺"), "got: {}", err);
+        let err = check_drift(
+            &path,
+            &[method("add"), method("list")],
+            DriftRole::Declarant,
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("trait 有但 manifest 缺"),
+            "got: {}",
+            err
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -654,23 +662,37 @@ mod tests {
     fn drift_fails_when_manifest_api_extra() {
         let dir = std::env::temp_dir().join(format!("wasmnest_macro_extra_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = write_manifest(&dir, "com.wasmnest.test", &["com.wasmnest.test.list", "com.wasmnest.test.remove"]);
+        let path = write_manifest(
+            &dir,
+            "com.wasmnest.test",
+            &["com.wasmnest.test.list", "com.wasmnest.test.remove"],
+        );
         let err = check_drift(&path, &[method("list")], DriftRole::Declarant).unwrap_err();
-        assert!(err.to_string().contains("manifest 有但 trait 缺"), "got: {}", err);
+        assert!(
+            err.to_string().contains("manifest 有但 trait 缺"),
+            "got: {}",
+            err
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// 消费方判据（票 13）：对侧新增 api 不要求镜像 → 子集即通过
     #[test]
     fn consumer_passes_on_trait_subset() {
-        let dir = std::env::temp_dir().join(format!("wasmnest_macro_subset_{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("wasmnest_macro_subset_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = write_manifest(
             &dir,
             "com.wasmnest.test",
-            &["com.wasmnest.test.list", "com.wasmnest.test.add", "com.wasmnest.test.remove"],
+            &[
+                "com.wasmnest.test.list",
+                "com.wasmnest.test.add",
+                "com.wasmnest.test.remove",
+            ],
         );
-        let id = check_drift(&path, &[method("list")], DriftRole::Consumer).expect("subset must pass for consumer");
+        let id = check_drift(&path, &[method("list")], DriftRole::Consumer)
+            .expect("subset must pass for consumer");
         assert_eq!(id, "com.wasmnest.test");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -678,11 +700,16 @@ mod tests {
     /// 消费方判据仍守住的方向：调对侧未声明（改名/删除）的 api → 构建失败
     #[test]
     fn consumer_fails_when_calling_undeclared_api() {
-        let dir = std::env::temp_dir().join(format!("wasmnest_macro_conmiss_{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("wasmnest_macro_conmiss_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = write_manifest(&dir, "com.wasmnest.test", &["com.wasmnest.test.list"]);
-        let err = check_drift(&path, &[method("list"), method("renamed_away")], DriftRole::Consumer)
-            .unwrap_err();
+        let err = check_drift(
+            &path,
+            &[method("list"), method("renamed_away")],
+            DriftRole::Consumer,
+        )
+        .unwrap_err();
         let msg = err.to_string();
         assert!(msg.contains("trait 有但 manifest 缺"), "got: {}", msg);
         assert!(msg.contains("消费方"), "角色须点明，便于定位判据: {}", msg);
@@ -738,7 +765,11 @@ mod tests {
     fn method_name_override_respected() {
         let dir = std::env::temp_dir().join(format!("wasmnest_macro_ovr_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = write_manifest(&dir, "com.wasmnest.test", &["com.wasmnest.test.schedule.list"]);
+        let path = write_manifest(
+            &dir,
+            "com.wasmnest.test",
+            &["com.wasmnest.test.schedule.list"],
+        );
         let mut m = method("list");
         m.method_name = "schedule.list".to_string();
         check_drift(&path, &[m], DriftRole::Declarant).expect("override name must match manifest");
@@ -763,7 +794,10 @@ mod tests {
         let mut item = item;
         let methods = parse_methods(&mut item).expect("parse methods");
         assert_eq!(methods.len(), 2);
-        let decide = methods.iter().find(|m| m.ident == "decide_consent").expect("decide_consent");
+        let decide = methods
+            .iter()
+            .find(|m| m.ident == "decide_consent")
+            .expect("decide_consent");
         assert_eq!(
             decide.method_name, "decide-consent",
             "#[api] 覆盖名必须生效（retain 不得先于读取）"
@@ -772,6 +806,9 @@ mod tests {
         assert_eq!(plain.method_name, "plain", "无覆盖时退化为方法 ident");
         // 覆盖属性已从输出 trait 剥离（编译器不认识 #[api]）
         let trait_str = quote::quote!(#item).to_string();
-        assert!(!trait_str.contains("decide-consent"), "#[api] 属性必须剥离出输出 trait");
+        assert!(
+            !trait_str.contains("decide-consent"),
+            "#[api] 属性必须剥离出输出 trait"
+        );
     }
 }
