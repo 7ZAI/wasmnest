@@ -1,6 +1,7 @@
 //! 枚举与运行时状态：PluginType/Platform/Kind / InstanceLifecycle / PluginState / PluginInfo
 
 use super::*;
+use std::collections::BTreeMap;
 
 pub(crate) fn default_plugin_type() -> PluginType {
     PluginType::Frontend
@@ -267,6 +268,9 @@ pub enum PluginState {
 pub struct PluginInfo {
     pub id: String,
     pub name: String,
+    /// 本地化展示名（manifest `nameI18n` 原样透传；缺省不写入前端投影）
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub name_i18n: BTreeMap<String, String>,
     pub version: String,
     pub description: String,
     pub author: String,

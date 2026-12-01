@@ -21,6 +21,7 @@
  * C-L2 顺带断言清单非空，把「源真的被读到了」钉住。
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { nextTick } from 'vue'
 import type { ShellAppSource } from '@/shell/types'
 
 const SOURCE_ID = 'list-ready-source'
@@ -76,6 +77,41 @@ describe('C-L2/C-L3 refresh 成功', () => {
 
     expect(listReady.value).toBe(true)
     expect(apps.value).toHaveLength(0)
+  })
+})
+
+describe('C-L5 语言切换重投影', () => {
+  it('should_reprojectLocalizedNamesWithoutRefresh_when_hostLocaleChanges', async () => {
+    vi.resetModules()
+    const { getShellRegistry } = await import('@/shell/registry')
+    const { useShellApps } = await import('@/shell/composables/useShellApps')
+    const i18n = (await import('@/locales')).default
+    const shell = getShellRegistry()
+    shell.upsertApps('localized-source', [
+      {
+        id: 'com.wasmnest.file-transfer',
+        name: 'File Transfer',
+        nameI18n: { 'zh-CN': '文件传输', en: 'File Transfer' },
+        version: '1.0.0',
+        state: 'stopped',
+        permissions: [],
+        contributions: {},
+      },
+    ])
+    const { apps } = useShellApps()
+
+    i18n.global.locale.value = 'zh-CN'
+    await nextTick()
+    expect(apps.value[0]).toMatchObject({ id: 'com.wasmnest.file-transfer', name: '文件传输' })
+
+    i18n.global.locale.value = 'en'
+    await nextTick()
+    expect(apps.value[0]).toMatchObject({ id: 'com.wasmnest.file-transfer', name: 'File Transfer' })
+
+    i18n.global.locale.value = 'zh-CN'
+    await nextTick()
+    expect(apps.value[0]).toMatchObject({ id: 'com.wasmnest.file-transfer', name: '文件传输' })
+    shell.clearSource('localized-source')
   })
 })
 

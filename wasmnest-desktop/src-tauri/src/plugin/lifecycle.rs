@@ -583,6 +583,7 @@ mod tests {
         let info = HostPluginInfo {
             id: "com.wasmnest.test".into(),
             name: "Test".into(),
+            name_i18n: Default::default(),
             version: "1.0.0".into(),
             description: String::new(),
             author: String::new(),
@@ -611,6 +612,10 @@ mod tests {
         assert_eq!(json["pluginType"], "frontend");
         assert_eq!(json["enabled"], true);
         assert_eq!(json["autostart"], false);
+        assert!(
+            json.get("nameI18n").is_none(),
+            "未声明本地化名时壳清单不得出现 nameI18n（wire 零变化）"
+        );
         assert!(
             json.get("plugin").is_none(),
             "壳清单必须平铺（前端按顶层字段读），不得包一层 plugin"

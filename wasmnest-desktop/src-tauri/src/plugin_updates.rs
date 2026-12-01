@@ -271,6 +271,7 @@ mod tests {
         HostPluginInfo {
             id: "com.wasmnest.file-transfer".to_string(),
             name: "File Transfer".to_string(),
+            name_i18n: Default::default(),
             version: "0.0.1".to_string(),
             description: String::new(),
             author: String::new(),

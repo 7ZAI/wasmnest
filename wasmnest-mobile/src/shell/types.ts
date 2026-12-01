@@ -117,7 +117,10 @@ export interface ShellAppContributions {
 /** 宿主壳中的应用模型 */
 export interface ShellApp {
   id: string
+  /** 显示名（按当前语言解析 `nameI18n`，回退 manifest.name） */
   name: string
+  /** 本地化展示名原文（manifest `nameI18n`；语言切换重解析用） */
+  nameI18n?: Record<string, string>
   version: string
   description?: string
   author?: string

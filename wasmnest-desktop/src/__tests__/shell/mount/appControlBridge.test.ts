@@ -27,6 +27,7 @@ vi.mock('@/utils/frontendLogger', () => ({
 import { invoke } from '@/utils/invoke'
 import { appInvoke } from '@/utils/appCommands'
 import { logger } from '@/utils/frontendLogger'
+import i18n from '@/i18n'
 import {
   createAppControlBridge,
   AppControlError,
@@ -126,6 +127,23 @@ describe('createAppControlBridge（通用应用调用桥）', () => {
         risk: 'read',
       })
       expect(apps[1].tools).toHaveLength(0)
+    })
+
+    it('按宿主语言返回本地化应用名', async () => {
+      mockedInvoke.mockResolvedValue(withCaller([
+        makePluginInfo({
+          id: 'com.wasmnest.file-transfer',
+          name: 'File Transfer',
+          nameI18n: { 'zh-CN': '文件传输', en: 'File Transfer' },
+        }),
+      ]))
+      const bridge = createAppControlBridge(CALLER_ID, vi.fn())
+
+      i18n.global.locale.value = 'zh-CN'
+      expect((await bridge.list())[0].name).toBe('文件传输')
+      i18n.global.locale.value = 'en'
+      expect((await bridge.list())[0].name).toBe('File Transfer')
+      i18n.global.locale.value = 'zh-CN'
     })
 
     it('contributes 不是对象时 tools 为空数组（防御性解析）', async () => {

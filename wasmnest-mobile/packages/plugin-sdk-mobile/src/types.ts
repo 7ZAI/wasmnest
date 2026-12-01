@@ -62,6 +62,8 @@ export interface PluginUpdateDecl {
 export interface PluginManifest {
   id: string
   name: string
+  /** 本地化展示名（只影响宿主壳展示，不参与寻址） */
+  nameI18n?: Record<string, string>
   version: string
   /**
    * 适配平台：`desktop`（仅桌面）/ `mobile`（仅移动）/ `both`（双端适配）。

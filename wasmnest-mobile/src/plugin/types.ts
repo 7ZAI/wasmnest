@@ -60,6 +60,8 @@ export type {
 export interface PluginInfo {
   id: string
   name: string
+  /** 本地化展示名（manifest `nameI18n`；缺省 = 未声明） */
+  nameI18n?: Record<string, string>
   version: string
   description: string
   author: string

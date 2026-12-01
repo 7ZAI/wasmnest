@@ -76,6 +76,20 @@ beforeEach(() => {
   shellRegistry.clearApp('com.test.app')
 })
 
+describe('插件名称透传', () => {
+  it('should_keepLocalizedNamesForShellRegistry_when_pluginInfoDeclaresThem', () => {
+    const app = toShellApp(
+      info({ state: 'loaded' }, {
+        name: 'File Transfer',
+        nameI18n: { 'zh-CN': '文件传输', en: 'File Transfer' },
+      }),
+    )
+
+    expect(app.name).toBe('File Transfer')
+    expect(app.nameI18n).toEqual({ 'zh-CN': '文件传输', en: 'File Transfer' })
+  })
+})
+
 describe('插件状态 → 壳运行态', () => {
   it('should_beRunning_when_pluginActivated', () => {
     expect(toShellApp(info({ state: 'activated' })).state).toBe('running')

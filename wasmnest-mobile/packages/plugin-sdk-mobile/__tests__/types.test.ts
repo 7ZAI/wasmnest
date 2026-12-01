@@ -41,6 +41,12 @@ describe('PluginManifest 结构', () => {
     }>()
   })
 
+  it('nameI18n 是可选的本地化展示名映射', () => {
+    expectTypeOf<PluginManifest>().toHaveProperty('nameI18n').toEqualTypeOf<
+      Record<string, string> | undefined
+    >()
+  })
+
   it('pluginType 含 wasm（移动端特有）', () => {
     expectTypeOf<PluginType>().toEqualTypeOf<'frontend' | 'backend' | 'full'>()
   })

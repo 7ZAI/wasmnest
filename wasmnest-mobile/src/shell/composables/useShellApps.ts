@@ -12,8 +12,9 @@
  * 屏的按钮，是为了「退出即离开运行面」这条不变量只有一个落点。
  */
 
-import { computed, ref, type Component, type ComputedRef, type Ref } from 'vue'
+import { computed, ref, watch, type Component, type ComputedRef, type Ref } from 'vue'
 import i18n from '@/locales'
+import { currentHostLocale } from '../appDisplayName'
 import { logger } from '@/utils/frontendLogger'
 import { parseInvokeError, showUserError, userErrorText } from '@/utils/userError'
 import { getShellRegistry } from '../registry'
@@ -78,6 +79,11 @@ export interface ShellStats {
 }
 
 const registry = getShellRegistry()
+
+// 语言切换：注册表内清单原文不变，仅重新解析展示名（低频动作，不重拉 IPC）
+watch(currentHostLocale, () => {
+  registry.reproject()
+})
 
 /** 是否正在拉取清单 */
 const loading: Ref<boolean> = ref(false)

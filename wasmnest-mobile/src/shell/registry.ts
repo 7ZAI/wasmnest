@@ -20,6 +20,7 @@ import type {
   ShellSlotContribution,
   ShellSurfaceContribution,
 } from './types'
+import { currentHostLocale, hostFallbackLocale, resolveLocalizedName } from './appDisplayName'
 
 /** 单个应用的增量贡献集合（键为贡献项 id，重复注册即覆盖） */
 interface ContributionStore {
@@ -194,12 +195,16 @@ class ShellRegistryClass {
     this.publish()
   }
 
-  /** 把存储模型投影为「含合并贡献」的视图模型 */
+  /** 把存储模型投影为「含合并贡献」的视图模型（展示名按当前语言解析） */
   private toView(app: ShellApp): ShellApp {
-    const store = this.contributions.get(app.id)
-    if (!store) return { ...app, contributions: {} }
-    return {
+    const base: ShellApp = {
       ...app,
+      name: resolveLocalizedName(app.nameI18n, app.name, currentHostLocale(), hostFallbackLocale()),
+    }
+    const store = this.contributions.get(app.id)
+    if (!store) return { ...base, contributions: {} }
+    return {
+      ...base,
       contributions: {
         slots: [...store.slots.values()].sort(byOrder),
         surface: store.surface,
@@ -211,6 +216,11 @@ class ShellRegistryClass {
   /** 重算响应式清单 */
   private publish(): void {
     this.appsRef.value = [...this.apps.values()].map((rec) => this.toView(rec.app))
+  }
+
+  /** 重新投影（语言切换等展示层变化；不重拉清单） */
+  reproject(): void {
+    this.publish()
   }
 }
 

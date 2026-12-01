@@ -69,6 +69,7 @@
 ### 5.1 plugin.json 必填与端差异
 
 - 必填字段：`name` / `version` / `platform` / `main` / `pluginType` / `permissions` / `contributes`（宿主反序列化无缺省，缺失即拒装）。
+- **双端清单扩展：本地化展示名** `nameI18n`（可选）：`{ "zh-CN": "认证中心", "en": "Auth Center" }`。只影响宿主壳展示名，不参与 id / 路由 / 命令等寻址；匹配顺序为精确 locale → 主语言 → 宿主缺省 locale → 其主语言 → `name`。语言标签大小写与 `-` / `_` 不敏感，空白值视同未声明；切换语言即时重算，不重拉清单。
 - `platform`：`desktop` / `mobile` / `both`，**必须覆盖本端**（两端宿主在扫描与 zip 安装两条入口 fail-visible 拒绝错端产物）；仅真正的双端单产物（file-transfer）写 `both`。
 - `pluginType`：桌面内置应用 `rust-ts`（必须给 `rustLibrary`，与 Cargo 包名一致）；移动应用 `wasm`。
 - `contributes` / `permissions` 可按源码自动填充（本端 SDK `bin/manifest-gen.js` 等）；**自动填充是便利不是真源**，声明仍须与实际调用一致。

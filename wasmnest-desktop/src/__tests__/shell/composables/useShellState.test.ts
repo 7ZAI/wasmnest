@@ -61,9 +61,19 @@ vi.mock('@/composables/useToast', () => ({
 // 安装编排经 invoke 选包（plugin_pick_app_package）；返回值按用例注入
 vi.mock('@/utils/invoke', () => ({ invoke: invokeMock }))
 
-vi.mock('@/i18n', () => ({
-  default: { global: { t: (key: string) => key, te: () => false } },
-}))
+vi.mock('@/i18n', async () => {
+  const { ref } = await import('vue')
+  return {
+    default: {
+      global: {
+        locale: ref('zh-CN'),
+        fallbackLocale: 'zh-CN',
+        t: (key: string) => key,
+        te: () => false,
+      },
+    },
+  }
+})
 
 vi.mock('@/router', () => ({ default: { push: vi.fn() } }))
 // useShellState 经 `@/router/instance` 的 getRouter() 延迟取 router（打断 AppMountSlot

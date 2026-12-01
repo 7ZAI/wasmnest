@@ -3,7 +3,7 @@
 //! 移动端插件声明式描述类型 — 从宿主 types.rs 迁移的共享部分
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// 插件产物形态（语言无关三形态，2026-10-26 语义重定义，wasmnest-apps#21）
 ///
@@ -183,6 +183,12 @@ impl PluginKind {
 pub struct PluginManifest {
     pub id: String,
     pub name: String,
+    /// 本地化展示名（manifest `nameI18n`；key = BCP-47 语言标签）
+    ///
+    /// 只影响展示，不参与寻址；宿主原样透传给壳，由壳按当前语言选择。
+    /// 缺省空映射不写入 wire 形状。
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub name_i18n: BTreeMap<String, String>,
     pub version: String,
     /// 适配平台：`desktop`（仅桌面）/ `mobile`（仅移动）/ `both`（双端适配）
     ///

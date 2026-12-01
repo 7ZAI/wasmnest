@@ -91,6 +91,7 @@ export function toShellApp(info: PluginInfo): ShellApp {
   return {
     id: info.id,
     name: info.name,
+    nameI18n: info.nameI18n,
     version: info.version,
     description: info.description,
     author: info.author,

@@ -20,13 +20,18 @@
  *   主屏 / 搜索隐藏入口；不触发启停、不停止已运行实例——宿主 lifecycle.rs 头注释）
  * - 自启 = set_autostart（只改持久化偏好，boot 装配生效，与启用解耦）
  */
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { invoke } from '@/utils/invoke'
 import { logger } from '@/utils/frontendLogger'
 import { ensureHostCredential, invalidateChannelToken } from '@/utils/appCommands'
 import { HOST_INTERNAL_CODE, parseInvokeError, showUserError } from '@/utils/userError'
 import { toneOf, type AppTone } from './state'
 import { invalidateManifestFacets } from './manifestFacets'
+import {
+  currentHostLocale,
+  hostFallbackLocale,
+  resolveLocalizedName,
+} from './appDisplayName'
 import type { AppDisplayState } from '../types'
 import type { GlobalEntryContribution } from '@binblink/wasmnest-plugin-sdk-desktop'
 
@@ -37,6 +42,8 @@ import type { GlobalEntryContribution } from '@binblink/wasmnest-plugin-sdk-desk
 export interface HostPluginInfo {
   id: string
   name: string
+  /** 本地化展示名（manifest `nameI18n`；缺省 = 未声明） */
+  nameI18n?: Record<string, string>
   version: string
   description: string
   author: string
@@ -85,8 +92,10 @@ export interface ShellAppEntry {
   id: string
   /** 宿主装配的应用 id（manifest 真源） */
   pluginId: string
-  /** 显示名（manifest.name） */
+  /** 显示名（按当前语言解析 `nameI18n`，回退 manifest.name） */
   name: string
+  /** 本地化展示名原文（manifest `nameI18n`；语言切换重解析用） */
+  nameI18n?: Record<string, string>
   version: string
   description?: string
   /**
@@ -270,7 +279,13 @@ function toEntry(info: HostPluginInfo, enabled: boolean, autostart: boolean): Sh
   return {
     id: info.id,
     pluginId: info.id,
-    name: info.name,
+    name: resolveLocalizedName(
+      info.nameI18n,
+      info.name,
+      currentHostLocale(),
+      hostFallbackLocale(),
+    ),
+    nameI18n: info.nameI18n,
     version: info.version,
     description: info.description || undefined,
     icon: shellIconForApp(info.id),
@@ -292,6 +307,21 @@ function toEntry(info: HostPluginInfo, enabled: boolean, autostart: boolean): Sh
 }
 
 const plugins = ref<ShellAppEntry[]>([])
+/** 最近一次清单原文：语言切换只需重投影，不再走 IPC */
+let rawInfos: HostShellPluginInfo[] = []
+
+/** 清单原文 → 壳投影（展示名按当前语言解析） */
+function project(): void {
+  plugins.value = rawInfos.map((info) =>
+    toEntry(info, info.enabled !== false, info.autostart === true),
+  )
+}
+
+// 语言切换：应用清单原文不变，仅重新解析展示名（低频动作，不重拉 IPC）
+watch(currentHostLocale, () => {
+  if (rawInfos.length > 0) project()
+})
+
 const loading = ref(false)
 /** 是否已首次拉取落地（false = 还在拉，UI 出加载态而非空态） */
 const listReady = ref(false)
@@ -320,10 +350,8 @@ async function refresh(): Promise<void> {
     // 清单与偏好一次取齐（宿主 `plugin_list_with_prefs`；偏好缺省取向仍归后端：
     // enabled 缺省可见 / autostart 按装配角色）。字段缺失按各 key 的保守取向容错
     // （enabled 可见 / autostart 关），不影响清单投影。
-    const infos = (await invoke('plugin_list_with_prefs')) as HostShellPluginInfo[]
-    plugins.value = infos.map((info) =>
-      toEntry(info, info.enabled !== false, info.autostart === true),
-    )
+    rawInfos = (await invoke('plugin_list_with_prefs')) as HostShellPluginInfo[]
+    project()
     // 刷新不清 lastError：动作的成功路径在调用 refresh 之前已清空错误；
     // 若刷新本身失败（清单拉取断链），由下方 catch 写入——不互相覆盖
   } catch (e) {

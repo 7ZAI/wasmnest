@@ -20,6 +20,11 @@ import type {
 import { invoke } from '@/utils/invoke'
 import { appInvoke } from '@/utils/appCommands'
 import { logger } from '@/utils/frontendLogger'
+import {
+  currentHostLocale,
+  hostFallbackLocale,
+  resolveLocalizedName,
+} from '@/shell/composables/appDisplayName'
 
 // ==================== 错误码与错误类 ====================
 
@@ -50,6 +55,7 @@ export class AppControlError extends Error {
 interface HostPluginInfo {
   id: string
   name: string
+  nameI18n?: Record<string, string>
   version: string
   kind?: string
   state: { state: string; error?: string }
@@ -173,7 +179,12 @@ export function createAppControlBridge(
         assertCallerAuthorized(infos)
         return infos.map((info) => ({
           id: info.id,
-          name: info.name,
+          name: resolveLocalizedName(
+            info.nameI18n,
+            info.name,
+            currentHostLocale(),
+            hostFallbackLocale(),
+          ),
           version: info.version,
           kind: (info.kind as AppKind) ?? 'business-app',
           state: info.state.state,
