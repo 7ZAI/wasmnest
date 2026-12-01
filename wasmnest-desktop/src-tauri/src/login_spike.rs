@@ -14,18 +14,24 @@ use std::time::Duration;
 
 use tauri::{AppHandle, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
+/// URL 被拒绝时写入日志的安全摘要：只保留 scheme / host 或解析错误与输入长度。
+///
+/// 原始 URL 可能带一次性 token / 授权码（query）、fragment 或 userinfo，禁止回显。
+fn rejected_url_summary(raw: &str) -> String {
+    match url::Url::parse(raw) {
+        Ok(url) => format!("scheme={} host={}", url.scheme(), url.host_str().unwrap_or("<none>")),
+        Err(error) => format!("parse_error={} input_len={}", error, raw.len()),
+    }
+}
+
 pub fn maybe_spawn(app: &AppHandle) {
     let Ok(raw) = std::env::var("WASMNEST_LOGIN_SPIKE") else {
         return;
     };
     let url = match url::Url::parse(&raw) {
         Ok(url) if matches!(url.scheme(), "http" | "https") && url.host_str().is_some() => url,
-        Ok(_) => {
-            tracing::warn!(value = %raw, "login spike: only http(s) URLs with a host are accepted");
-            return;
-        }
-        Err(error) => {
-            tracing::warn!(error = %error, value = %raw, "login spike: invalid URL");
+        _ => {
+            tracing::warn!(summary = %rejected_url_summary(&raw), "login spike: rejected URL");
             return;
         }
     };
@@ -125,5 +131,24 @@ fn read_cookies(window: &WebviewWindow, origin: &str) {
         );
     }) {
         tracing::warn!(error = %error, "login spike: with_webview failed");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rejected_url_summary;
+
+    #[test]
+    fn rejected_url_summary_omits_userinfo_query_and_fragment() {
+        let summary = rejected_url_summary("ftp://user:password@example.com/callback?token=SECRET#fragment");
+        assert_eq!(summary, "scheme=ftp host=example.com");
+    }
+
+    #[test]
+    fn rejected_url_summary_omits_raw_invalid_input() {
+        let summary = rejected_url_summary("not a url?token=SECRET");
+        assert!(summary.contains("input_len="), "got: {summary}");
+        assert!(!summary.contains("SECRET"), "got: {summary}");
+        assert!(!summary.contains("token"), "got: {summary}");
     }
 }
