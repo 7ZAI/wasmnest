@@ -275,6 +275,15 @@ const clearingAll = ref(false)
 const ghostTimers = new Map<CardKey, number>()
 
 /**
+ * 本次打开时的卡片顺序快照。
+ *
+ * 点卡切换应用会同步触发 MRU 置顶（`cards` 重排）并收起本层；若渲染顺序直接跟随
+ * `cards`，离场渐隐期间整组卡会先瞬间换位，表现为「后台应用卡片抖一下」。顺序在
+ * 每次打开那一刻冻结，下次打开再取最新顺序（首帧由 post watcher 在同帧刷新）。
+ */
+const orderSnapshot = ref<CardKey[]>([])
+
+/**
  * 渲染清单 = 当前卡 + 关闭中的幽灵卡
  *
  * 幽灵按关闭前的卡位序号插回原位（序号相同时幽灵在前，即它原本的位置）：渐隐期间
@@ -283,9 +292,24 @@ const ghostTimers = new Map<CardKey, number>()
  */
 const renderKeys = computed<CardKey[]>(() => {
   const live = state.cards.value
-  if (ghosts.value.size === 0) return live
+  const base = orderSnapshot.value.length > 0 ? orderSnapshot.value : live
   const liveSet = new Set(live)
-  const entries = live.map((key, index) => ({ key, rank: index * 2 + 1 }))
+  const ordered: CardKey[] = []
+  const seen = new Set<CardKey>()
+  for (const key of base) {
+    if (liveSet.has(key) && !seen.has(key)) {
+      ordered.push(key)
+      seen.add(key)
+    }
+  }
+  for (const key of live) {
+    if (!seen.has(key)) {
+      ordered.push(key)
+      seen.add(key)
+    }
+  }
+  if (ghosts.value.size === 0) return ordered
+  const entries = ordered.map((key, index) => ({ key, rank: index * 2 + 1 }))
   for (const [key, ghost] of ghosts.value) {
     // 数据层还没把卡移走：活卡自己带 is-closing，不能重复渲染（v-for key 会撞）
     if (!liveSet.has(key)) entries.push({ key, rank: ghost.rank * 2 })
@@ -503,6 +527,8 @@ function syncBandAndFocus(): void {
     restoreOriginAfterClose()
     return
   }
+  orderSnapshot.value = state.cards.value.slice()
+
   slotOriginAppId = activeAppCardId()
   switchedTo = null
   measureBand()
