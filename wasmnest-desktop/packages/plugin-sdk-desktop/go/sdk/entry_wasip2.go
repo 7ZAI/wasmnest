@@ -18,12 +18,12 @@ import (
 
 	"go.bytecodealliance.org/cm"
 
-	abiform "github.com/7zai/wasmnest-plugin-sdk-go/gen/wasmnest/plugin/abi-form"
-	"github.com/7zai/wasmnest-plugin-sdk-go/gen/wasmnest/plugin/command"
-	"github.com/7zai/wasmnest-plugin-sdk-go/gen/wasmnest/plugin/events"
-	hostlog "github.com/7zai/wasmnest-plugin-sdk-go/gen/wasmnest/plugin/host-log"
-	"github.com/7zai/wasmnest-plugin-sdk-go/gen/wasmnest/plugin/lifecycle"
-	"github.com/7zai/wasmnest-plugin-sdk-go/gen/wasmnest/plugin/manifest"
+	abiform "github.com/7ZAI/wasmnest/wasmnest-desktop/packages/plugin-sdk-desktop/go/gen/wasmnest/plugin/abi-form"
+	"github.com/7ZAI/wasmnest/wasmnest-desktop/packages/plugin-sdk-desktop/go/gen/wasmnest/plugin/command"
+	"github.com/7ZAI/wasmnest/wasmnest-desktop/packages/plugin-sdk-desktop/go/gen/wasmnest/plugin/events"
+	hostlog "github.com/7ZAI/wasmnest/wasmnest-desktop/packages/plugin-sdk-desktop/go/gen/wasmnest/plugin/host-log"
+	"github.com/7ZAI/wasmnest/wasmnest-desktop/packages/plugin-sdk-desktop/go/gen/wasmnest/plugin/lifecycle"
+	"github.com/7ZAI/wasmnest/wasmnest-desktop/packages/plugin-sdk-desktop/go/gen/wasmnest/plugin/manifest"
 )
 
 // 桌面组件形态值（cap-desktop.wit：form()==1；0 是已退役的自研 core ABI）

@@ -38,12 +38,17 @@ cd testplugin && tinygo build -target=wasip2 -wit-package ../wit -wit-world go-p
 wasm-tools validate go_sdk_probe.wasm   # 组件合法性
 ```
 
-## 应用工程接入（首期源码取用，不发布）
+## 应用工程接入（平台仓子目录模块 + semver tag）
 
 ```toml
-# 应用 Go 工程的 go.mod（路径按仓布局调整）
-replace github.com/7zai/wasmnest-plugin-sdk-go => <平台仓>/wasmnest-desktop/packages/plugin-sdk-desktop/go
+# 应用 Go 工程的 go.mod
+require github.com/7ZAI/wasmnest/wasmnest-desktop/packages/plugin-sdk-desktop/go v0.0.3
 ```
+
+模块 tag 形如 `wasmnest-desktop/packages/plugin-sdk-desktop/go/v0.0.3`（发布动作的
+一部分，与 release-manifest 同批）；tag 发布后应用仓 `go mod tidy` 生成校验和。
+未发布 tag 的本地开发用 `go work use <平台仓>/wasmnest-desktop/packages/plugin-sdk-desktop/go`
+或临时 `replace` 指回源码目录逃生；应用构建链按 `require` 解析已发布版本。
 
 应用侧最小形态（`testplugin/main.go` 是可运行范例）：
 
