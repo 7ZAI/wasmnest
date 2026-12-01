@@ -312,10 +312,12 @@ opt-level = 2
 [profile.test.package.wasmtime]
 debug-assertions = false
 
-# ==================== [patch] 已迁往平台仓根 `.cargo/config.toml` ====================
-# dev 形态已在上方依赖段直接引用本地兄弟目录，[patch] 不再参与本 crate 的依赖解析；
-# 切换到发布形态（取消注释 git tag 行）后，patch 会重新把 git 源指回同场目录，
-# 因此保留平台仓根的 patch 配置。manifest 本身始终不放 `[patch]`：`cargo package`
-# 会拒绝带 `[patch]` 的 manifest（发布包不得内嵌本地重定向）。
-#   - `[patch."https://github.com/7ZAI/wasmnest-lib"]` → `../wasmnest-lib/<crate>`
-#   - `[patch.crates-io]` → `wasmnest-desktop/packages/plugin-sdk-desktop/rust{,-macros}`
+# ==================== [patch] 住 cargo config（根 + `wasmnest-desktop/.cargo/`），不进 manifest ====================
+# dev 形态已在上方依赖段直接引用本地兄弟目录，[patch] 不参与本 crate 的依赖解析；
+# 切换到发布形态（取消注释 git tag 行）后，patch 会重新把 git 源指回同场目录。
+# patch 分布：双端共享 10 条住平台仓根 `.cargo/config.toml`，桌面独有的
+# pty / audio / stt 3 条住 `wasmnest-desktop/.cargo/config.toml`（端级拆分理由见根
+# config「端级拆分」段）。manifest 本身始终不放 `[patch]`：`cargo package` 会拒绝带
+# `[patch]` 的 manifest（发布包不得内嵌本地重定向）。
+#   （原 `[patch.crates-io]` → 桌面 SDK 已摘除，2026-11-29：宿主与 wasm-core 均不再
+#   经 crates.io 消费 SDK，死 patch 只会报「was not used in the crate graph」警告）
