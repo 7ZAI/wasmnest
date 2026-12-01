@@ -15,14 +15,62 @@ export function currentHostLocale(): string {
   return typeof locale === 'string' ? locale : locale.value
 }
 
-/** 宿主缺省语言标签（fallbackLocale 可能是 string / 数组 / 映射） */
+/** vue-i18n 非 legacy 模式的 fallbackLocale 是 ref；先解包再按形状读取 */
+function unwrapLocaleConfig(value: unknown): unknown {
+  if (
+    value !== null &&
+    typeof value === 'object' &&
+    (value as { __v_isRef?: boolean }).__v_isRef === true
+  ) {
+    return (value as { value: unknown }).value
+  }
+  return value
+}
+
+/** 取 fallback 配置中的首个可用语言标签（字符串 / 数组） */
+function firstLocale(value: unknown): string | undefined {
+  if (typeof value === 'string') return value.trim() === '' ? undefined : value
+  if (Array.isArray(value)) {
+    return value.find((item): item is string => typeof item === 'string' && item.trim() !== '')
+  }
+  return undefined
+}
+
+/**
+ * 按当前 locale 解析对象映射
+ *
+ * vue-i18n 的对象形式表示「每个 locale 各自的 fallback」，`default` 是缺省项。
+ * 匹配顺序：精确 key → 归一化 key → 主语言 → `default`。
+ */
+function fallbackFromMap(map: Record<string, unknown>, locale: string): string | undefined {
+  const exact = firstLocale(map[locale])
+  if (exact) return exact
+
+  const wanted = normalize(locale)
+  const normalizedKey = Object.keys(map).find((key) => normalize(key) === wanted)
+  if (normalizedKey) {
+    const hit = firstLocale(map[normalizedKey])
+    if (hit) return hit
+  }
+
+  const language = languageOf(wanted)
+  const languageKey = Object.keys(map).find((key) => languageOf(normalize(key)) === language)
+  if (languageKey) {
+    const hit = firstLocale(map[languageKey])
+    if (hit) return hit
+  }
+
+  const defaultKey = Object.keys(map).find((key) => normalize(key) === 'default')
+  return defaultKey ? firstLocale(map[defaultKey]) : undefined
+}
+
+/** 宿主缺省语言标签（fallbackLocale 可能是 string / 数组 / 映射，非 legacy 模式还包一层 ref） */
 export function hostFallbackLocale(): string {
-  const value: unknown = i18n.global.fallbackLocale
+  const value = unwrapLocaleConfig(i18n.global.fallbackLocale)
   if (typeof value === 'string') return value
-  if (Array.isArray(value) && typeof value[0] === 'string') return value[0]
+  if (Array.isArray(value)) return firstLocale(value) ?? 'zh-CN'
   if (value && typeof value === 'object') {
-    const first = Object.keys(value)[0]
-    if (first) return first
+    return fallbackFromMap(value as Record<string, unknown>, currentHostLocale()) ?? 'zh-CN'
   }
   return 'zh-CN'
 }
