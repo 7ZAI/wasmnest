@@ -11,7 +11,7 @@ import (
 	_ "embed"
 	"encoding/json"
 
-	sdk "github.com/7zai/wasmnest-plugin-sdk-go/sdk"
+	sdk "github.com/7ZAI/wasmnest/wasmnest-desktop/packages/plugin-sdk-desktop/go/sdk"
 )
 
 //go:embed plugin.json
