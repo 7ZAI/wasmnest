@@ -92,6 +92,10 @@ pub fn run() {
         .setup(move |app| {
             app.manage(app_start);
 
+            // P0 PoC：仅在 debug + Linux 且显式设置 WASMNEST_LOGIN_SPIKE 时开窗
+            #[cfg(all(debug_assertions, target_os = "linux"))]
+            crate::login_spike::maybe_spawn(app.handle());
+
             // 平台条件默认窗口尺寸：tauri.conf.json 全局默认 1300×900 适配
             // Windows/macOS（字符渲染密度与 DPI 匹配），Linux（WebKitGTK）在
             // 此放大到 1560×1080（曾全局改大导致 Windows 默认窗口过大，见

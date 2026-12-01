@@ -306,6 +306,7 @@ wasmnest-mobile/src-tauri/resources/plugins/mobile/<id>/     { 同上 }
 | 对外品牌文案（主标 / 副标句 / 技术意象句 / 备选池 / 落地位置） | `docs/brand.md` |
 | Rust 规范与注释命名 | `docs/backend.md` |
 | 安全与日志红线 | `docs/security.md` |
+| 宿主受控登录窗口（browser-login）跨仓 spec | `docs/design/host-credential-login.md` |
 | 决策记录（ADR 索引；0055–0057 出处登记 / 0058 前端信任边界威胁模型） | `docs/adr/README.md` |
 | 单元测试 / 完成定义与验证 | `docs/testing.md` |
 | 构建资源与 target 清理（四仓落点 / 三级阶梯 / 验证） | `docs/target-governance.md` |

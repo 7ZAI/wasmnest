@@ -44,6 +44,10 @@ pub use wasmnest_wasm_core::db;
 #[cfg(debug_assertions)]
 mod bench_channel;
 
+// P0 PoC：受控登录窗口技术验证（仅 debug + Linux；验证后整体删除）
+#[cfg(all(debug_assertions, target_os = "linux"))]
+pub mod login_spike;
+
 // ==================== Re-exports ====================
 
 pub use bootstrap::{run, run_with, AppStartTime};
