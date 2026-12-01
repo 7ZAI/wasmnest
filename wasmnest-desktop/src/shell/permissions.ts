@@ -54,6 +54,7 @@ export const PERMISSION_I18N_KEY: Record<string, string> = {
   'stt:model': 'sttModel',
   'ui:globalEntry': 'uiGlobalEntry',
   'network:http': 'networkHttp',
+  'network:browser': 'networkBrowser',
   'fs:read': 'fsRead',
   'fs:write': 'fsWrite',
   'fs:pick': 'fsPick',

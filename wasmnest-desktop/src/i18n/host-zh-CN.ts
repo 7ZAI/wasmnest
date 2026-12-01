@@ -452,6 +452,10 @@ export default {
         sttModel: { title: '语音识别模型管理', desc: '下载、删除或导入本地语音识别模型' },
         uiGlobalEntry: { title: '全局入口', desc: '在本机壳的全局入口区登记一个快捷入口，点击直接打开本应用；入口可随时关闭。' },
         networkHttp: { title: '网络请求', desc: '发起 HTTP 请求访问外部服务' },
+        networkBrowser: {
+          title: '浏览器渲染',
+          desc: '允许应用在宿主内置浏览器中渲染网页并提取结构化内容（协议白名单与私网闸门由宿主执行）。',
+        },
         fsRead: { title: '文件读取', desc: '读取授权目录内的文件' },
         fsWrite: { title: '文件写入', desc: '写入授权目录内的文件' },
         fsPick: { title: '文件选择', desc: '调起系统文件选择器选取文件或目录' },

@@ -364,9 +364,9 @@ pub static PERMISSION_API_MAP: &[(&str, &[&str])] = &[
     ),
     (PERMISSION_UI_FILE_HANDLER, &["ui.registerFileHandler"]),
     (PERMISSION_NETWORK_HTTP, &["http.registerEndpoint"]),
-    // 浏览器渲染：审计名取能力域传入的 `host_browser_fetch_rendered`（WIT 原语
-    // `fetch-rendered`），前端面无对应贡献方法
-    (PERMISSION_NETWORK_BROWSER, &["host_browser_fetch_rendered"]),
+    // 浏览器渲染：WIT 原语 `fetch-rendered`（能力域审计名 `host_browser_fetch_rendered`），
+    // 前端面无对应贡献方法，条目按「无方法省略」约定不入表；门禁派生走 manifest-gen
+    // 的 WIT 名正则
     (
         PERMISSION_STORAGE,
         &[

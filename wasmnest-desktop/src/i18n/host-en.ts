@@ -464,6 +464,10 @@ export default {
         sttModel: { title: 'Speech Model Management', desc: 'Download, delete, or import local speech recognition models' },
         uiGlobalEntry: { title: 'Global Entry', desc: 'Register a quick entry in the shell global entry area; tapping it opens this app directly. The entry can be turned off at any time.' },
         networkHttp: { title: 'Network Requests', desc: 'Make HTTP requests to external services' },
+        networkBrowser: {
+          title: 'Browser Rendering',
+          desc: 'Render web pages in the host browser and extract structured content (scheme allowlist and private-network gating are enforced by the host).',
+        },
         fsRead: { title: 'File Read', desc: 'Read files within granted directories' },
         fsWrite: { title: 'File Write', desc: 'Write files within granted directories' },
         fsPick: { title: 'File Picker', desc: 'Open the system file picker to choose files or folders' },
