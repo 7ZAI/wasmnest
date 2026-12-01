@@ -11,9 +11,10 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
-  <a href="https://github.com/7ZAI/wasmnest/actions/workflows/test.yml"><img src="https://github.com/7ZAI/wasmnest/actions/workflows/test.yml/badge.svg" alt="test"></a>
+  <a href="https://github.com/7ZAI/wasmnest/actions/workflows/test.yml"><img src="https://github.com/7ZAI/wasmnest/actions/workflows/test.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/7ZAI/wasmnest/releases/latest"><img src="https://img.shields.io/github/v/release/7ZAI/wasmnest?label=release" alt="Latest release"></a>
   <a href="https://tauri.app"><img src="https://img.shields.io/badge/Tauri-2-24C8D8?logo=tauri&logoColor=white" alt="Tauri 2"></a>
+  <a href="https://vuejs.org"><img src="https://img.shields.io/badge/Vue-3-4FC08D?logo=vuedotjs&logoColor=white" alt="Vue 3"></a>
   <a href="https://component-model.bytecodealliance.org"><img src="https://img.shields.io/badge/WebAssembly-Component-654FF0?logo=webassembly&logoColor=white" alt="WebAssembly Component"></a>
   <a href="https://wasmtime.dev"><img src="https://img.shields.io/badge/Wasmtime-48-00263E" alt="Wasmtime 48"></a>
   <a href="#项目状态"><img src="https://img.shields.io/badge/status-alpha-orange" alt="Status: alpha"></a>
