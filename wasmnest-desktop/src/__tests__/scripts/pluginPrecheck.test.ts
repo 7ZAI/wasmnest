@@ -15,12 +15,14 @@ import { join } from 'node:path'
 // 四步与陈旧判定均为可注入依赖的导出：本文件注入记录器 / 临时目录，绝不触发真实构建。
 import {
   cleanPluginArtifacts,
+  ensurePluginBuilds,
   ensurePluginFrontends,
   ensurePluginManifests,
   ensurePluginWasm,
   frontendStaleReason,
   pruneStalePluginDirs,
   rebuildAllPluginArtifacts,
+  refreshBuildCache,
   runPluginPrecheck,
   wasmStaleReason,
 } from '../../../scripts/plugin-precheck.mjs'
@@ -99,6 +101,8 @@ function makeDeps(overrides: Record<string, unknown> = {}) {
       appDirOf: () => pluginRoot,
       hasApp: () => existsSync(pluginRoot),
       sdkRoot,
+      cacheFile: join(dir, '.wasmnest-build-cache.json'),
+      prepareManifest: () => {},
       runBuild: build.runBuild,
       exit: exiter.exit,
       ...overrides,
@@ -323,6 +327,138 @@ describe('ensurePluginFrontends（注入构建记录器）', () => {
   })
 })
 
+describe('ensurePluginBuilds（内容指纹增量构建）', () => {
+  function writeManifest(): void {
+    writeFileSync(
+      join(pluginRoot, 'plugin.json'),
+      `${JSON.stringify(
+        { id: 'com.example.demo', name: 'Demo', pluginType: 'full', rustLibrary: 'demo_plugin' },
+        null,
+        2,
+      )}\n`,
+    )
+  }
+
+  function writeArtifacts(): void {
+    const artifact = join(resourcesBase, 'com.example.demo')
+    mkdirSync(artifact, { recursive: true })
+    writeFileSync(join(artifact, 'index.js'), 'bundle')
+    writeFileSync(join(artifact, 'demo_plugin.wasm'), 'wasm')
+  }
+
+  function prepare(): void {
+    writeManifest()
+    mkdirSync(join(pluginRoot, 'rust', 'src'), { recursive: true })
+    mkdirSync(join(pluginRoot, 'dist'), { recursive: true })
+    writeFileSync(join(pluginRoot, 'dist', 'index.js'), 'dist bundle')
+    touch(join(pluginRoot, 'src', 'main.ts'), PAST)
+    touch(join(pluginRoot, 'rust', 'src', 'lib.rs'), PAST)
+    writeArtifacts()
+  }
+
+  it('首次无缓存 → 保守全量构建并写基线；第二次无变化 → 零构建', () => {
+    prepare()
+    const first = makeDeps()
+    expect(ensurePluginBuilds(first.deps)).toEqual({ built: 1, skipped: 0 })
+    expect(first.build.calls[0]?.script).toEqual(['scripts/build.js', '--out', resourcesBase])
+    expect(existsSync(join(dir, '.wasmnest-build-cache.json'))).toBe(true)
+
+    const second = recorderBuild()
+    expect(ensurePluginBuilds({ ...first.deps, runBuild: second.runBuild })).toEqual({
+      built: 0,
+      skipped: 1,
+    })
+    expect(second.calls).toEqual([])
+  })
+
+  it('仅前端内容变化 → 只跑 --frontend-only（touch 不算修改）', () => {
+    prepare()
+    const { deps } = makeDeps()
+    ensurePluginBuilds(deps)
+
+    const touched = recorderBuild()
+    touch(join(pluginRoot, 'src', 'main.ts'), FUTURE)
+    ensurePluginBuilds({ ...deps, runBuild: touched.runBuild })
+    expect(touched.calls).toEqual([])
+
+    writeFileSync(join(pluginRoot, 'src', 'main.ts'), 'console.log("changed")\n')
+    const changed = recorderBuild()
+    ensurePluginBuilds({ ...deps, runBuild: changed.runBuild })
+    expect(changed.calls[0]?.script).toEqual([
+      'scripts/build.js',
+      '--frontend-only',
+      '--out',
+      resourcesBase,
+    ])
+  })
+
+  it('仅后端内容变化 → 只跑 --rust-only', () => {
+    prepare()
+    const { deps } = makeDeps()
+    ensurePluginBuilds(deps)
+
+    writeFileSync(join(pluginRoot, 'rust', 'src', 'lib.rs'), 'pub fn changed() {}\n')
+    const changed = recorderBuild()
+    ensurePluginBuilds({ ...deps, runBuild: changed.runBuild })
+    expect(changed.calls[0]?.script).toEqual([
+      'scripts/build.js',
+      '--rust-only',
+      '--out',
+      resourcesBase,
+    ])
+  })
+
+  it('产物被删 → 只重建缺失的半面', () => {
+    prepare()
+    const { deps } = makeDeps()
+    ensurePluginBuilds(deps)
+
+    rmSync(join(resourcesBase, 'com.example.demo', 'demo_plugin.wasm'))
+    const rebuilt = recorderBuild()
+    ensurePluginBuilds({ ...deps, runBuild: rebuilt.runBuild })
+    expect(rebuilt.calls[0]?.script).toEqual([
+      'scripts/build.js',
+      '--rust-only',
+      '--out',
+      resourcesBase,
+    ])
+  })
+
+  it('构建失败 → fail-fast 且不更新缓存基线', () => {
+    prepare()
+    const { deps, exiter } = makeDeps()
+    const failing = recorderBuild(3)
+    expect(ensurePluginBuilds({ ...deps, runBuild: failing.runBuild })).toEqual({
+      built: 0,
+      skipped: 0,
+    })
+    expect(exiter.codes).toEqual([3])
+    expect(existsSync(join(dir, '.wasmnest-build-cache.json'))).toBe(false)
+  })
+})
+
+describe('refreshBuildCache（全量构建后刷新基线）', () => {
+  it('为所有在场插件写入指纹；下次增量判定可直接跳过', () => {
+    writeFileSync(
+      join(pluginRoot, 'plugin.json'),
+      `${JSON.stringify({ id: 'com.example.demo', pluginType: 'full', rustLibrary: 'demo_plugin' })}\n`,
+    )
+    mkdirSync(join(pluginRoot, 'rust', 'src'), { recursive: true })
+    touch(join(pluginRoot, 'src', 'main.ts'), PAST)
+    touch(join(pluginRoot, 'rust', 'src', 'lib.rs'), PAST)
+    const artifact = join(resourcesBase, 'com.example.demo')
+    mkdirSync(artifact, { recursive: true })
+    writeFileSync(join(artifact, 'index.js'), 'bundle')
+    writeFileSync(join(artifact, 'demo_plugin.wasm'), 'wasm')
+
+    const deps = makeDeps().deps
+    refreshBuildCache(deps)
+    const build = recorderBuild()
+    ensurePluginBuilds({ ...deps, runBuild: build.runBuild })
+    expect(build.calls).toEqual([])
+  })
+})
+
 describe('ensurePluginManifests（真实同步，真实临时目录）', () => {
   function writeSourceManifest(): void {
     writeFileSync(
@@ -396,7 +532,7 @@ describe('pruneStalePluginDirs（退役产物清理）', () => {
   })
 })
 
-describe('runPluginPrecheck：四步顺序（WASM 补建 → 前端预重建 → 清单基线 → 退役清理）', () => {
+describe('runPluginPrecheck：旧 mtime 补齐路径顺序（WASM 补建 → 前端预重建 → 清单基线 → 退役清理）', () => {
   it('单插件全陈旧布局上，事件顺序与文件效果一致', () => {
     // 全陈旧：wasm / bundle / 清单都要动作，另留一个幽灵目录看清理时机
     const artifact = join(resourcesBase, 'com.example.demo')
@@ -414,6 +550,7 @@ describe('runPluginPrecheck：四步顺序（WASM 补建 → 前端预重建 →
     const build = recorderBuild()
     const exiter = recorderExit()
     runPluginPrecheck({
+      fingerprint: false,
       plugins: [pluginEntry()],
       resourcesBase,
       runtimeResourcesBase,
@@ -441,7 +578,7 @@ describe('runPluginPrecheck：四步顺序（WASM 补建 → 前端预重建 →
   })
 })
 
-describe('fresh 默认通道：删旧产物 → 全量重建（2026-11-11 用户裁决）', () => {
+describe('fresh 显式全量通道：删旧产物 → 全量重建（2026-11-11 裁决，2026-12-01 起改为显式）', () => {
   it('cleanPluginArtifacts：两个产物根下所有插件目录被删、非目录文件保留、根缺失静默跳过', () => {
     for (const base of [resourcesBase, runtimeResourcesBase]) {
       mkdirSync(join(base, 'com.example.demo'), { recursive: true })
@@ -498,7 +635,7 @@ describe('fresh 默认通道：删旧产物 → 全量重建（2026-11-11 用户
     expect(failingExit.codes).toEqual([1])
   })
 
-  it('runPluginPrecheck({ fresh: true })：顺序 = 删旧 → 全量重建 → WASM → 前端 → 清单 → 退役清理', () => {
+  it('runPluginPrecheck({ fresh: true })：顺序 = 删旧 → 全量重建 → 刷新缓存 → 清单 → 退役清理', () => {
     mkdirSync(join(resourcesBase, 'com.example.demo'), { recursive: true })
     writeFileSync(join(resourcesBase, 'com.example.demo', 'index.js'), 'old')
 
@@ -513,6 +650,7 @@ describe('fresh 默认通道：删旧产物 → 全量重建（2026-11-11 用户
       hasApp: () => true,
       sdkRoot,
       desktopRoot: dir,
+      cacheFile: join(dir, '.wasmnest-build-cache.json'),
       runBuild: (script: string[]) => {
         if (script.includes('--all')) {
           events.push('rebuild-all')
@@ -530,10 +668,7 @@ describe('fresh 默认通道：删旧产物 → 全量重建（2026-11-11 用户
       exit: exiter.exit,
     })
 
-    expect(events[0]).toBe('rebuild-all')
-    expect(events).toContain('wasm-build')
-    expect(events).toContain('frontend-build')
-    expect(events.indexOf('manifest-sync')).toBeGreaterThan(events.indexOf('rebuild-all'))
+    expect(events).toEqual(['rebuild-all', 'manifest-sync'])
     expect(exiter.codes).toEqual([])
   })
 })

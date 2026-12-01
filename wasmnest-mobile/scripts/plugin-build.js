@@ -14,16 +14,20 @@
  * 再以 --frontend-only 走 CLI（前端 + 清单 + 图标），wasm 由本脚本复制——
  * 双端同一份 crate 源、同一编码路径，产物随各自构建产出。
  *
- * 用法：node scripts/plugin-build.js [--plugin <plugin-id>] [--rust-only] [--fresh]
+ * 用法：node scripts/plugin-build.js [--plugin <plugin-id>] [--rust-only] [--incremental] [--fresh]
  *
- * `--rust-only`（dev-run 过期补建快速路径）：只（重）建 wasm——共享 rust 插件
+ * 默认（`pnpm run plugins:build` / 发布链）：全量构建选中插件。
+ * `--incremental`（dev 启动路径，2026-12-01 用户裁决）：按构建输入内容指纹增量构建——
+ * 逐插件比对上一次成功构建的前端 / 后端指纹，只重建有变化的应用 / 半面；
+ * 未变化且产物在场时跳过。缓存落 `wasmnest-mobile/.wasmnest-build-cache.json`。
+ *
+ * `--rust-only`（dev-run 旧 mtime 补建快速路径）：只（重）建 wasm——共享 rust 插件
  * 走共享 crate 构建 + wasm 复制；自有 rust/ 插件委派给 SDK CLI 的 --rust-only。
  * 前端 / 清单 / 图标不动（目录全新时调用方应先走全量构建）。
  *
- * `--fresh`（dev 启动默认路径，2026-11-11 用户裁决）：先删旧产物再全量构建——
- * `src-tauri/resources/plugins/mobile/*` 与 gen/android 生成资源里的插件目录全部清掉
- * （含同 id 目录里的陈旧文件），然后逐插件走完整构建。「每次都更新 wasmnest apps」
- * 就靠这条；编译缓存（target/、.build/）不受影响。
+ * `--fresh`（显式全量重建）：先删旧产物再全量构建——`src-tauri/resources/plugins/mobile/*`
+ * 与 gen/android 生成资源里的插件目录全部清掉（含同 id 目录里的陈旧文件），然后
+ * 逐插件走完整构建；编译缓存（target/、.build/）不受影响。发布前 / 缓存异常时用。
  *
  * 不随宿主安装包分发的开发范例（当前 ai-chatbox；产品默认 AI 助手由 Nest 助手承担）
  * 登记在 `EXCLUDED_PLUGINS`：默认全量构建跳过，且每轮非显式构建后清理其历史产物
@@ -33,7 +37,7 @@
  */
 
 import { execSync } from 'child_process'
-import { readdirSync, existsSync, readFileSync, rmSync, copyFileSync } from 'fs'
+import { readdirSync, existsSync, readFileSync, rmSync, copyFileSync, mkdirSync } from 'fs'
 import { resolve, dirname, join } from 'path'
 import { fileURLToPath } from 'url'
 import { platform, homedir } from 'os'
@@ -41,11 +45,20 @@ import { platform, homedir } from 'os'
 import { readSharedRustManifest } from './lib/shared-rust.js'
 import { pruneStaleAndroidPluginAssets } from './lib/android-resources.js'
 import { appsRoot } from '../../scripts/app-paths.mjs'
+import {
+  computePluginFingerprint,
+  recordBuildCache,
+  saveBuildCache,
+} from '../../scripts/build-fingerprint.mjs'
+import { planPluginBuilds } from './lib/incremental-build.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const ROOT = resolve(__dirname, '..')
 const REPO_ROOT = resolve(__dirname, '../..')
 const IS_WIN = platform() === 'win32'
+const SDK_ROOT = resolve(ROOT, 'packages/plugin-sdk-mobile')
+const DESKTOP_SDK_ROOT = resolve(REPO_ROOT, 'wasmnest-desktop/packages/plugin-sdk-desktop')
+const BUILD_CACHE_FILE = resolve(ROOT, '.wasmnest-build-cache.json')
 // 组件化工具真源（随桌面 SDK 发布）：平台侧构建直接按仓内路径注入给移动 SDK CLI，
 // 不依赖应用仓根 node_modules（CI 只装单应用工程，那里没有桌面 SDK）
 const COMPONENTIZE_MANIFEST = resolve(
@@ -57,9 +70,11 @@ const args = process.argv.slice(2)
 let targetPlugin = null
 let rustOnly = false
 let fresh = false
+let incremental = false
 for (let i = 0; i < args.length; i++) {
   if (args[i] === '--plugin' && args[i + 1]) { targetPlugin = args[i + 1]; i++ }
   else if (args[i] === '--rust-only') rustOnly = true
+  else if (args[i] === '--incremental') incremental = true
   else if (args[i] === '--fresh') fresh = true
 }
 
@@ -104,43 +119,93 @@ if (selected.length === 0) {
   process.exit(1)
 }
 
-// 清场前先确认依赖齐备：CLI 用 npx --no-install 从插件工程解析，vite 由 SDK CLI
+const candidates = selected.map(({ group, name }) => {
+  const pluginRoot = join(appsRootDir, group, name, 'mobile')
+  return { group, name, pluginRoot, manifest: readManifest({ group, name }) }
+})
+const effectiveRustOnly = rustOnly && !fresh
+// --incremental 才按指纹跳过；默认全量（plugins:build / 发布链），--fresh 额外清场
+const forceBuildAll = fresh || !incremental
+if (!fresh && !incremental) {
+  console.log('[plugin-build] 全量构建（plugins:build 路径）；dev 增量请加 --incremental')
+}
+const { plans, cache } = planPluginBuilds({
+  candidates,
+  resourcesDir,
+  cacheFile: BUILD_CACHE_FILE,
+  sdkRoot: SDK_ROOT,
+  desktopSdkRoot: DESKTOP_SDK_ROOT,
+  force: forceBuildAll,
+  rustOnly: effectiveRustOnly,
+})
+for (const plan of plans) {
+  if (plan.skip) {
+    console.log(`[plugin-build] ↷ 跳过 ${plan.manifest.id}（前端 / 后端输入均未变化）`)
+  }
+}
+const toBuild = plans.filter((plan) => !plan.skip)
+
+// 构建前先确认依赖齐备：CLI 用 npx --no-install 从插件工程解析，vite 由 SDK CLI
 // 在该目录查找；缺失时 npx 会退回 registry 拉 wasmnest-plugin@* 报 404，且 --fresh
 // 已删光旧产物（fail-visible：点名缺什么、去哪装）。
-checkPluginDeps(selected, rustOnly)
+// 只检查本轮真要构建的插件；全部为仅后端时才跳过 vite 检查。
+checkPluginDeps(toBuild, { skipVite: toBuild.every((plan) => !plan.needsFrontend) })
 
 const builtIds = []
 // fresh：删旧产物后再建（构建前清场，确保产物目录里不存在任何旧文件）
 if (fresh) cleanPluginArtifacts()
-for (const { group, name } of selected) {
-  const manifest = readManifest({ group, name })
-  builtIds.push(manifest.id)
-  const cwd = join(appsRootDir, group, name, 'mobile')
-  console.log(`\n=== Plugin Build (Mobile): ${manifest.id} ===\n`)
+for (const plan of toBuild) {
+  const { group, name, pluginRoot: cwd, manifest, needsFrontend, needsBackend } = plan
+  const scope = needsFrontend && needsBackend ? '前端 + 后端' : needsFrontend ? '仅前端' : '仅后端'
+  console.log(`\n=== Plugin Build (Mobile): ${manifest.id}（${scope}） ===\n`)
   const npxCmd = IS_WIN ? 'npx.cmd' : 'npx'
+  const resourcesArg = ['--resources-dir', `"${resourcesDir}"`]
 
-  // 共享 rust（file-transfer 单产物）：先构建共享 crate 产出 wasm；非共享插件
-  // 没有这一步，其 rust 构建由 SDK CLI 在本脚本内统一发起
-  const sharedRust = readSharedRustManifest(cwd)
-  const sharedWasmPath = sharedRust ? buildSharedRust(cwd, manifest, sharedRust) : null
-
-  if (rustOnly) {
-    // dev-run 过期补建快速路径：只刷新 wasm（前端 / 清单 / 图标保持既有产物）
-    if (sharedWasmPath) {
-      copySharedWasm(manifest, sharedWasmPath)
-    } else {
-      runCli(npxCmd, cwd, manifest.id, ['--rust-only', '--resources-dir', `"${resourcesDir}"`])
+  // 前后端都要重建时先清掉同 id 旧目录：SDK CLI 的复制只覆盖不删除，旧构建删掉的
+  // 文件会残留。仅前端重建不得清目录——CLI 的 --frontend-only 不复制 wasm，清了
+  // 会把上一份 wasm 一起删掉。
+  if (needsFrontend && needsBackend) {
+    const artifactDir = join(resourcesDir, manifest.id)
+    if (existsSync(artifactDir)) {
+      rmSync(artifactDir, { recursive: true, force: true })
+      console.log(`[plugin-build] 已清理旧产物目录：${artifactDir}`)
     }
-  } else {
-    // 共享 rust 插件：CLI 只做前端 / 清单 / 图标（--frontend-only），wasm 由
-    // 本分支随后的 copySharedWasm 复制（CLI 的 wasm 复制门控在 !frontendOnly）
-    const cliArgs = ['--resources-dir', `"${resourcesDir}"`]
-    if (sharedRust) cliArgs.push('--frontend-only')
-    runCli(npxCmd, cwd, manifest.id, cliArgs)
-    if (sharedWasmPath) copySharedWasm(manifest, sharedWasmPath)
   }
 
+  // 共享 rust（file-transfer 单产物）：后端变化才编共享 crate；非共享插件的
+  // rust 构建由 SDK CLI 在本脚本内统一发起
+  const sharedRust = readSharedRustManifest(cwd)
+  if (sharedRust) {
+    const sharedWasmPath = needsBackend ? buildSharedRust(cwd, manifest, sharedRust) : null
+    // CLI 只做前端 / 清单 / 图标（--frontend-only），wasm 由 copySharedWasm 复制
+    if (needsFrontend) {
+      runCli(npxCmd, cwd, manifest.id, ['--frontend-only', ...resourcesArg])
+    }
+    if (sharedWasmPath) copySharedWasm(manifest, sharedWasmPath)
+  } else if (needsFrontend && needsBackend) {
+    runCli(npxCmd, cwd, manifest.id, resourcesArg)
+  } else if (needsFrontend) {
+    runCli(npxCmd, cwd, manifest.id, ['--frontend-only', ...resourcesArg])
+  } else {
+    runCli(npxCmd, cwd, manifest.id, ['--rust-only', ...resourcesArg])
+  }
+
+  recordBuildCache(
+    cache,
+    manifest.id,
+    computePluginFingerprint({
+      appRoot: cwd,
+      end: 'mobile',
+      sdkRoot: SDK_ROOT,
+      desktopSdkRoot: DESKTOP_SDK_ROOT,
+    }),
+  )
+  saveBuildCache(BUILD_CACHE_FILE, cache)
+  builtIds.push(manifest.id)
   console.log(`\n=== Plugin build complete (Mobile): ${manifest.id} ===\n`)
+}
+if (toBuild.length === 0) {
+  console.log('[plugin-build] 全部选中插件均未变化，跳过构建')
 }
 
 /**
@@ -179,17 +244,19 @@ function cleanPluginArtifacts() {
  *
  * 与 CI「安装应用仓 mobile 工程依赖」步骤同一前提：每个 app 工程各自 pnpm install。
  * 缺依赖时在 fresh 清场前终止，避免旧产物被删后才暴露 npm 404 的误导性报错。
- * --rust-only 不跑前端，CLI 不会查 vite，故跳过该项。
+ * 仅后端构建不需要 vite（skipVite / plan.needsFrontend=false 都跳过该项）。
  */
-function checkPluginDeps(plugins, skipVite) {
+function checkPluginDeps(plugins, { skipVite = false } = {}) {
   const missing = []
-  for (const { group, name } of plugins) {
+  for (const plugin of plugins) {
+    const { group, name } = plugin
     const cwd = join(appsRootDir, group, name, 'mobile')
     const binNames = IS_WIN ? ['wasmnest-plugin.cmd', 'wasmnest-plugin.ps1'] : ['wasmnest-plugin']
     if (!binNames.some((bin) => existsSync(join(cwd, 'node_modules', '.bin', bin)))) {
       missing.push({ cwd, dep: 'SDK CLI（@binblink/wasmnest-plugin-sdk-mobile）' })
     }
-    if (!skipVite && !existsSync(join(cwd, 'node_modules', 'vite', 'bin', 'vite.js'))) {
+    const needsVite = plugin.needsFrontend !== false
+    if (!skipVite && needsVite && !existsSync(join(cwd, 'node_modules', 'vite', 'bin', 'vite.js'))) {
       missing.push({ cwd, dep: 'vite' })
     }
   }
@@ -231,7 +298,9 @@ function runCli(npxCmd, cwd, pluginId, extraArgs) {
  * wasmHash 不注入：内置 APK 资源不走分发完整性校验，与既有移动构建一致。
  */
 function copySharedWasm(manifest, wasmPath) {
-  const dest = join(resourcesDir, manifest.id, `${manifest.rustLibrary}.wasm`)
+  const destDir = join(resourcesDir, manifest.id)
+  mkdirSync(destDir, { recursive: true })
+  const dest = join(destDir, `${manifest.rustLibrary}.wasm`)
   copyFileSync(wasmPath, dest)
   console.log(`[plugin-build] 共享 wasm 已复制: ${dest}`)
 }

@@ -2,10 +2,9 @@
 /**
  * Dev Runner —— 先更新插件产物，再启动宿主 dev 命令
  * `pnpm run tauri:dev` 一条命令即完成：
- *   - **插件产物全量重建（默认，2026-11-11 起）**：`./plugin-precheck.mjs` 先删旧产物目录
- *     （`src-tauri/resources/plugins/desktop/*` + `target/debug/resources/...` 运行时副本），
- *     再跑 `plugin-build.js --all`（与 `plugins:build` 同一条链，`--out` 直写 resources），
- *     最后做产物清单对齐 + 退役目录清理。裸 `tauri dev` 经 beforeDevCommand 跑同一份预检。
+ *   - **插件产物按内容指纹增量构建（默认，2026-12-01 起）**：`./plugin-precheck.mjs`
+ *     逐应用比对上一次成功构建的前端 / 后端输入指纹，只重建有变化的应用 / 半面；
+ *     未变化且产物在场时直接跳过。裸 `tauri dev` 经 beforeDevCommand 跑同一份预检。
  *   - 宿主 dev 进程（tauri dev）——预检完成后启动
  *   - 插件前端 watch（热加载）**默认关闭**；`--watch` 才开启（改源码自动重建 + 复制产物，
  *     配合宿主 PluginDevWatcher 触发前端热重载）——等宿主首次构建完成后启动，见下方
@@ -13,18 +12,18 @@
  * 任一子进程退出（Ctrl+C / 宿主崩溃）时统一回收全部。
  *
  * 用法：
- *   node scripts/dev-run.js              # 默认：删旧产物 + 全量重建全部插件 → tauri dev（不起插件 watch）
+ *   node scripts/dev-run.js              # 默认：按指纹增量更新插件产物 → tauri dev（不起插件 watch）
  *   node scripts/dev-run.js --watch      # 额外开启插件前端 watch（热重载，见下方“热加载开关”）
- *   node scripts/dev-run.js --reuse      # 跳过全量重建，只按 mtime 补陈旧产物
+ *   node scripts/dev-run.js --fresh      # 强制删旧产物 + 全量重建（发布前 / 缓存异常时用）
+ *   node scripts/dev-run.js --reuse      # 跳过内容指纹判定，只按 mtime 补陈旧产物
  *   node scripts/dev-run.js --host-cmd "<命令>"   # 覆盖宿主命令（按空格拆分）
  *
  * 热加载开关（2026-11-11 用户裁决）：**默认关闭**。过去默认起 4~5 条插件前端 watch，
  * 改任何 app 源码都会重建并写入 `src-tauri/resources/plugins/desktop/`，而 `tauri dev`
  * 的 file watch 覆盖整个 `src-tauri/`——于是每次重建都重启一次宿主、清掉当日日志，
- * 且只重建前端、不重建 wasm，容易出现「新前端 + 旧 WASM」错配。现在默认改为
- * **一次性全量重建**（`plugin-precheck --fresh`：先删旧产物目录，再跑
- * `plugin-build.js --all`）——启动后产物不再变动，宿主不被打断；需要在会话内热改前端
- * 的才显式加 `--watch`（`--no-watch` 仍被接受，等同默认）。
+ * 且只重建前端、不重建 wasm，容易出现「新前端 + 旧 WASM」错配。现在默认由启动前
+ * 的一次性增量构建把产物更新到位——启动后产物不再变动，宿主不被打断；需要在会话内
+ * 热改前端的才显式加 `--watch`（`--no-watch` 仍被接受，等同默认）。
  *
  * 首次构建门控（2026-10-13 加固）：宿主先启动，插件前端 watch 等宿主输出出现 cargo
  * `Finished `dev` profile`（兜底 `Running `target/debug/...``）后再启动。原因：watch 首次
@@ -332,20 +331,20 @@ const hostCmd = hostOverride ? [hostBin, hostArgs] : DEFAULT_HOST_CMD
 // 插件前端 watch 开关（默认关闭 = 不热加载；见文件头「热加载开关」）
 const watchPlugins = process.argv.includes('--watch')
 const noWatch = !watchPlugins
-// 全量重建开关（默认开启 = 每次启动删旧产物重建；--reuse 退回 mtime 补齐）
+// 插件产物更新策略：默认内容指纹增量；--fresh 强制全量；--reuse 退回 mtime 陈旧补齐
 const reusePlugins = process.argv.includes('--reuse')
-const freshPlugins = !reusePlugins
+const freshPlugins = process.argv.includes('--fresh') && !reusePlugins
 
 // 0. 宿主 devUrl 端口预检（被残留 vite 占用时提前报错，避免“执行不动”假象）
 //    + HMR 端口预检（仅 TAURI_DEV_HOST 局域网模式，防“页面正常但热更失效”隐蔽坑）
 await precheckDevPort()
 await precheckHmrPort()
 
-// 1. 插件产物更新（默认 fresh：删旧产物目录 → plugin-build --all 全量重建；
-//    --reuse 时只按 mtime 补陈旧产物）：
-//    与裸 `tauri dev`（beforeDevCommand）共用 plugin-precheck.mjs；本进程做过的重建
-//    经 PRECHECK_DONE_ENV 告知宿主子进程，beforeDevCommand 不再重复全量构建。
-runPluginPrecheck({ fresh: freshPlugins })
+// 1. 插件产物更新（默认按内容指纹增量重建；--fresh 强制删旧 + 全量重建；
+//    --reuse 退回 mtime 陈旧补齐）：
+//    与裸 `tauri dev`（beforeDevCommand）共用 plugin-precheck.mjs；本进程做过的更新
+//    经 PRECHECK_DONE_ENV 告知宿主子进程，beforeDevCommand 只做幂等增量复核。
+runPluginPrecheck({ fresh: freshPlugins, fingerprint: !reusePlugins })
 
 /**
  * 启动全部插件前端 watch。
@@ -396,7 +395,7 @@ host.on('exit', (code) => {
 
 // 3. 插件前端 watch（默认关闭；--watch 显式开启）
 if (noWatch) {
-  console.log('[dev-run] 插件前端热加载（watch）已关闭（默认）：产物已在本轮启动前全量重建。')
+  console.log('[dev-run] 插件前端热加载（watch）已关闭（默认）：产物已在本轮启动前按指纹增量更新。')
   console.log('[dev-run]   改 app 源码后重启 dev 即生效；需要会话内热重载加 --watch（且 --reuse 可跳过重建）。')
 } else if (hostOverride) {
   console.warn('[dev-run] --host-cmd 定制宿主：跳过首次构建门控，插件前端 watch 立即启动')
