@@ -790,6 +790,9 @@ pub const APP_FRONTEND_INVOKE_WHITELIST: &[&str] = &[
     "update_server_port",
     "get_server_network_config",
     "get_link_crypto_capabilities",
+    // 应用内「在系统浏览器中打开原文」的唯一通路：命令体先过 http/https
+    // scheme 白名单（fail-closed），应用只传 URL，拿不到任何 opener 句柄。
+    "open_external_url",
 ];
 
 /// app 前端查询 env.invoke 白名单（前端代理启动时取用；公开只读面）

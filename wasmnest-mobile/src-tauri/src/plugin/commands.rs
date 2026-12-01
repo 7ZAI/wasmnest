@@ -864,6 +864,32 @@ pub async fn plugin_open_download_dir(plugin_id: String) -> Result<()> {
     crate::plugin::android_plugins::open_download_dir().await
 }
 
+/// 在系统浏览器中打开插件提供的链接
+///
+/// **权限门在宿主侧**：应用前端与本命令同 webview，可裸 invoke；只靠界面层
+/// 校验等于没有边界。manifest 未声明 `system:open` 直接拒绝（fail-closed）。
+///
+/// **scheme 白名单与桌面同源**：只放行 http/https。`file://` 会变成任意本地
+/// 文件读取入口，`javascript:` / `data:` 会变成脚本执行入口，`intent://`
+/// 等会把「打开链接」变成任意外部协议跳板。
+#[tauri::command]
+pub async fn plugin_open_url(app_handle: tauri::AppHandle, plugin_id: String, url: String) -> Result<()> {
+    let manager = app_handle.state::<Arc<PluginManager>>();
+    if !manager.has_permission(&plugin_id, "system:open").await {
+        return Err(crate::AppError::Plugin(format!(
+            "Plugin {plugin_id} has no system:open permission"
+        )));
+    }
+    wasmnest_wasm_core::system::opener::validate_external_url(&url)
+        .map_err(|e| crate::AppError::InvalidInput(format!("plugin_open_url: {e}")))?;
+    use tauri_plugin_opener::OpenerExt;
+    app_handle
+        .opener()
+        .open_url(&url, None::<&str>)
+        .map_err(|e| crate::AppError::Internal(format!("plugin_open_url: {e}")))?;
+    Ok(())
+}
+
 // ==================== 终端输出流窄转发登记（命令薄壳） ====================
 //
 // 表本体就在同仓 `plugin/terminal_stream.rs`（[`TerminalStreamGateway`]，纯机制）；

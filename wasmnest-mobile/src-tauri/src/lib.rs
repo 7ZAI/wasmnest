@@ -428,6 +428,8 @@ pub fn run() {
             crate::plugin::commands::plugin_open_all_files_access,
             // 打开公共下载目录（设置页下载目录区，`system:open` 权限）
             crate::plugin::commands::plugin_open_download_dir,
+            // 在系统浏览器中打开原文链接（`system:open` 权限 + http/https 白名单）
+            crate::plugin::commands::plugin_open_url,
             // 受控文件服务 / SAF 命令面已退役：文件传输走 file-transfer 插件与
             // host-peer 原语，宿主不再暴露任何 file service 命令。
         ])
