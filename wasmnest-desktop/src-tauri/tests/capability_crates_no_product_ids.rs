@@ -103,10 +103,15 @@ const SCANNED_CRATES: &[&str] = &[
     // 依赖（形态锁在 crate 内 `src/boundary_lock.rs`）。它跑在公网 VPS 上代替宿主
     // 转发密文，**不得**知道任何产品身份——入扫描面正是这条边的判据。
     "wasmnest-relay",
-    // 浏览器渲染能力域 / 语音识别引擎 / 音频采集引擎（能力仓 2026-11-19 新增）：
-    // 均为机制能力 crate，零产品语义；新建即入扫描面（C-3 全覆盖，不留 PENDING 窗口）。
+    // host-browser 浏览器渲染能力域（b60e43a）：导航后按声明式 CSS 选择器提取结构化
+    // 结果（协议白名单 / 私网闸门 / 响应上限），纯机制零产品语义；引入时漏登记，
+    // 2026-11-29 C-3 反向断言报漏桶后补登记。
     "wasmnest-server-browser",
+    // 语音识别能力域（host-stt：模型目录 / 会话 / 异步任务 / 结果归一，whisper 后端
+    // feature 门控），纯机制零产品语义；同上补登记。
     "wasmnest-stt-engine",
+    // 音频采集能力域（host-audio：设备枚举 / 会话 / PCM 归一 / 帧环 / 电平），纯机制
+    // 零产品语义（crate 自带 boundary_lock 同样以「持产品 id 即违例」为判据）；同上补登记。
     "wasmnest-audio-engine",
 ];
 
@@ -318,9 +323,8 @@ fn opens_cfg_test(line: &str) -> bool {
     t.starts_with("#[cfg(") && t.contains("test")
 }
 
-/// 一个文件里「生产代码文本」的形态：路径 + 剥注释后的生产行
+/// 一个文件里「生产代码文本」的形态：crate 内相对路径（报错用）+ 剥注释后的生产行
 struct ProdSource {
-    path: PathBuf,
     /// crate 内相对路径（报错用）
     rel: String,
     lines: Vec<String>,
@@ -344,11 +348,7 @@ fn prod_source(path: &Path, crate_root: &Path) -> Option<ProdSource> {
         .unwrap_or(path)
         .to_string_lossy()
         .replace('\\', "/");
-    Some(ProdSource {
-        path: path.to_path_buf(),
-        rel,
-        lines,
-    })
+    Some(ProdSource { rel, lines })
 }
 
 /// 抽产品插件 id 的「第一段」（`com.wasmnest.<段>` 的 `<段>`），跳过格式占位段
