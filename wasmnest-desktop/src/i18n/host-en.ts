@@ -272,10 +272,14 @@ export default {
         title: 'Navigation',
         label: 'Floating navigation',
       },
-      // App settings area: apps declaring contributes.settingsPanel render a card here
+      // App settings area: apps declaring contributes.settingsPanel render an entry card;
+      // the panel itself is rendered on the sub-page (/sys/settings/app-<appId>)
       appPanels: {
         title: 'App settings',
         empty: 'No app provides a settings panel.',
+        open: 'Open settings',
+        missing:
+          'App settings unavailable: the app may be uninstalled or not loaded yet.',
         loading: 'Preparing app settings…',
         failed: 'The app settings panel failed to load. Retry later or check the logs.',
         blocked: 'The app is not ready: start it or open App management first.',

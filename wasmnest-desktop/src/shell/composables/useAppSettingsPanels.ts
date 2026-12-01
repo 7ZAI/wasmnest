@@ -21,6 +21,8 @@ export interface ShellAppSettingsPanelEntry {
 
 const appsStore = useShellApps()
 const entries = ref<ShellAppSettingsPanelEntry[]>([])
+/** 首次扫描是否完成（深链进入应用设置页时区分「扫描中」与「确实没有面板」） */
+const ready = ref(false)
 let scanSeq = 0
 
 async function refreshSettingsPanels(): Promise<void> {
@@ -47,13 +49,18 @@ async function refreshSettingsPanels(): Promise<void> {
   }
   next.sort((a, b) => (a.declaration.order ?? 100) - (b.declaration.order ?? 100))
   entries.value = next
+  ready.value = true
 }
 
-watch(() => appsStore.plugins.value, () => void refreshSettingsPanels(), { immediate: true })
+watch(
+  () => appsStore.plugins.value,
+  () => void refreshSettingsPanels(),
+  { immediate: true },
+)
 
 /** 已排序的应用设置模块列表 */
 const orderedEntries = computed(() => entries.value)
 
 export function useAppSettingsPanels() {
-  return { entries: orderedEntries, refreshSettingsPanels }
+  return { entries: orderedEntries, ready, refreshSettingsPanels }
 }

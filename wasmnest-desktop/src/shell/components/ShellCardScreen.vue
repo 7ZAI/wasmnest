@@ -1,5 +1,5 @@
 <template>
-  <section class="card-screen" :aria-label="t(head.nameKey)">
+  <section class="card-screen" :aria-label="head.title">
     <!-- 系统页卡：页头 + 页体（2026-10-19 用户裁决：撤掉三页互切 tab——
          设置页只展示设置，应用管理 / 权限与授权同理；系统页之间的跳转走主屏
          系统网格 / 多任务面板，以及页内既有的互跳入口卡片） -->
@@ -12,7 +12,7 @@
         <div class="sys-head-in">
           <!-- 二级页返回：回父页（同卡子路由，router.push 即可——ShellHost 的
                route.path watch 会经 syncFromRoute 归位 face） -->
-          <button v-if="sub" class="sys-back" @click="backToParent">
+          <button v-if="isSubPage" class="sys-back" @click="backToParent">
             <ShellIcon name="back" :size="13" />
             <span>{{ t(parentMeta.nameKey) }}</span>
           </button>
@@ -20,8 +20,8 @@
             <ShellIcon :name="head.icon" :size="19" :stroke-width="1.7" />
           </span>
           <div class="min-w-0">
-            <div class="sys-t">{{ t(head.nameKey) }}</div>
-            <div class="note">{{ t(head.descKey) }}</div>
+            <div class="sys-t">{{ head.title }}</div>
+            <div v-if="head.desc" class="note">{{ head.desc }}</div>
           </div>
         </div>
       </div>
@@ -31,6 +31,7 @@
           <SysServicesView v-else-if="sysPageId === 'services'" />
           <SysPermsView v-else-if="sysPageId === 'perms'" />
           <SysShortcutsView v-else-if="subId === 'shortcuts'" />
+          <SysAppSettingsView v-else-if="appPanelAppId" :app-id="appPanelAppId" />
           <SysAppearanceView v-else-if="sub" />
           <SysSettingsView v-else />
         </div>
@@ -55,32 +56,60 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { SYS_PAGES, SYS_SUB_PAGES, sysParentRouteOf } from '../composables/state'
+import {
+  SYS_PAGES,
+  SYS_SUB_PAGES,
+  appIdOfAppSettingsSub,
+  sysParentRouteOf,
+} from '../composables/state'
+import { useAppSettingsPanels } from '../composables/useAppSettingsPanels'
 import ShellIcon from './ShellIcon.vue'
 import SysAppsView from '../sys/SysAppsView.vue'
 import SysServicesView from '../sys/SysServicesView.vue'
 import SysPermsView from '../sys/SysPermsView.vue'
 import SysAppearanceView from '../sys/SysAppearanceView.vue'
 import SysShortcutsView from '../sys/SysShortcutsView.vue'
+import SysAppSettingsView from '../sys/SysAppSettingsView.vue'
 import SysSettingsView from '../sys/SysSettingsView.vue'
 
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
+const { entries: appPanels } = useAppSettingsPanels()
 
 const sysPageId = computed(() => route.params.pageId as string)
-/** 二级页子段原文（settings/appearance | settings/shortcuts），分发与元数据都用它 */
+/** 二级页子段原文（settings/appearance | settings/app-<appId>），分发与元数据都用它 */
 const subId = computed(() => route.params.sub as string | undefined)
-/** 二级页元数据（settings/appearance → 外观）；无子段或不认识的子段都回落父页 */
+/** 静态二级页元数据（settings/appearance → 外观）；无子段或不认识的子段都回落父页 */
 const sub = computed(() => {
   const s = subId.value
   return (s && SYS_SUB_PAGES[`${sysPageId.value}/${s}`]) || null
 })
-const parentMeta = computed(
-  () => SYS_PAGES.find((s) => s.id === sysPageId.value) ?? SYS_PAGES[0],
+/** 应用设置面板二级页：只属于设置页，子段带 appId，标题 / 描述取 manifest 声明 */
+const appPanelAppId = computed(() =>
+  sysPageId.value === 'settings' ? appIdOfAppSettingsSub(subId.value) : null,
 )
-/** 页头元数据：二级页优先，否则父页自身 */
-const head = computed(() => sub.value ?? parentMeta.value)
+const appPanel = computed(
+  () => appPanels.value.find((item) => item.appId === appPanelAppId.value) ?? null,
+)
+const parentMeta = computed(() => SYS_PAGES.find((s) => s.id === sysPageId.value) ?? SYS_PAGES[0])
+/** 当前是否为任一形式的二级页（静态系统页或应用设置面板页） */
+const isSubPage = computed(() => Boolean(sub.value || appPanelAppId.value))
+/** 页头展示元数据：应用面板页优先，其后是静态二级页，最后是父页自身 */
+const head = computed<{ title: string; desc: string; icon: string }>(() => {
+  if (appPanelAppId.value) {
+    return {
+      title:
+        appPanel.value?.declaration.title ??
+        appPanel.value?.appName ??
+        t('shell.settings.appPanels.title'),
+      desc: appPanel.value?.declaration.description ?? '',
+      icon: appPanel.value?.icon ?? 'gear',
+    }
+  }
+  const meta = sub.value ?? parentMeta.value
+  return { title: t(meta.nameKey), desc: t(meta.descKey), icon: meta.icon }
+})
 
 function backToParent(): void {
   // 与平台返回键同一判据（`sysParentRouteOf`）：两处入口对「能否回父页」不会漂移

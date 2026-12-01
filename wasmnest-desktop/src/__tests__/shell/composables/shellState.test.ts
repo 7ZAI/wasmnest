@@ -7,6 +7,8 @@ import {
   WALLPAPER_DEFAULT,
   appCardKey,
   appDotState,
+  appIdOfAppSettingsSub,
+  appSettingsSub,
   cardId,
   cardKind,
   chipMetaOf,
@@ -176,10 +178,30 @@ describe('系统页二级页 → 父页（平台返回键与页头返回共用�
     expect(sysParentRouteOf('/sys/settings/appearance/')).toBe('/sys/settings')
   })
 
+  it('应用设置面板二级页回父页（settings/app-<appId>，尾斜杠同义）', () => {
+    expect(sysParentRouteOf('/sys/settings/app-com.wasmnest.assistant')).toBe('/sys/settings')
+    expect(sysParentRouteOf('/sys/settings/app-com.wasmnest.assistant/')).toBe('/sys/settings')
+  })
+
   it('一级页 / 未登记子段 / 非系统页不消费（返回键不得凭空造父页）', () => {
     expect(sysParentRouteOf('/sys/settings')).toBeNull()
     expect(sysParentRouteOf('/sys/settings/unknown')).toBeNull()
+    expect(sysParentRouteOf('/sys/settings/app-')).toBeNull()
     expect(sysParentRouteOf('/chat')).toBeNull()
     expect(sysParentRouteOf('/')).toBeNull()
+  })
+})
+
+describe('应用设置面板子段编解码', () => {
+  it('appId 编入子段并可原样解出', () => {
+    expect(appSettingsSub('com.wasmnest.assistant')).toBe('app-com.wasmnest.assistant')
+    expect(appIdOfAppSettingsSub('app-com.wasmnest.assistant')).toBe('com.wasmnest.assistant')
+  })
+
+  it('非应用设置子段与空 appId 返回 null', () => {
+    expect(appIdOfAppSettingsSub('appearance')).toBeNull()
+    expect(appIdOfAppSettingsSub('shortcuts')).toBeNull()
+    expect(appIdOfAppSettingsSub('app-')).toBeNull()
+    expect(appIdOfAppSettingsSub(undefined)).toBeNull()
   })
 })

@@ -264,10 +264,13 @@ export default {
         title: '导航',
         label: '悬浮导航',
       },
-      // 应用设置模块区域：声明 contributes.settingsPanel 的应用在此渲染设置卡
+      // 应用设置模块区域：声明 contributes.settingsPanel 的应用在此渲染入口卡，
+      // 面板内容在二级页（/sys/settings/app-<appId>）渲染
       appPanels: {
         title: '应用设置',
         empty: '暂无应用提供设置面板。',
+        open: '打开设置',
+        missing: '应用设置不可用：应用可能已卸载或尚未加载。',
         loading: '正在准备应用设置…',
         failed: '应用设置面板装载失败，请稍后重试或查看日志。',
         blocked: '应用未就绪：请先启动应用或到「应用管理」处理。',
