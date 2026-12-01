@@ -95,6 +95,14 @@ const PLUGINS = {
     group: 'apps',
     slug: 'lanbitou',
   },
+  // 延迟基准测量仪（apps 开发范例 / 测量仪器）：不随宿主安装包分发，与
+  // release-manifest.json 的 unbundledApps 对应；`--plugin` 可显式构建，
+  // `--all` 不包含它。
+  'com.wasmnest.latency-bench': {
+    group: 'apps',
+    slug: 'latency-bench',
+    bundled: false,
+  },
 }
 
 // 随包名单 = PLUGINS 中未标记 bundled:false 的条目。默认构建、随包产物清理与 CI

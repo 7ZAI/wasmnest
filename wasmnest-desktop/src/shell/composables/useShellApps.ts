@@ -150,6 +150,8 @@ export interface ShellAppEntry {
  */
 export const TERMINAL_PLUGIN_ID = 'com.wasmnest.bedcode'
 export const AI_CHATBOX_PLUGIN_ID = 'com.wasmnest.ai-chatbox'
+/** 延迟基准（应用仓开发范例 / 测量仪器，不随宿主安装包分发；ai-chatbox 同款保留面） */
+export const LATENCY_BENCH_PLUGIN_ID = 'com.wasmnest.latency-bench'
 export const FILE_TRANSFER_PLUGIN_ID = 'com.wasmnest.file-transfer'
 export const MONITOR_PLUGIN_ID = 'com.wasmnest.monitor'
 /** 认证中心（服务型 wasm：L1 基础服务 / L2 内部业务，随宿主分发；应用仓 `servers/auth-center`） */
@@ -180,6 +182,7 @@ export const ASSISTANT_PLUGIN_ID = 'com.wasmnest.assistant'
 export const SURFACE_ROUTES: Readonly<Record<string, string>> = {
   [TERMINAL_PLUGIN_ID]: '/sessions',
   [AI_CHATBOX_PLUGIN_ID]: '/chat',
+  [LATENCY_BENCH_PLUGIN_ID]: '/bench',
   [FILE_TRANSFER_PLUGIN_ID]: '/transfer',
   [MONITOR_PLUGIN_ID]: '/monitor',
   [AUTH_CENTER_PLUGIN_ID]: '/auth',
@@ -205,6 +208,7 @@ const APP_ROUTE_PREFIXES: Readonly<Record<string, string[]>> = {
     '/orchestrations',
   ],
   [AI_CHATBOX_PLUGIN_ID]: ['/chat'],
+  [LATENCY_BENCH_PLUGIN_ID]: ['/bench'],
   [FILE_TRANSFER_PLUGIN_ID]: ['/transfer'],
   [MONITOR_PLUGIN_ID]: ['/monitor'],
   [AUTH_CENTER_PLUGIN_ID]: ['/auth'],

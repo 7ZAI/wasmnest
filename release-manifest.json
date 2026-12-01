@@ -54,7 +54,8 @@
     "mountContract": "1"
   },
   "unbundledApps": [
-    "com.wasmnest.ai-chatbox"
+    "com.wasmnest.ai-chatbox",
+    "com.wasmnest.latency-bench"
   ],
   "apps": {
     "com.wasmnest.bedcode": {

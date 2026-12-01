@@ -17,6 +17,8 @@
  *   /projects（项目容器，issue #23 M2）
  * - com.wasmnest.ai-chatbox：/chat（不随宿主安装包分发，保留为 apps 开发范例；
  *   路由保留给已安装 / 手动构建的包）
+ * - com.wasmnest.latency-bench：/bench（前端全环时延测量仪，不随包；路由保留给
+ *   已安装 / 手动构建的包）
  * - com.wasmnest.file-transfer：/transfer
  * - com.wasmnest.monitor：/monitor
  * - com.wasmnest.auth-center：/auth（服务型 wasm，应用仓 servers/auth-center）
@@ -32,6 +34,7 @@ import AppMountSlot from '@/shell/mount/AppMountSlot.vue'
 import {
   TERMINAL_PLUGIN_ID,
   AI_CHATBOX_PLUGIN_ID,
+  LATENCY_BENCH_PLUGIN_ID,
   FILE_TRANSFER_PLUGIN_ID,
   MONITOR_PLUGIN_ID,
   AUTH_CENTER_PLUGIN_ID,
@@ -151,6 +154,14 @@ const router = createRouter({
       name: 'app-ai-chatbox',
       component: AppMountSlot,
       props: { appId: AI_CHATBOX_PLUGIN_ID, route: '/chat' },
+    },
+    {
+      // 延迟基准测量仪（应用仓 `apps/latency-bench`）：不随包，路由保留给已安装 /
+      // 手动构建的包；打开后由 AppMountSlot 装载整包
+      path: '/bench',
+      name: 'app-latency-bench',
+      component: AppMountSlot,
+      props: { appId: LATENCY_BENCH_PLUGIN_ID, route: '/bench' },
     },
     {
       path: '/transfer',
