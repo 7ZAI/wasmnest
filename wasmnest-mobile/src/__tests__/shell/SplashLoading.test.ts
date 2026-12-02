@@ -241,6 +241,16 @@ describe('SplashLoading (mobile)', () => {
     expect(launchCss).toContain('background-color: #15130f;')
     expect(mobileCss).toContain('--mobile-bg-primary: #F5F4F0;')
     expect(mobileCss).toContain('--mobile-bg-primary: #15130F;')
+
+    // index.html meta tag：color-scheme 声明明暗双模式，theme-color 给 WebView
+    // 首帧显式背景色（media query 跟随系统深浅色）。色值与 launch.css / Android
+    // 原生开屏同源，且必须放在 <link rel="stylesheet"> 之前。
+    const indexHtml = readFileSync('index.html', 'utf-8')
+    expect(indexHtml).toContain('<meta name="color-scheme" content="light dark" />')
+    expect(indexHtml).toContain('<meta name="theme-color" content="#F5F4F0" media="(prefers-color-scheme: light)" />')
+    expect(indexHtml).toContain('<meta name="theme-color" content="#15130F" media="(prefers-color-scheme: dark)" />')
+    // meta 必须在 launch.css <link> 之前（WebView 解析 meta 后才画首帧）
+    expect(indexHtml.indexOf('color-scheme')).toBeLessThan(indexHtml.indexOf('launch.css'))
   })
 
   it('should finish the drawing in 1s on mobile', async () => {
