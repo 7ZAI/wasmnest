@@ -213,10 +213,8 @@ export default {
     },
     settings: {
       title: 'Settings',
-      navigation: 'Navigation',
       floatingNavLabel: 'Floating navigation',
       floatingNavHint: 'Back, Home and app switcher, draggable',
-      platform: 'Platform',
       appearance: 'Appearance',
       appearanceHint: 'Theme and palette',
       permissions: 'Permission overview',
@@ -226,6 +224,14 @@ export default {
       // app). 2026-10-15: the egress policy entry was removed too (user request; legacy
       // page and route stay until retired, see revision-2.md R11).
       about: 'About WasmNest',
+      appPanels: {
+        title: 'App settings',
+        loading: 'Preparing app settings…',
+        blocked: 'This app is unavailable; settings cannot open',
+        blockedApproval: 'This app is awaiting approval; settings open after approval',
+        blockedError: 'This app failed to start; resolve it in the app details first',
+        failed: 'Failed to load the settings panel',
+      },
     },
     permissions: {
       pending: 'Pending approval',

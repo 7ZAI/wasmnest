@@ -212,10 +212,8 @@ export default {
     },
     settings: {
       title: '设置',
-      navigation: '导航',
       floatingNavLabel: '悬浮导航',
       floatingNavHint: '返回、回主屏与切换应用，可拖动',
-      platform: '平台',
       appearance: '外观',
       appearanceHint: '主题与色板',
       permissions: '权限总览',
@@ -224,6 +222,14 @@ export default {
       // 各应用自持）；2026-10-15：出站策略入口一并移除（用户指令，旧实现页与路由暂留，
       // 见 revision-2.md R11）。
       about: '关于 WasmNest',
+      appPanels: {
+        title: '应用设置',
+        loading: '正在准备应用设置…',
+        blocked: '应用当前不可用，无法打开设置',
+        blockedApproval: '应用待审批，批准后才能打开设置',
+        blockedError: '应用启动失败，请先在应用详情中处理',
+        failed: '设置面板装载失败',
+      },
     },
     permissions: {
       pending: '待审批',

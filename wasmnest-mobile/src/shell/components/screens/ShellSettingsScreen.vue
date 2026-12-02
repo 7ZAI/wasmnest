@@ -18,10 +18,9 @@
     </header>
 
     <div class="flex-1 min-h-0 overflow-y-auto pb-6 shell-content-cap">
-      <!-- ==================== 导航 ==================== -->
-      <ShellSection :title="t('shell.settings.navigation')" />
       <div class="px-4 pb-1">
         <ShellGroupCard>
+          <!-- 悬浮导航开关 -->
           <div class="flex items-center gap-3 px-3 py-3 min-h-[var(--mobile-touch-target-min)]">
             <svg class="flex-shrink-0" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" :style="{ color: 'var(--mobile-text-secondary)' }" aria-hidden="true">
               <path d="M6 8.5h12a3 3 0 0 1 0 6H6a3 3 0 0 1 0-6z" />
@@ -43,13 +42,7 @@
               @update:model-value="setFloatingNav"
             />
           </div>
-        </ShellGroupCard>
-      </div>
-
-      <!-- ==================== 平台 ==================== -->
-      <ShellSection :title="t('shell.settings.platform')" />
-      <div class="px-4 pb-1">
-        <ShellGroupCard>
+          <!-- 平台设置入口 -->
           <button
             v-for="entry in platformEntries"
             :key="entry.id"
@@ -67,6 +60,32 @@
               {{ entry.hint }}
             </span>
           </button>
+          <!-- 应用设置入口：声明 contributes.settingsPanel 的应用在此登记；
+               面板本体在二级页装载，首设置页只放入口。 -->
+          <button
+            v-for="panel in appSettingsPanels"
+            :key="panel.appId"
+            type="button"
+            class="flex items-center gap-3 w-full px-3 py-3 text-left transition-colors duration-200 active:bg-[var(--mobile-group-row-active)] min-h-[var(--mobile-touch-target-min)]"
+            data-testid="settings-app-panel-open"
+            :data-app-id="panel.appId"
+            @click="openAppSettings(panel.appId)"
+          >
+            <svg class="flex-shrink-0" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" :style="{ color: 'var(--mobile-text-secondary)' }" aria-hidden="true">
+              <path d="M12 3l8 3v6c0 4.5-3.2 7.6-8 9-4.8-1.4-8-4.5-8-9V6l8-3z M9 12l2 2 4-4" />
+            </svg>
+            <span class="flex flex-col flex-1 min-w-0">
+              <span class="shell-type-label text-[var(--mobile-text-primary)] truncate">
+                {{ panel.declaration.title || panel.appName }}
+              </span>
+              <span v-if="panel.declaration.description" class="shell-type-caption text-[var(--mobile-text-secondary)] truncate">
+                {{ panel.declaration.description }}
+              </span>
+            </span>
+            <svg class="flex-shrink-0" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" :style="{ color: 'var(--mobile-text-secondary)' }" aria-hidden="true">
+              <path d="m9 6 6 6-6 6" />
+            </svg>
+          </button>
         </ShellGroupCard>
       </div>
     </div>
@@ -77,15 +96,15 @@
 /**
  * 我的 / 平台设置
  *
- * 平台项是壳自带的（权限总览 / 外观 / 关于）；应用设置一律由应用自持——
- * 2026-10-25 用户裁决：宿主设置页不再陈列应用贡献项，registerSettingsEntry
- * 贡献面随之在移动端整面退役（防回接见 retiredHostUIRetirementLocks R8）。
+ * 平台项是壳自带的（权限总览 / 外观 / 关于）；应用设置入口由应用 manifest
+ * `contributes.settingsPanel` 声明，首屏只展示入口，面板本体在二级页装载。
+ * 旧的应用设置注册 API 仍保持退役，不回接。
  *
  * 三条 2026-10-14 修订：
  *   ① 「连接」「认证」入口从这里删除——连接与凭据归各应用自持，不是宿主面；
  *   ② 「危险操作（清除所有数据）」迁入「关于 WasmNest」——它是设备生命周期动作，
  *      与版本/更新同属「关于本机」，一级设置页不再摆一排红按钮；
- *   ③ 票 2026-10-10 批次 C4：业务设置入口（连接策略 / 通知）随真源下沉 bedcode 应用
+ *   ③ 业务设置入口（连接策略 / 通知）随真源下沉 bedcode 应用
  *      从本表删除——壳只留平台机制与安全闸门，避免同一个开关在壳与应用各存一份真值。
  *   ④ 2026-10-27：「导航」分组新增悬浮导航开关（默认关闭；开启后在任意页面常驻，
  *      位置可拖动并持久化），见 App.vue 的挂载说明。
@@ -98,8 +117,8 @@ import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useShellNavigation } from '../../composables/useShellNavigation'
 import { useShellPreferences } from '../../composables/useShellPreferences'
+import { useAppSettingsPanels } from '../../composables/useAppSettingsPanels'
 import ShellGroupCard from '../ShellGroupCard.vue'
-import ShellSection from '../ShellSection.vue'
 import Toggle from '../ui/Toggle.vue'
 
 /** 平台设置项（壳自带） */
@@ -116,11 +135,14 @@ const router = useRouter()
 const nav = useShellNavigation()
 // 悬浮导航是壳的视觉偏好（localStorage），不写宿主 AppConfig（与壁纸同口径）
 const { floatingNav, setFloatingNav } = useShellPreferences()
+const { entries: appSettingsPanels } = useAppSettingsPanels()
 
+/** 进入应用设置二级页 */
+function openAppSettings(appId: string): void {
+  void router.push({ name: 'mobile-settings-app', params: { appId } })
+}
 
-
-
-/** 版本号来自构建期注入（与设置页同源，不另立真源） */
+/** 版本号来自构建期注入（与关于页同源，不另立真源） */
 const appVersion = __APP_VERSION__
 
 const platformEntries = computed<PlatformEntry[]>(() => [

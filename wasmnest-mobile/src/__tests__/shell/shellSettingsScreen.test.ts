@@ -28,6 +28,14 @@ const mockNavBack = vi.fn()
 const mockSetFloatingNav = vi.fn()
 /** 悬浮导航开关的当前值（默认关闭，与壳偏好默认一致） */
 const floatingNav = ref(false)
+/** 应用设置入口（声明 contributes.settingsPanel 的应用） */
+const appSettingsPanels = ref<
+  Array<{
+    appId: string
+    appName: string
+    declaration: { id: string; title?: string; description?: string }
+  }>
+>([])
 
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({ t: (key: string) => key }),
@@ -47,6 +55,9 @@ vi.mock('@/shell/composables/useShellPreferences', () => ({
     setFloatingNav: (...args: unknown[]) => mockSetFloatingNav(...args),
   }),
 }))
+vi.mock('@/shell/composables/useAppSettingsPanels', () => ({
+  useAppSettingsPanels: () => ({ entries: appSettingsPanels }),
+}))
 import ShellSettingsScreen from '@/shell/components/screens/ShellSettingsScreen.vue'
 
 /**
@@ -65,6 +76,7 @@ beforeEach(async () => {
   mockNavBack.mockClear()
   mockSetFloatingNav.mockClear()
   floatingNav.value = false
+  appSettingsPanels.value = []
 })
 
 describe('C-ST1 平台设置门类', () => {
@@ -79,8 +91,8 @@ describe('C-ST1 平台设置门类', () => {
     ]) {
       expect(text, `缺少平台设置项 ${key}`).toContain(key)
     }
-    // 2026-10-15：出站策略入口已移除、背景迁外观设置页；2026-10-25：应用设置贡献面
-    // 整面退役（registerSettingsEntry）——壳设置页只剩平台项
+    // 2026-10-15：出站策略入口已移除、背景迁外观设置页；2026-10-25：旧的
+    // 应用设置注册面退役——壳设置页只保留平台项与声明式 settingsPanel 入口
     expect(text, '出站策略入口不应回接').not.toContain('shell.settings.egress')
     expect(text, '背景区块不应回接').not.toContain('shell.settings.background')
     wrapper.unmount()
@@ -110,7 +122,6 @@ describe('C-ST4 悬浮导航开关', () => {
   it('should_renderOffSwitch_when_floatingNavDisabled', () => {
     const wrapper = mount(ShellSettingsScreen)
 
-    expect(wrapper.text(), '「导航」分组标题应在场').toContain('shell.settings.navigation')
     expect(wrapper.text(), '悬浮导航行标题应在场').toContain('shell.settings.floatingNavLabel')
     const input = wrapper.find('input[type="checkbox"]')
     expect(input.exists(), '应有悬浮导航开关').toBe(true)
@@ -168,6 +179,41 @@ describe('C-ST2 入口跳转口径', () => {
   })
 })
 
+describe('C-ST8 应用设置入口', () => {
+  it('should_renderDeclaredPanelAndOpenAppSettings_when_tapped', async () => {
+    appSettingsPanels.value = [
+      {
+        appId: 'com.wasmnest.assistant',
+        appName: 'Nest AI 助手',
+        declaration: {
+          id: 'nest',
+          title: 'Nest AI 助手',
+          description: '模型供应商与对话设置',
+        },
+      },
+    ]
+    const wrapper = mount(ShellSettingsScreen)
+
+    const entry = wrapper.find('[data-testid="settings-app-panel-open"]')
+    expect(entry.exists(), '声明 settingsPanel 的应用应出现在设置页').toBe(true)
+    expect(entry.text()).toContain('Nest AI 助手')
+    expect(entry.text()).toContain('模型供应商与对话设置')
+
+    await entry.trigger('click')
+    expect(mockPush).toHaveBeenCalledWith({
+      name: 'mobile-settings-app',
+      params: { appId: 'com.wasmnest.assistant' },
+    })
+    wrapper.unmount()
+  })
+
+  it('should_notRenderAppSettingsArea_when_noPanelDeclared', () => {
+    const wrapper = mount(ShellSettingsScreen)
+    expect(wrapper.find('[data-testid="settings-app-panel-open"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+})
+
 describe('C-ST7 设置项文案双语在场', () => {
   // `runtime` 随顶部「本机」标识卡一起退役（版本号只在「关于」入口的 hint 里），
   // 故不在本表——留着会要求一个已经没人使用的文案键。
@@ -177,8 +223,6 @@ describe('C-ST7 设置项文案双语在场', () => {
     'appearanceHint',
     'permissions',
     'permissionsHint',
-    'platform',
-    'navigation',
     'floatingNavLabel',
     'floatingNavHint',
   ]
@@ -191,6 +235,10 @@ describe('C-ST7 设置项文案双语在场', () => {
       expect(typeof en[key], `en 缺 shell.settings.${key}`).toBe('string')
       expect(String(zh[key]).length).toBeGreaterThan(0)
       expect(String(en[key]).length).toBeGreaterThan(0)
+    }
+    for (const key of ['title', 'loading', 'blocked', 'blockedApproval', 'blockedError', 'failed']) {
+      expect(typeof zh.appPanels[key], `zh-CN 缺 shell.settings.appPanels.${key}`).toBe('string')
+      expect(typeof en.appPanels[key], `en 缺 shell.settings.appPanels.${key}`).toBe('string')
     }
   })
 

@@ -369,7 +369,7 @@ describe('C-F8 文案双语在场', () => {
         )
         expect(String(tree.floatingNav[key]).length).toBeGreaterThan(0)
       }
-      for (const key of ['navigation', 'floatingNavLabel', 'floatingNavHint']) {
+      for (const key of ['floatingNavLabel', 'floatingNavHint']) {
         expect(typeof tree.settings?.[key], `${locale} 缺 shell.settings.${key}`).toBe('string')
         expect(String(tree.settings[key]).length).toBeGreaterThan(0)
       }
