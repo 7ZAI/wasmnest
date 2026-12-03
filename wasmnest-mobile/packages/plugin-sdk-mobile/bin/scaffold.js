@@ -123,6 +123,7 @@ const VALID_PERMISSIONS = new Set([
   'ui:dialog',
   'ui:back',
   'network:http',
+  'network:browser',
   'storage',
   'fs:read',
   'fs:write',
