@@ -783,7 +783,6 @@ export default {
     },
     reset: {
       title: 'Reset to defaults',
-      desc: 'Clears app authorizations and personal preferences, and restores default settings',
       action: 'Reset to defaults',
       confirmTitle: 'Reset to defaults',
       confirmBody:

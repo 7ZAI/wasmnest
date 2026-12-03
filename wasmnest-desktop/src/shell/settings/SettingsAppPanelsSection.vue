@@ -1,6 +1,6 @@
 <template>
   <!-- 应用设置模块区域：每个声明了 contributes.settingsPanel 的应用一张入口卡。
-       首设置页只放描述与「打开设置」；面板本体在二级页
+       卡头 = 应用名 + 「打开设置」（同一行）；面板本体在二级页
        /sys/settings/app-<appId> 渲染（与「外观」「快捷键」同构）。 -->
   <ShellCard
     v-for="entry in panels"
@@ -8,10 +8,7 @@
     :title="entry.declaration.title || entry.appName"
     :icon="entry.icon || 'gear'"
   >
-    <div class="row-sw">
-      <div class="lb">
-        <b v-if="entry.declaration.description">{{ entry.declaration.description }}</b>
-      </div>
+    <template #action>
       <button
         type="button"
         class="shell-mini"
@@ -22,7 +19,7 @@
         <ShellIcon :name="entry.icon || 'gear'" :size="12" />
         {{ t('shell.settings.appPanels.open') }}
       </button>
-    </div>
+    </template>
   </ShellCard>
 </template>
 

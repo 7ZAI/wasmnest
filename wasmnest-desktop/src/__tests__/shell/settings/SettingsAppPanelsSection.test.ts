@@ -1,9 +1,10 @@
 /**
  * 设置页 — 应用设置入口卡（组件行为）
  *
- * 锁两件事：
- *   1. 首设置页只渲染入口卡（标题 / 描述 / 打开按钮），不再内嵌应用面板正文；
- *   2. 点「打开设置」→ openSys('settings', 'app-<appId>')，与「外观」入口同构。
+ * 锁三件事：
+ *   1. 首设置页只渲染入口卡（标题 + 打开按钮同一卡头行），不再内嵌应用面板正文；
+ *   2. 应用声明的 description 不在入口卡里渲染（用户 2026-12-03 裁决：删描述行）；
+ *   3. 点「打开设置」→ openSys('settings', 'app-<appId>')，与「外观」入口同构。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
@@ -34,7 +35,7 @@ import SettingsAppPanelsSection from '@/shell/settings/SettingsAppPanelsSection.
 
 const ShellCardStub = {
   props: ['title', 'icon'],
-  template: `<section class="shell-card"><h3 class="shell-card-title">{{ title }}</h3><slot /></section>`,
+  template: `<section class="shell-card"><div class="shell-card-head"><h3 class="shell-card-title">{{ title }}</h3><slot name="action" /></div><slot /></section>`,
 }
 
 function mountSection() {
@@ -62,12 +63,17 @@ beforeEach(() => {
 })
 
 describe('应用设置入口卡', () => {
-  it('只渲染入口卡：标题 / 描述 / 打开按钮，不内嵌应用面板', () => {
+  it('只渲染入口卡：标题 + 打开按钮（卡头同一行），不渲染应用描述 / 不内嵌应用面板', () => {
     const wrapper = mountSection()
 
     expect(wrapper.find('.shell-card-title').text()).toBe('Nest AI 助手')
-    expect(wrapper.text()).toContain('全局悬浮球、模型供应商与对话设置')
-    expect(wrapper.find('[data-testid="settings-app-panel-open"]').exists()).toBe(true)
+    expect(wrapper.text(), '入口卡不再渲染应用声明的 description').not.toContain(
+      '全局悬浮球、模型供应商与对话设置',
+    )
+    expect(
+      wrapper.find('.shell-card-head [data-testid="settings-app-panel-open"]').exists(),
+      '打开按钮必须落在标题行（卡头动作槽）',
+    ).toBe(true)
     expect(wrapper.find('[data-testid="app-settings-panel"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="settings-app-overlay-toggle"]').exists()).toBe(false)
     wrapper.unmount()

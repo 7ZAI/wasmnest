@@ -743,7 +743,6 @@ export default {
     },
     reset: {
       title: '恢复初始设置',
-      desc: '清除应用授权记录与个性化偏好，恢复默认设置',
       action: '恢复初始设置',
       confirmTitle: '恢复初始设置',
       confirmBody:

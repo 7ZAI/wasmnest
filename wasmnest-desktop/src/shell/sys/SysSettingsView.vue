@@ -28,7 +28,7 @@
        液体玻璃的回主屏 / 多任务胶囊，默认关闭；开关直写壳偏好（floatingNav），
        落地渲染由 ShellHost 的 ShellFloatingNav 承担。 -->
   <ShellCard :title="t('shell.settings.nav.title')" icon="recents">
-    <div class="row-sw">
+    <template #action>
       <label class="shell-sw">
         <input
           type="checkbox"
@@ -40,7 +40,7 @@
         />
         <span class="track"></span><span class="knob"></span>
       </label>
-    </div>
+    </template>
   </ShellCard>
 
   <!-- ==================== 应用设置模块区域（通用机制） ====================
