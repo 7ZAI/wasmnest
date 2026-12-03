@@ -40,7 +40,7 @@
 | `pnpm install` | 本端依赖（独立 workspace，`packages/*`） |
 | `pnpm run tauri:dev` | 宿主 dev（`scripts/dev-run.js`）：端口预检 → **按内容指纹增量更新插件产物**（逐应用比对前端 / 后端输入指纹，只重建有变化的应用 / 半面；2026-12-01 起为默认）→ `tauri dev`。**插件前端 watch（热加载）默认关闭**——产物启动后不再变动，宿主不被打断；需要会话内热改前端加 `--watch`；`--fresh` 强制删旧产物 + 全量重建，`--reuse` 退回 mtime 陈旧补齐。宿主启动的 file watch 覆盖整个 `src-tauri/`——**别在宿主冷构建期间手工往 `src-tauri/` 拷产物**，会触发重启风暴（机制见 `scripts/dev-run.js` 头注释） |
 | 裸 `tauri dev` | 等价地保证插件产物最新：`tauri.conf.json` 的 `beforeDevCommand` 串入 `node scripts/plugin-precheck.mjs`（与 dev-run 共用同一预检模块），**默认也按内容指纹增量构建**（dev-run 路径下该预检经 env 得知已更新，只做幂等增量复核）；`node scripts/plugin-precheck.mjs --fresh` 强制全量、`--reuse` 退回 mtime 陈旧补齐 |
-| `pnpm run tauri:build` | 生产构建（`scripts/tauri-build.js` 解析 updater 签名；无密钥时自动关闭更新包产物；成功后把安装包重命名为 `<name>-<version>-release-<arch>[-setup].exe/.deb` —— **本地与 CI 同名**，命名规则在脚本头注释固定） |
+| `pnpm run tauri:build` | 生产构建（`scripts/tauri-build.js` 解析 updater 签名；无密钥时自动关闭更新包产物；成功后把安装包重命名为 `<name>-<version>-release-<arch>[-setup].exe/.deb` —— **本地与 CI 同名**，命名规则在脚本头注释固定）。**插件来源**：本地构建前按内容指纹增量更新 app / server 产物（`plugin-precheck`）；GitHub Actions 发布构建使用 vendor 阶段铺入的已发布成品（`WASMNEST_BUILD_PLUGIN_SOURCE=published`），不跑本地预检 |
 | `pnpm run host:pack` | 产出「可直接运行的宿主产物**目录**」（`scripts/package-host.mjs`；产物契约 = 应用仓 `.scratch/2026-10-21-host-runtime-distribution/CONTRACT.md` §1）。默认写 `dist-host/host-desktop/`（**不在 `dist/` 下**，避免被 `vite build` 清空）；`host-version.json` 的版本事实来自 `release-manifest.json` 的 `hostRuntime`。**不再产出 tar.gz / sha256**（2026-10-28 裁决：平台仓不发布任何压缩包，分发走安装包）。`--skip-build` 复用 `src-tauri/target/debug/<bin>` 重铺产物；`--out` 覆盖落点；`--via-cargo` 绕开 tauri CLI 版本一致性检查。应用侧以 env `WASMNEST_PLUGINS_DIR` 指定 plugins 目录 |
 | `pnpm run plugins:build` | 全量应用构建（`scripts/plugin-build.js --all`，注册表 = 5 个应用名单单一真源，见 §5.1） |
 | `pnpm run plugins:dev` | 单插件 dev 构建（`scripts/plugin-dev.js`，见 §5.2） |
@@ -98,9 +98,10 @@ crates.io 精确版本；同场开发由平台仓根 `.cargo/config.toml` 的
 | 命令 | 说明 |
 | --- | --- |
 | `pnpm install` | 本端依赖（独立工程 workspace） |
-| `pnpm run tauri:android:dev` | Android dev（`scripts/dev-run.js`）：adb 定位 / **按内容指纹增量更新移动插件**（逐应用比对前端 / 后端输入，只重建有变化的应用 / 半面；2026-12-01 起为默认）→ `tauri android dev`；**插件前端 watch（热加载）默认关闭**，需要会话内热重建加 `--watch`；`--fresh` 强制全量，`--reuse` 退回 mtime 补建。**插件改动进应用后需手动重新激活生效** |
-| 裸 `tauri dev` / `tauri android dev` | `beforeDevCommand` 串入 `node scripts/plugin-precheck.mjs`：默认按内容指纹增量构建移动插件（dev-run 路径下经 env 跳过重复构建）；`node scripts/plugin-precheck.mjs --fresh` 强制全量；`WASMNEST_PLUGIN_PRECHECK_REUSE=1` 可跳过 |
-| `pnpm run tauri:android:build` | Android 构建（`--target aarch64`；另有 `:build:emulator`（x86_64 debug）/ `:build:fast` / `:build:all`） |
+| `pnpm run tauri:android:dev` | Android dev（`scripts/dev-run.js`）：adb 定位 / **按内容指纹增量更新移动插件**（逐应用比对前端 / 后端输入，只重建有变化的应用 / 半面；2026-12-01 起为默认）→ `tauri android dev`；**插件前端 watch（热加载）默认关闭**，需要会话内热重建加 `--watch`；`--fresh` 强制全量，`--reuse` 退回 mtime 补建。**插件改动进应用后需手动重新激活生效**。启动前另跑 `android-precheck` 检查 Kotlin / Android 配置，变化时清理 Gradle 构建产物强制重编 |
+| 裸 `tauri dev` / `tauri android dev` | `beforeDevCommand` 串入 `node scripts/android-precheck.mjs && node scripts/plugin-precheck.mjs`：先按内容指纹检查 Kotlin / Android 配置（变化时清理 Gradle 构建产物），再按内容指纹增量构建移动插件（dev-run 路径下经 env 跳过重复插件构建）；`node scripts/plugin-precheck.mjs --fresh` 强制全量；`WASMNEST_PLUGIN_PRECHECK_REUSE=1` 可跳过插件构建 |
+| `pnpm run tauri:android:build` | Android 构建（`--target aarch64`；另有 `:build:emulator`（x86_64 debug）/ `:build:fast` / `:build:all`）。构建前经 `build:all` 先跑 `android-precheck` 检查 Kotlin / Android 配置，变化时清理 Gradle 构建产物 |
+| `node scripts/android-precheck.mjs [--dry-run]` | Kotlin / Android 构建输入预检：按内容指纹检测 Kotlin / Manifest / Gradle / `tauri.conf.json` / `capabilities` 变化，变化时清理 `app/build`、`build`、`buildSrc/build` 并写缓存（`--dry-run` 只检查） |
 | `pnpm run plugins:build` | 扫描 `../wasmnest-apps/apps/*/mobile` 全量构建（无宿主侧注册表） |
 | `pnpm run test:run` | vitest（宿主 `src/__tests__`；不含 SDK） |
 | `cd packages/plugin-sdk-mobile && pnpm run test:run` | 移动 SDK 契约测试（独立 vitest 配置） |

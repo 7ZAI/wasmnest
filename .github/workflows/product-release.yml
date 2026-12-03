@@ -274,6 +274,8 @@ jobs:
           UNSIGNED: ${{ inputs.unsigned }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # vendor job 已下载并校验应用仓发布成品；禁止本地插件预检用源码覆盖
+          WASMNEST_BUILD_PLUGIN_SOURCE: published
         run: |
           set -euo pipefail
           if [ "$UNSIGNED" = "true" ]; then

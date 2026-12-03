@@ -117,7 +117,7 @@ wasmnest-mobile/src-tauri/resources/plugins/mobile/<id>/     { 同上 }
 
 ### 2.4 桌面脚本（`scripts/`）
 
-`dev-run.js`（宿主 dev：端口预检 → 默认按内容指纹增量更新插件产物（`plugin-precheck` → `ensurePluginBuilds`，只重建有变化的前端 / 后端）→ tauri dev；插件前端 watch 默认关闭，`--watch` 开启、`--fresh` 强制全量、`--reuse` 退回 mtime 补齐；bedcode 前端不参与 watch（`skipWatch` 只关闭运行期热加载），但启动前仍按前端指纹参与增量预检）、`plugin-build.js`（`PLUGINS` 注册表 = 5 个应用名单单一真源）、`plugin-dev.js`（单插件 dev）、`tauri-build.js`（updater 签名 + 安装包重命名，本地/CI 同名）、`package-host.mjs`（`host:pack` 宿主产物分发，见 docs/commands.md §3）、`check-target-size.js`（target 治理）、`generate-*.js`（图标生成）、`install-tauri-deps.sh`。**每个脚本头注释自解释。**插件前端 watch 闭环（`plugin-watch.js`）已随桌面 SDK 发布（`packages/plugin-sdk-desktop/bin/`），`dev-run.js` 反向引 SDK 内同一份实现。
+`dev-run.js`（宿主 dev：端口预检 → 默认按内容指纹增量更新插件产物（`plugin-precheck` → `ensurePluginBuilds`，只重建有变化的前端 / 后端）→ tauri dev；插件前端 watch 默认关闭，`--watch` 开启、`--fresh` 强制全量、`--reuse` 退回 mtime 补齐；bedcode 前端不参与 watch（`skipWatch` 只关闭运行期热加载），但启动前仍按前端指纹参与增量预检）、`plugin-build.js`（`PLUGINS` 注册表 = 5 个应用名单单一真源）、`plugin-dev.js`（单插件 dev）、`tauri-build.js`（updater 签名 + 安装包重命名，本地/CI 同名；本地构建前跑 `plugin-precheck` 增量更新插件产物，CI 发布使用 vendor 成品）、`package-host.mjs`（`host:pack` 宿主产物分发，见 docs/commands.md §3）、`check-target-size.js`（target 治理）、`generate-*.js`（图标生成）、`install-tauri-deps.sh`。**每个脚本头注释自解释。**插件前端 watch 闭环（`plugin-watch.js`）已随桌面 SDK 发布（`packages/plugin-sdk-desktop/bin/`），`dev-run.js` 反向引 SDK 内同一份实现。
 
 ## 3. 移动端导览（`wasmnest-mobile/`）
 
@@ -147,13 +147,13 @@ wasmnest-mobile/src-tauri/resources/plugins/mobile/<id>/     { 同上 }
 | `router.rs` · `handler.rs` · `commands.rs` | 路由 / 处理 / 命令注册（`command_registration_completeness_lock` 钉住） |
 | `egress.rs` | 出站判定（三层，fail-closed） |
 | `system.rs` · `mdns.rs` · `enums.rs` · `model.rs` · `state.rs` | 系统面 / 枚举 / 模型 / 状态 |
-| `gen/android/` | **混装面**：`app/src/main/java/com/wasmnest/mobile/` 下手写 Kotlin（`MainActivity.kt` + 各 `*Plugin.kt`：SafPicker / FileDelete / AllFilesAccess / BiometricKey / DownloadsDir / DeviceInfo / TaskNotification / StatusBarStyle / ForegroundService / PluginAssetExtractor 等）——`tauri android init` 重建后需手工恢复；改 Kotlin 必须 gradlew 验证 |
+| `gen/android/` | **混装面**：`app/src/main/java/com/wasmnest/mobile/` 下手写 Kotlin（`MainActivity.kt` + 各 `*Plugin.kt`：SafPicker / FileDelete / AllFilesAccess / BiometricKey / DownloadsDir / DeviceInfo / TaskNotification / StatusBarStyle / ForegroundService / PluginAssetExtractor 等）——`tauri android init` 重建后需手工恢复；改 Kotlin 后由 `android-precheck` 检测变化并清理 Gradle 构建产物，再 gradlew 验证 |
 
 > 移动宿主业务代码分桶盘点与薄壳例外表（B1–B6 判据 / 处置方向与票号 / Q2 截止条件，Rust 与旧前端五目录）→ `docs/host-exceptions.md`。
 
 ### 3.3 移动脚本（`scripts/`）
 
-`dev-run.js`（Android dev：adb 定位 / 默认按内容指纹增量更新移动插件（`plugin-build`，只重建有变化的前端 / 后端）→ tauri android dev；插件前端 watch 默认关闭，`--watch` 开启，`--fresh` 强制全量；插件改动进应用后需**手动重新激活**生效）、`plugin-build.js`（扫描 `../wasmnest-apps/apps/*/mobile`，默认全量、`--incremental` 供 dev 增量，无宿主侧注册表；共用根 `scripts/build-fingerprint.mjs`）、`android-dev-log.js`、`build-terminal-font.mjs`、`check-target-size.js`、`adb-fd0-shim.sh`、`lib/`。
+`dev-run.js`（Android dev：adb 定位 / 默认按内容指纹增量更新移动插件（`plugin-build`，只重建有变化的前端 / 后端）→ tauri android dev；插件前端 watch 默认关闭，`--watch` 开启，`--fresh` 强制全量；插件改动进应用后需**手动重新激活**生效）、`plugin-build.js`（扫描 `../wasmnest-apps/apps/*/mobile`，默认全量、`--incremental` 供 dev 增量，无宿主侧注册表；共用根 `scripts/build-fingerprint.mjs`）、`android-precheck.mjs`（Kotlin / Android 配置内容指纹预检，变化时清理 Gradle 构建产物强制重编）、`android-dev-log.js`、`build-terminal-font.mjs`、`check-target-size.js`、`adb-fd0-shim.sh`、`lib/`。
 
 ## 4. 根工具（`scripts/` 与 `tools/`）
 
