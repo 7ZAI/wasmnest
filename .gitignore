@@ -38,6 +38,8 @@ CONTEXT.md
 
 # 插件增量构建指纹缓存（本机 dev 状态，不入库）
 **/.wasmnest-build-cache.json
+# 移动端 Kotlin / Android 构建输入指纹缓存（本机 dev 状态，不入库）
+**/.wasmnest-android-build-cache.json
 
 # 插件编译产物（WASM / index.js / plugin.json）由各插件 build 脚本生成，不入库
 # 应用产物目录：内容不入库（构建期写入），但**目录本身必须存在**——

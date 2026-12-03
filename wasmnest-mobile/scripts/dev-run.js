@@ -28,6 +28,7 @@ import { fileURLToPath } from 'node:url'
 
 import { readSharedRustManifest } from './lib/shared-rust.js'
 import { pruneStaleAndroidPluginAssets } from './lib/android-resources.js'
+import { runAndroidPrecheck } from './android-precheck.mjs'
 import { appDir } from '../../scripts/app-paths.mjs'
 
 const __filename = fileURLToPath(import.meta.url)
@@ -545,7 +546,15 @@ await precheckAdbReverse()
 // APK 打包，宿主按两个 id 装载同名应用。每次 dev 启动前按源目录对齐一次。
 pruneStaleAndroidPluginAssets(ROOT)
 
-// 1. 插件产物更新（默认按内容指纹增量；--fresh 强制全量；--reuse 退回 mtime 补建）
+// 1. Kotlin / Android 配置预检（内容指纹；变化时清理 Gradle 构建产物，保证 dev 用最新 Kotlin）
+try {
+  runAndroidPrecheck({ mobileRoot: ROOT })
+} catch (err) {
+  console.error(`[dev-run] ✗ Kotlin / Android 配置预检失败，不启动宿主：${err.message}`)
+  process.exit(1)
+}
+
+// 2. 插件产物更新（默认按内容指纹增量；--fresh 强制全量；--reuse 退回 mtime 补建）
 const reusePlugins = process.argv.includes('--reuse')
 const freshPlugins = process.argv.includes('--fresh') && !reusePlugins
 const watchPlugins = process.argv.includes('--watch')
@@ -594,9 +603,12 @@ if (watchPlugins) {
 // 3. 宿主 dev 进程
 //    PRECHECK_DONE_ENV / PRECHECK_REUSE_ENV：告诉 beforeDevCommand 里的 plugin-precheck
 //    本次阶段已处理过插件产物，不再重复构建
-const hostEnv = reusePlugins
-  ? { WASMNEST_PLUGIN_PRECHECK_REUSE: '1' }
-  : { WASMNEST_PLUGIN_PRECHECK_DONE: '1' }
+const hostEnv = {
+  ...(reusePlugins
+    ? { WASMNEST_PLUGIN_PRECHECK_REUSE: '1' }
+    : { WASMNEST_PLUGIN_PRECHECK_DONE: '1' }),
+  WASMNEST_ANDROID_PRECHECK_DONE: '1',
+}
 const host = start(hostCmd[0], hostCmd[1], ROOT, hostEnv)
 host.on('exit', (code) => {
   if (!shuttingDown) {
