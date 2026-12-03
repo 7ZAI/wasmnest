@@ -165,14 +165,18 @@ jobs:
           fi
           echo "PRODUCT=$product" >> "$GITHUB_ENV"
 
-      - name: 安装 Linux 宿主系统依赖（WebKitGTK / AppImage 打包工具）
+      - name: 安装 Linux 宿主系统依赖（WebKitGTK / AppImage 打包工具 / audio·STT 构建链）
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y \
             libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev \
             libappindicator3-dev librsvg2-dev patchelf libfuse2 file \
-            libsoup-3.0-dev libssl-dev pkg-config libgtk-3-dev build-essential
+            libsoup-3.0-dev libssl-dev pkg-config libgtk-3-dev build-essential \
+            libasound2-dev libclang-dev cmake
+          # audio-engine 的 backend-cpal（alsa.pc）与 stt-engine 的 backend-whisper
+          # （bindgen → libclang，whisper.cpp → cmake）是 0.0.3 起桌面宿主的构建依赖，
+          # 和 test.yml rust-check 作业同一口径。
 
       - uses: dtolnay/rust-toolchain@stable
         with:
