@@ -30,7 +30,7 @@
 - 内网穿透装配面继续落地：桌面 / 移动装配 tunnel 服务、`tunnel:probe` 权限与 probe-relay 绑定、穿透配置快照、字面漂移锁与验证矩阵。
 - 桌面返回键改为先退应用内页面，应用根页面再返回平台主页面。
 - 发布链：CI 发布改为下载应用仓成品包（vendor 三道校验）；本地 dev 预检与内容指纹增量构建；新增 Android 构建输入指纹预检；发布说明改由本 CHANGELOG 版本段落生成（缺段落即失败）。
-- 跨仓版本：平台 `0.0.3`、SDK `0.0.3`、能力仓 `lib-v0.1.1`、应用仓 `apps-v0.0.5`；契约维持 `wasmnest:plugin@0.1.0`，新增 `wasmnest:browser` 包。
+- 跨仓版本：平台 `0.0.3`、SDK `0.0.3`、能力仓 `lib-v0.1.1`、应用仓 `apps-v0.0.4`；契约维持 `wasmnest:plugin@0.1.0`，新增 `wasmnest:browser` 包。
 - 桌面宿主 Linux 原生依赖构建环境改为进程内自举。
 
 #### 修复
@@ -66,7 +66,7 @@
 - NAT traversal assembly keeps landing: tunnel service assembled on both hosts, `tunnel:probe` permission and probe-relay binding, traversal config snapshots, literal drift locks, and a verification matrix.
 - Desktop back key now pops in-app pages first; only the app root returns to the platform home.
 - Release pipeline: CI now downloads published app packages (vendor with three-way verification); local dev prechecks and content-fingerprint incremental builds; Android build-input fingerprint precheck; release notes generated from this CHANGELOG's version section (missing section fails the release).
-- Cross-repo versions: platform `0.0.3`, SDK `0.0.3`, lib `lib-v0.1.1`, apps `apps-v0.0.5`; contract stays `wasmnest:plugin@0.1.0` with the new `wasmnest:browser` package.
+- Cross-repo versions: platform `0.0.3`, SDK `0.0.3`, lib `lib-v0.1.1`, apps `apps-v0.0.4`; contract stays `wasmnest:plugin@0.1.0` with the new `wasmnest:browser` package.
 - Desktop host bootstraps its Linux native build environment in-process.
 
 #### Fixed
