@@ -19,8 +19,6 @@
 
 mod support;
 
-use std::sync::Arc;
-
 use support::capture::{capture, CapturedEvent};
 use support::*;
 use tracing::Level;

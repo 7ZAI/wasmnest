@@ -1,5 +1,9 @@
 <template>
-  <div class="settings-subpage h-full flex flex-col bg-[var(--mobile-bg-primary)]">
+  <!-- h-[100dvh] + overflow-hidden：这些二级页是 standalone 路由，不经壳的
+       ShellView（100dvh 容器在壳里）。App.vue 根只有 min-height，h-full 会解析成
+       auto，整页文档跟着滚，页头连带标题被带进状态栏安全区（文件传输设置页真机反馈）。
+       这里自持视口高并裁掉溢出，让 header 固定在安全区内、只有内容区滚动。 -->
+  <div class="settings-subpage flex h-[100dvh] flex-col overflow-hidden bg-[var(--mobile-bg-primary)]">
     <!-- Header：顶部内边距叠加状态栏安全区。
          这些二级页是 standalone 路由（不经壳的 ShellView，拿不到壳的容器内边距），
          不补安全区就会把标题栏顶到系统状态栏上（2026-10-14 用户反馈）。
@@ -22,10 +26,13 @@
     </header>
 
     <!-- Content（页面内容滚动容器：scrollbar-gutter-stable 防滚动条显隐引起整页横向抖动；
-         底部内边距叠加导航栏安全区，否则最后一行会压在系统手势条下） -->
+         底部内边距叠加导航栏安全区，否则最后一行会压在系统手势条下。
+         Android 手势导航下 native 报的 bottom 可能是 0，edge-to-edge 插件另注入
+         --safe-area-bottom-computed（确保至少 48px），两者取大值；桌面/预览无该变量时
+         回落到 JS 注入值。overscroll-contain 把惯性滚动锁在本区，不带整页） -->
     <div
-      class="scrollbar-gutter-stable flex-1 overflow-y-auto overflow-x-hidden"
-      :style="{ paddingBottom: `${bottomInset}px` }"
+      class="scrollbar-gutter-stable overscroll-contain flex-1 overflow-y-auto overflow-x-hidden"
+      :style="{ paddingBottom: `max(${bottomInset}px, var(--safe-area-bottom-computed, 0px))` }"
     >
       <slot />
     </div>

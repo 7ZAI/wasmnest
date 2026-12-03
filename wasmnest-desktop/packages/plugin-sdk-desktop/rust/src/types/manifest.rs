@@ -1,6 +1,7 @@
 //! plugin.json 声明类型：PluginManifest / ResourceOverrides / PluginConfiguration / ConfigProperty
 
 use super::*;
+use std::collections::BTreeMap;
 
 ///
 /// `Default` 的用途是**测试夹具与合成 manifest 的构造基线**：除 `id` / `name` /
@@ -14,8 +15,14 @@ use super::*;
 pub struct PluginManifest {
     /// 唯一标识（反向域名格式，如 com.wasmnest.quick-snippets）
     pub id: String,
-    /// 显示名称
+    /// 显示名称（缺省展示名；也是本地化名无法匹配时的回退值）
     pub name: String,
+    /// 本地化展示名（manifest `nameI18n`；key = BCP-47 语言标签）
+    ///
+    /// 只影响展示，不参与寻址；宿主原样透传给壳，由壳按当前语言选择。
+    /// 缺省空映射不写入 wire 形状。
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub name_i18n: BTreeMap<String, String>,
     /// 语义化版本号
     pub version: String,
     /// 适配平台：`desktop`（仅桌面）/ `mobile`（仅移动）/ `both`（双端适配）

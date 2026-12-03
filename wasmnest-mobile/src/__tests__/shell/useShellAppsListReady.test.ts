@@ -21,15 +21,18 @@
  * C-L2 顺带断言清单非空，把「源真的被读到了」钉住。
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { nextTick } from 'vue'
 import type { ShellAppSource } from '@/shell/types'
 
 const SOURCE_ID = 'list-ready-source'
 
-/** useShellApps 的返回形状（本文件只用到这三项） */
+/** useShellApps 的返回形状（本文件只用到这几项） */
 interface FreshCtx {
   listReady: { value: boolean }
+  startupScanPending: { value: boolean }
   refresh: () => Promise<void>
   apps: { value: unknown[] }
+  markStartupScanDone: () => void
 }
 
 /** 取一份全新的模块图（注册表 + composable 同源），并注册一个可控数据源 */
@@ -79,6 +82,41 @@ describe('C-L2/C-L3 refresh 成功', () => {
   })
 })
 
+describe('C-L5 语言切换重投影', () => {
+  it('should_reprojectLocalizedNamesWithoutRefresh_when_hostLocaleChanges', async () => {
+    vi.resetModules()
+    const { getShellRegistry } = await import('@/shell/registry')
+    const { useShellApps } = await import('@/shell/composables/useShellApps')
+    const i18n = (await import('@/locales')).default
+    const shell = getShellRegistry()
+    shell.upsertApps('localized-source', [
+      {
+        id: 'com.wasmnest.file-transfer',
+        name: 'File Transfer',
+        nameI18n: { 'zh-CN': '文件传输', en: 'File Transfer' },
+        version: '1.0.0',
+        state: 'stopped',
+        permissions: [],
+        contributions: {},
+      },
+    ])
+    const { apps } = useShellApps()
+
+    i18n.global.locale.value = 'zh-CN'
+    await nextTick()
+    expect(apps.value[0]).toMatchObject({ id: 'com.wasmnest.file-transfer', name: '文件传输' })
+
+    i18n.global.locale.value = 'en'
+    await nextTick()
+    expect(apps.value[0]).toMatchObject({ id: 'com.wasmnest.file-transfer', name: 'File Transfer' })
+
+    i18n.global.locale.value = 'zh-CN'
+    await nextTick()
+    expect(apps.value[0]).toMatchObject({ id: 'com.wasmnest.file-transfer', name: '文件传输' })
+    shell.clearSource('localized-source')
+  })
+})
+
 describe('C-L4 refresh 失败', () => {
   it('should_becomeReadyAnyway_when_sourceListThrows', async () => {
     const { listReady, refresh } = await fresh(async () => {
@@ -88,5 +126,23 @@ describe('C-L4 refresh 失败', () => {
 
     // 拉取失败必须让位给空态，否则用户永远只看到转圈、看不到任何原因
     expect(listReady.value).toBe(true)
+  })
+})
+describe('C-L6 启动扫描占位', () => {
+  it('should_clearScanPending_when_firstNonEmptyListLands', async () => {
+    const { startupScanPending, refresh } = await fresh(async () => [ONE_APP])
+    expect(startupScanPending.value).toBe(true)
+    await refresh()
+    expect(startupScanPending.value).toBe(false)
+  })
+
+  it('should_keepScanPending_when_listEmpty_and_clearOnTimeout', async () => {
+    // 空清单不能立刻判「未安装」：后端扫描还没完成时首页应继续显示加载态；
+    // 扫描窗口超时由 ShellView 调 markStartupScanDone 收口。
+    const { startupScanPending, refresh, markStartupScanDone } = await fresh(async () => [])
+    await refresh()
+    expect(startupScanPending.value).toBe(true)
+    markStartupScanDone()
+    expect(startupScanPending.value).toBe(false)
   })
 })

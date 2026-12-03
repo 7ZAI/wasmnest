@@ -108,6 +108,15 @@ describe('PluginContext 命令面拒绝值提取', () => {
     expect((err as Error & { params?: unknown }).params).toEqual({ name: '文件传输' })
   })
 
+  it('C-E1b 无参命令显式传 null（Rust args 是必填 JSON 值）', async () => {
+    mockPluginInvoke.mockResolvedValueOnce({ ok: true })
+    const ctx = createPluginContext(makeInfo())
+
+    await ctx.commands.execute(COMMAND)
+
+    expect(mockPluginInvoke).toHaveBeenCalledWith(PLUGIN_ID, COMMAND, null, 'test-channel-token')
+  })
+
   it('C-E1 真机形态信封（host.internal + no active peer 场景）', async () => {
     mockPluginInvoke.mockRejectedValueOnce({ code: 'host.internal', request_id: 'ff09841a' })
     const ctx = createPluginContext(makeInfo())

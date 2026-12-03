@@ -42,8 +42,19 @@ export const enShell = {
       emptyAppsHint: 'Install or enable an app in "App manager" and its entry shows up here',
       sysTitle: 'System',
       sysApps: 'App manager',
+      sysServices: 'Service manager',
       sysPermissions: 'Permissions',
       sysSettings: 'Settings'
+    },
+    services: {
+      title: 'Service manager',
+      subtitle: 'System services · tap a card to open its run face',
+      systemServices: 'System services',
+      statTotal: 'services',
+      open: 'Open {name}',
+      openHint: 'Tap to open the service',
+      detail: 'Manage {name}',
+      empty: 'No system services'
     },
     apps: {
       title: 'WASM apps',
@@ -179,7 +190,7 @@ export const enShell = {
       appearance: 'Appearance',
       appearanceHint: 'Theme and palette',
       permissions: 'Permission overview',
-      permissionsHint: 'Group apps by permission',
+      permissionsHint: 'View permissions by app',
       about: 'About WasmApp',
       runtime: 'WasmApp Mobile {version}',
       devShellHint: 'Browser debug environment · WASM backend does not run here',
@@ -197,16 +208,10 @@ export const enShell = {
       pendingBody: '{count} permissions awaiting approval',
       approveStart: 'Approve and start',
       approveFailed: 'Approval failed; check the app details',
-      viewSwitch: 'Permission overview view',
-      viewApps: 'By app',
-      viewGroups: 'By permission',
       appSection: 'App permissions',
       appSummary: '{granted} granted',
       appSummaryLocked: '{granted} granted · {locked} default',
-      appNone: 'No permissions',
-      granted: 'Granted',
-      locked: 'Default',
-      ungranted: 'Not granted'
+      appNone: 'No permissions'
     },
     capsule: {
       title: 'App',

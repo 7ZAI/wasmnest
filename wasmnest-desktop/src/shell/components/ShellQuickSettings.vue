@@ -15,10 +15,12 @@
         </button>
       </div>
 
-      <!-- 快捷开关（深色主题 / 动画 / 防休眠 / 悬浮导航；2×2 网格，无奇数项）。
+      <!-- 快捷开关（深色主题 / 动画 / 防休眠 / 悬浮导航 + 应用悬浮球）。
            2026-10-19 自通知中心拆分：通知面板只保留通知内容，这里单独成面。
            链路加密不在此面：它属 bedcode 的业务设置（应用设置页承载），宿主快捷
-           面只留壳自身的通用开关。 -->
+           面只留壳自身的通用开关——外加 2026-11-27 起注册投影的应用悬浮球机制
+           开关（声明了 contributes.globalOverlay 的应用自动获得磁贴，见磁贴处
+           注释；开关的是壳的浮层装载机制，不是应用业务设置，不涉 B1–B6）。 -->
       <div class="panel-in">
         <div class="tiles">
           <button class="tile" :class="{ on: isDark }" :aria-pressed="isDark" @click="toggleTheme">
@@ -74,6 +76,29 @@
               }}</span>
             </span>
           </button>
+          <!-- 应用悬浮球开关（注册式投影，2026-11-27）：数据源 = 应用 manifest
+               contributes.globalOverlay，由 useShellOverlays 扫描（ui:globalEntry
+               权限门控 + enabled/state 过滤）并按 order 仲裁出 activeEntry，壳不
+               写死任何应用词汇（图标 / 标题全部来自声明）。开关与设置页「全局悬
+               浮」机制行、ShellOverlayHost 三方同一真源（壳偏好
+               overlayEnabled[<appId>/<overlayId>]，缺省开）。与设置页同口径：只
+               投影当前仲裁赢家，多浮层仲裁扩面时两处同步。 -->
+          <button
+            v-if="activeEntry"
+            class="tile"
+            :class="{ on: overlayEnabled }"
+            :aria-pressed="overlayEnabled"
+            data-testid="quick-settings-overlay-tile"
+            @click="setOverlayEnabled(!overlayEnabled)"
+          >
+            <ShellIcon :name="activeEntry.declaration.glyph || 'gear'" :size="15" />
+            <span class="tt">
+              <b>{{ activeEntry.declaration.title || activeEntry.appName }}</b>
+              <span>{{
+                overlayEnabled ? t('shell.quickSettings.on') : t('shell.quickSettings.off')
+              }}</span>
+            </span>
+          </button>
         </div>
       </div>
     </div>
@@ -87,6 +112,8 @@
  * 快捷开关：深色主题 / 动画 / 防止休眠 / 悬浮导航——即改即存（前两项走 settings
  * store 整表回传，防休眠走 network 分组，悬浮导航走壳偏好 floatingNav 的 deep
  * watch 写穿；useTheme 即时应用）。链路加密不在此面（bedcode 业务设置，应用设置页承载）。
+ * 2026-11-27 追加应用悬浮球开关磁贴：按 manifest contributes.globalOverlay 注册
+ * 声明投影（useShellOverlays 仲裁），壳不写死应用词汇，与设置页机制行同源。
  * 原本混在通知中心顶部，拆成独立浏览面，由工具栏独立图标（sliders）开合，
  * 与通知 / 多任务互斥（互斥收口在 useShellState）。
  */
@@ -96,6 +123,7 @@ import { useSettingsStore } from '@/stores/settings'
 import { useTheme } from '@/composables/useTheme'
 import { useShellState } from '../composables/useShellState'
 import { useShellSettings } from '../composables/useShellSettings'
+import { useShellOverlays } from '../composables/useShellOverlays'
 import ShellIcon from './ShellIcon.vue'
 
 const { t } = useI18n()
@@ -103,6 +131,7 @@ const state = useShellState()
 const settingsStore = useSettingsStore()
 const { prefs } = useShellSettings()
 const { isSystemDark } = useTheme()
+const { activeEntry, enabled: overlayEnabled, setEnabled: setOverlayEnabled } = useShellOverlays()
 
 const open = computed(() => state.quickSettingsOpen.value)
 
@@ -178,7 +207,8 @@ function close() {
   grid-template-columns: 1fr 1fr;
   gap: 7px;
 }
-/* 奇数项时最后一块占整行（当前 4 项：主题 / 动画 / 防休眠 / 悬浮导航，正好 2×2） */
+/* 奇数项时最后一块占整行（壳 4 项 + 注册投影的悬浮球项；总项数随注册变化，
+   奇数收尾由本规则自动占满整行，网格不破） */
 .tiles > :last-child:nth-child(odd) {
   grid-column: span 2;
 }

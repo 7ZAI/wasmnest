@@ -1,7 +1,7 @@
 {
   "productName": "WasmNest",
   "identifier": "com.wasmnest.app",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "build": {
     "beforeDevCommand": "node scripts/plugin-precheck.mjs && pnpm run dev",
     "devUrl": "http://localhost:1420",
@@ -40,7 +40,12 @@
       "assetProtocol": {
         "enable": true,
         "scope": {
-          "allow": ["$RESOURCE/**/*", "$APPCONFIG/**/*", "$APPDATA/**/*"]
+          "allow": [
+            "$RESOURCE/**/*",
+            "$APPCONFIG/**/*",
+            "$APPDATA/wallpapers/**",
+            "$APPDATA/terminal_bg.*"
+          ]
         }
       }
     }
@@ -53,7 +58,8 @@
     "shortDescription": "基于 wasmtime 的多 WASM 应用运行平台",
     "resources": [
       "resources/config.properties",
-      "resources/plugins/"
+      "resources/plugins/",
+      "../browser-runtime.lock.json"
     ],
     "icon": [
       "icons/32x32.png",

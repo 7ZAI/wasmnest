@@ -9,15 +9,65 @@
 //! `stop_browse` 直调——旧实现每次 start 直调 browse，按 mdns-sd 单 listener
 //! 槽语义会**覆盖同类型其他订阅者**（peer-net / 插件 browse）的信道。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::net::IpAddr;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter};
 use tokio::sync::RwLock;
 
-use mdns_sd::ServiceEvent;
+use mdns_sd::{ScopedIp, ServiceEvent};
 
 use super::types::{DiscoveredService, SERVICE_TYPE};
 use crate::system::constants::mdns::RECV_TIMEOUT_SECS;
+
+/// 把地址格式化成可直接拼进 `http://host:port` 的 host：IPv6 必须带方括号。
+fn format_url_host(ip: &IpAddr) -> String {
+    match ip {
+        IpAddr::V6(_) => format!("[{ip}]"),
+        IpAddr::V4(_) => ip.to_string(),
+    }
+}
+
+/// 从 mDNS 解析出的地址里挑一个能直接拼进 `http://host:port` 的地址。
+///
+/// `ScopedIp::Display` 会把 IPv6 scope id 带进字符串（`fe80::…%eth0`），这不是
+/// 合法 URL host；链路本地地址也只在单个二层域有效，移动端跨网段拨不通。
+/// mDNS 解析是增量的：首条 `ServiceResolved` 可能只有链路本地 IPv6，IPv4 记录
+/// 随后才到。因此这里只接受**可用**地址（非回环/链路本地 IPv4，或全局 IPv6），
+/// 其余返回 None，由调用方暂不缓存、等后续解析补齐——避免把「扫到但连不上」
+/// 的地址当成结果。`to_ip_addr()` 剥掉 scope，IPv6 host 加方括号供 URL 拼接。
+fn select_connectable_address(addresses: &HashSet<ScopedIp>) -> Option<String> {
+    let mut ip_addrs: Vec<IpAddr> = addresses.iter().map(ScopedIp::to_ip_addr).collect();
+    ip_addrs.sort_unstable();
+
+    ip_addrs
+        .iter()
+        .find_map(|ip| match ip {
+            IpAddr::V4(v4)
+                if !v4.is_loopback()
+                    && !v4.is_link_local()
+                    && !v4.is_unspecified()
+                    && !v4.is_multicast()
+                    && !v4.is_broadcast() =>
+            {
+                Some(format_url_host(ip))
+            }
+            _ => None,
+        })
+        .or_else(|| {
+            ip_addrs.iter().find_map(|ip| match ip {
+                IpAddr::V6(v6)
+                    if !v6.is_loopback()
+                        && !v6.is_unicast_link_local()
+                        && !v6.is_unspecified()
+                        && !v6.is_multicast() =>
+                {
+                    Some(format_url_host(ip))
+                }
+                _ => None,
+            })
+        })
+}
 
 /// mDNS 发现管理器
 pub struct MdnsDiscovery {
@@ -25,11 +75,15 @@ pub struct MdnsDiscovery {
     services: Arc<RwLock<HashMap<String, DiscoveredService>>>,
     /// 是否正在扫描
     scanning: Arc<RwLock<bool>>,
+    /// 启停串行化，避免并发 stop 在事件循环退出前清空缓存
+    lifecycle: tokio::sync::Mutex<()>,
     /// 浏览订阅退订守卫（类型中枢）：`start_inner` 铸造订阅时接管，
     /// [`MdnsDiscovery::stop`] 取走并释放即退订（中枢移除订阅者 → fan-out 通道
     /// 关闭 → 事件循环断连退出）。本类型**不解释**守卫内容（中枢实现细节），
     /// 只做生命周期托管——守卫若丢，订阅会永留中枢表、类型 browse 永不归零。
     browse_guard: std::sync::Mutex<Option<Box<dyn std::any::Any + Send + Sync>>>,
+    /// 事件循环句柄：stop 等待其退出后再清缓存，避免旧循环在清空后重新写入。
+    event_loop: std::sync::Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 
 impl MdnsDiscovery {
@@ -38,7 +92,9 @@ impl MdnsDiscovery {
         Self {
             services: Arc::new(RwLock::new(HashMap::new())),
             scanning: Arc::new(RwLock::new(false)),
+            lifecycle: tokio::sync::Mutex::new(()),
             browse_guard: std::sync::Mutex::new(None),
+            event_loop: std::sync::Mutex::new(None),
         }
     }
 
@@ -58,6 +114,7 @@ impl MdnsDiscovery {
 
     /// 启动服务发现
     pub async fn start_inner(&self, app_handle: Option<AppHandle>) -> crate::Result<()> {
+        let _lifecycle = self.lifecycle.lock().await;
         let mut scanning = self.scanning.write().await;
         if *scanning {
             tracing::warn!("[MdnsDiscovery] Already scanning");
@@ -81,7 +138,7 @@ impl MdnsDiscovery {
         // 在后台任务中接收 mDNS 事件并转发到前端
         let services = self.services.clone();
         let scanning_flag = self.scanning.clone();
-        tokio::spawn(async move {
+        let event_loop = tokio::spawn(async move {
             // 前端事件出口（无头装配时 `app_handle = None` → 只填缓存，不 emit）
             let emit = |event: &str, payload: serde_json::Value| {
                 if let Some(ah) = app_handle.as_ref() {
@@ -108,17 +165,18 @@ impl MdnsDiscovery {
                                 );
                             }
                             ServiceEvent::ServiceResolved(info) => {
+                                // mDNS 解析增量到达：先只有链路本地 IPv6 时暂不落地，
+                                // 等 IPv4 / 全局 IPv6 记录补齐，避免缓存一个拨不通的地址
+                                let Some(address) = select_connectable_address(info.get_addresses()) else {
+                                    tracing::debug!(
+                                        "[MdnsDiscovery] Resolved without connectable address, waiting: {}",
+                                        info.get_fullname()
+                                    );
+                                    continue;
+                                };
                                 let instance_name = info.get_fullname().to_string();
                                 let host_name = info.get_hostname().to_string();
                                 let port = info.get_port();
-                                // 优先使用 IPv4 地址，避免 IPv6 导致连接失败
-                                let address = info
-                                    .get_addresses()
-                                    .iter()
-                                    .find(|a| a.is_ipv4())
-                                    .map(|a| a.to_string())
-                                    .or_else(|| info.get_addresses().iter().next().map(|a| a.to_string()))
-                                    .unwrap_or_default();
 
                                 let txt_records: HashMap<String, String> = info
                                     .get_properties()
@@ -195,29 +253,31 @@ impl MdnsDiscovery {
             *scanning_flag.write().await = false;
             tracing::info!("[MdnsDiscovery] Event loop exited");
         });
+        *self.event_loop.lock().expect("mdns event loop lock poisoned") = Some(event_loop);
 
         Ok(())
     }
 
     /// 停止服务发现
     pub async fn stop(&self) -> crate::Result<()> {
-        let mut scanning = self.scanning.write().await;
-        if !*scanning {
-            return Ok(());
-        }
-        *scanning = false;
-        drop(scanning); // 释放锁，让后台任务能读到 false
+        let _lifecycle = self.lifecycle.lock().await;
+        *self.scanning.write().await = false;
 
-        // 退订靠订阅守卫释放（类型中枢）：守卫 Drop → 中枢
-        // 移除本订阅者 → fan-out 通道关闭 → 事件循环 recv 断连退出。共享守护常驻
-        // 不 shutdown，也不再直调 `daemon.stop_browse`（那会摘掉**整类型**的
-        // listener，把同类型的 peer-net / 插件订阅一起杀掉）
+        // 事件循环自发退出也会把 scanning 置 false，但守卫与句柄仍由本管理器持有；
+        // 因此清理不能以 scanning 为门槛，否则退订与缓存释放会被永久跳过。
         let guard = self
             .browse_guard
             .lock()
             .expect("mdns browse guard lock poisoned")
             .take();
         drop(guard);
+
+        let event_loop = self.event_loop.lock().expect("mdns event loop lock poisoned").take();
+        if let Some(event_loop) = event_loop {
+            if let Err(error) = event_loop.await {
+                tracing::warn!("[MdnsDiscovery] Event loop task failed: {error}");
+            }
+        }
 
         self.services.write().await.clear();
         tracing::info!("[MdnsDiscovery] Stopped");
@@ -232,5 +292,99 @@ impl MdnsDiscovery {
     /// 是否正在扫描
     pub async fn is_scanning(&self) -> bool {
         *self.scanning.read().await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scoped(ip: &str) -> ScopedIp {
+        ScopedIp::from(ip.parse::<IpAddr>().expect("测试地址应合法"))
+    }
+
+    #[test]
+    fn prefers_usable_ipv4_over_ipv6() {
+        let addrs = HashSet::from([scoped("fe80::1"), scoped("192.168.1.5"), scoped("2409:8a5c::1")]);
+        assert_eq!(
+            select_connectable_address(&addrs).as_deref(),
+            Some("192.168.1.5"),
+            "有可用 IPv4 时必须优先，兼容性最好"
+        );
+    }
+
+    #[test]
+    fn ipv4_selection_is_deterministic() {
+        let addrs = HashSet::from([scoped("192.168.1.20"), scoped("192.168.1.5")]);
+        assert_eq!(select_connectable_address(&addrs).as_deref(), Some("192.168.1.5"));
+    }
+
+    #[test]
+    fn rejects_unspecified_multicast_and_broadcast() {
+        let addrs = HashSet::from([
+            scoped("0.0.0.0"),
+            scoped("224.0.0.1"),
+            scoped("255.255.255.255"),
+            scoped("::"),
+            scoped("ff02::1"),
+        ]);
+        assert_eq!(select_connectable_address(&addrs), None);
+    }
+
+    #[test]
+    fn uses_global_ipv6_when_no_ipv4() {
+        let addrs = HashSet::from([scoped("fe80::1"), scoped("2409:8a5c::1")]);
+        assert_eq!(
+            select_connectable_address(&addrs).as_deref(),
+            Some("[2409:8a5c::1]"),
+            "无 IPv4 时选全局 IPv6 且带方括号，否则 http:// 拼出的 URL 非法"
+        );
+    }
+
+    #[test]
+    fn link_local_ipv6_is_not_a_connectable_address() {
+        let addrs = HashSet::from([scoped("fe80::1")]);
+        assert_eq!(
+            select_connectable_address(&addrs),
+            None,
+            "链路本地地址拨不通，必须等后续解析补齐 IPv4 而非落地它"
+        );
+    }
+
+    #[test]
+    fn loopback_addresses_are_not_connectable() {
+        let addrs = HashSet::from([scoped("127.0.0.1"), scoped("::1")]);
+        assert_eq!(select_connectable_address(&addrs), None);
+    }
+
+    #[tokio::test]
+    async fn stop_cleans_retained_resources_after_event_loop_exit() {
+        let discovery = MdnsDiscovery::new();
+        *discovery.scanning.write().await = false;
+        *discovery.browse_guard.lock().expect("guard lock") = Some(Box::new(()));
+        *discovery.event_loop.lock().expect("event loop lock") = Some(tokio::spawn(async {}));
+        discovery.services.write().await.insert(
+            "stale".to_string(),
+            DiscoveredService {
+                instance_name: "stale".to_string(),
+                host_name: "stale.local.".to_string(),
+                address: "192.168.1.2".to_string(),
+                port: 8775,
+                txt_records: HashMap::new(),
+                platform: "desktop".to_string(),
+                device_name: "stale".to_string(),
+            },
+        );
+
+        discovery.stop().await.expect("stop after spontaneous exit");
+
+        assert!(discovery.get_services().await.is_empty());
+        assert!(discovery.browse_guard.lock().expect("guard lock").is_none());
+        assert!(discovery.event_loop.lock().expect("event loop lock").is_none());
+    }
+
+    #[test]
+    fn empty_addresses_yield_none() {
+        assert_eq!(select_connectable_address(&HashSet::new()), None);
     }
 }

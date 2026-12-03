@@ -7,6 +7,7 @@ import { describe, it, expect } from 'vitest'
 import {
   groupPermissions,
   isLockedPermission,
+  permissionDescKey,
   permissionTitleKey,
   SHELL_PERMISSION_GROUPS,
 } from '@/shell/permissions'
@@ -35,6 +36,18 @@ describe('权限文案映射', () => {
   it('should_returnUndefined_when_permissionUnknown', () => {
     // 未知权限返回 undefined，由 UI 回退原始权限词——回退成空白会让新权限凭空消失
     expect(permissionTitleKey('does:not:exist')).toBeUndefined()
+  })
+
+  it('should_mapToDescI18nKey_when_permissionKnown', () => {
+    // 应用详情逐条展示申请过的权限时必须带用途描述（与桌面端审批展示同口径）
+    expect(permissionDescKey('fs:write')).toBe('mobile.plugin.perm.fsWrite.desc')
+    expect(permissionDescKey('apps:control')).toBe('mobile.plugin.perm.appsControl.desc')
+  })
+
+  it('should_returnUndefinedDesc_when_permissionUnknown', () => {
+    // 未知权限不渲染描述行，也不显示为空白占位
+    expect(permissionDescKey('does:not:exist')).toBeUndefined()
+    expect(permissionDescKey('terminal:input')).toBeUndefined()
   })
 })
 
@@ -85,6 +98,7 @@ describe('权限分组', () => {
     const covered = new Set(SHELL_PERMISSION_GROUPS.flatMap((g) => g.keys))
     expect([...covered].sort()).toEqual(
       [
+        'apps:control',
         'auth',
         'broadcast',
         'bus',
@@ -105,6 +119,7 @@ describe('权限分组', () => {
         'transfer',
         'ui:back',
         'ui:dialog',
+        'ui:globalEntry',
         'ui:input',
         'ui:navtab',
         'ui:route',

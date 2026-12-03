@@ -19,15 +19,15 @@ package sdk
 import (
 	"errors"
 
-	"github.com/7zai/wasmnest-plugin-sdk-go/gen/wasmnest/plugin/host-bus"
-	"github.com/7zai/wasmnest-plugin-sdk-go/gen/wasmnest/plugin/host-config"
-	"github.com/7zai/wasmnest-plugin-sdk-go/gen/wasmnest/plugin/host-events"
-	"github.com/7zai/wasmnest-plugin-sdk-go/gen/wasmnest/plugin/host-fs"
-	hostlog "github.com/7zai/wasmnest-plugin-sdk-go/gen/wasmnest/plugin/host-log"
-	"github.com/7zai/wasmnest-plugin-sdk-go/gen/wasmnest/plugin/host-metrics"
-	"github.com/7zai/wasmnest-plugin-sdk-go/gen/wasmnest/plugin/host-platform"
-	hostplugindatabase "github.com/7zai/wasmnest-plugin-sdk-go/gen/wasmnest/plugin/host-plugin-database"
-	"github.com/7zai/wasmnest-plugin-sdk-go/gen/wasmnest/plugin/host-storage"
+	"github.com/7ZAI/wasmnest/wasmnest-desktop/packages/plugin-sdk-desktop/go/gen/wasmnest/plugin/host-bus"
+	"github.com/7ZAI/wasmnest/wasmnest-desktop/packages/plugin-sdk-desktop/go/gen/wasmnest/plugin/host-config"
+	"github.com/7ZAI/wasmnest/wasmnest-desktop/packages/plugin-sdk-desktop/go/gen/wasmnest/plugin/host-events"
+	"github.com/7ZAI/wasmnest/wasmnest-desktop/packages/plugin-sdk-desktop/go/gen/wasmnest/plugin/host-fs"
+	hostlog "github.com/7ZAI/wasmnest/wasmnest-desktop/packages/plugin-sdk-desktop/go/gen/wasmnest/plugin/host-log"
+	"github.com/7ZAI/wasmnest/wasmnest-desktop/packages/plugin-sdk-desktop/go/gen/wasmnest/plugin/host-metrics"
+	"github.com/7ZAI/wasmnest/wasmnest-desktop/packages/plugin-sdk-desktop/go/gen/wasmnest/plugin/host-platform"
+	hostplugindatabase "github.com/7ZAI/wasmnest/wasmnest-desktop/packages/plugin-sdk-desktop/go/gen/wasmnest/plugin/host-plugin-database"
+	"github.com/7ZAI/wasmnest/wasmnest-desktop/packages/plugin-sdk-desktop/go/gen/wasmnest/plugin/host-storage"
 	"go.bytecodealliance.org/cm"
 )
 

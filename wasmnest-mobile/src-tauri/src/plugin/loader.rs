@@ -70,10 +70,7 @@ impl PluginLoader {
             let uninstalled_marker = plugins_data_dir.join(PLUGIN_UNINSTALLED_DIR).join(&id);
             if uninstalled_marker.exists() {
                 match fs::remove_file(&uninstalled_marker) {
-                    Ok(()) => tracing::info!(
-                        "[PluginLoader] Ignored stale uninstall marker in dev: {}",
-                        id
-                    ),
+                    Ok(()) => tracing::info!("[PluginLoader] Ignored stale uninstall marker in dev: {}", id),
                     Err(e) => tracing::warn!(
                         "[PluginLoader] Failed to clear stale uninstall marker for {}: {}",
                         id,
@@ -203,6 +200,19 @@ impl PluginLoader {
                         tracing::error!("[PluginLoader] Rejecting plugin {:?}: {}", plugin_id, e);
                         seen_ids.remove(&plugin_id);
                         continue;
+                    }
+
+                    // ==================== 全局入口权限一致性（票 04 / spec §4.3） ====================
+                    // contributes.globalEntries 是 ui:globalEntry 门控的纯 manifest 贡献面；
+                    // 声明入口却未持权 = 清单配置缺口。warn 不阻断：壳前端按权限过滤渲染，
+                    // 这里让缺口在日志里点名（fail-visible，不静默返回空）。
+                    if !manifest.contributes.global_entries.is_empty()
+                        && !manifest.permissions.iter().any(|p| p == "ui:globalEntry")
+                    {
+                        tracing::warn!(
+                            "[PluginLoader] plugin {:?} 声明了 contributes.globalEntries 但未声明 ui:globalEntry 权限（壳不会渲染入口）",
+                            plugin_id
+                        );
                     }
 
                     let source = Self::detect_source(&path);
@@ -383,6 +393,10 @@ fn wasm_file_inside_plugin_dir(plugin_dir: &Path, wasm_file: &Path) -> bool {
 }
 
 /// 递归复制目录（dev 插件复制用）
+///
+/// 唯一消费方 [`dev_copy_plugins`] 是桌面窗口 dev 专属（Android 走 APK assets，
+/// 无复制步骤）——cfg 与其逐字一致，否则 Android 构建报 dead_code。
+#[cfg(not(target_os = "android"))]
 fn copy_dir_all(src: &Path, dest: &Path) -> crate::Result<()> {
     fs::create_dir_all(dest)?;
     for entry in fs::read_dir(src)? {

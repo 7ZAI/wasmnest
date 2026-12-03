@@ -49,16 +49,23 @@ export type {
   MonitorPanelEnv,
   MonitorPanelHandle,
   MountMonitorPanel,
+  SettingsPanelContribution,
+  MountSettingsEnv,
+  MountSettingsHandle,
+  MountSettings,
   SystemAPI,
   AppUpdateAPI,
   AppUpdateCheckResult,
   AppUpdateReason,
+  AppControlAPI,
 } from '@binblink/wasmnest-plugin-sdk-mobile'
 
 /** 插件信息（从后端获取，含 source 字段） */
 export interface PluginInfo {
   id: string
   name: string
+  /** 本地化展示名（manifest `nameI18n`；缺省 = 未声明） */
+  nameI18n?: Record<string, string>
   version: string
   description: string
   author: string

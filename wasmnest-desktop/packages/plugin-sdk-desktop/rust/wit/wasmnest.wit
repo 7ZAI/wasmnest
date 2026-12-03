@@ -6,7 +6,7 @@ world plugin {
     include wasmnest:pty/cap-pty@0.0.1;
     include wasmnest:mdns/cap-mdns@0.0.1;
     include wasmnest:peer/cap-peer@0.0.1;
-    include wasmnest:http/cap-http@0.0.1;
+    include wasmnest:http/cap-http@0.0.2;
     include wasmnest:ws/cap-ws@0.0.1;
     include wasmnest:notify/cap-notify@0.0.1;
     include wasmnest:clipboard/cap-clipboard@0.0.1;
@@ -23,4 +23,7 @@ world plugin {
     include wasmnest:task/cap-task@0.0.1;
     include wasmnest:timer/cap-timer@0.0.1;
     include wasmnest:tunnel/cap-tunnel@0.0.1;
+    include wasmnest:audio/cap-audio@0.0.1;
+    include wasmnest:stt/cap-stt@0.0.1;
+    include wasmnest:browser/cap-browser@0.0.1;
 }

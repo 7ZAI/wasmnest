@@ -1,4 +1,4 @@
-//! 按键组合线协议（原宿主 `enums/special_key.rs`，票 01 收编为单一事实源）
+//! 按键组合线协议（原宿主 `enums/special_key.rs`，收编为单一事实源）
 //!
 //! 动态按键组合解析系统 — 替代原硬编码 SpecialKey enum
 //! 支持所有键盘修饰键组合：Ctrl/Shift/Alt + 字母/数字/功能键/方向键
@@ -49,10 +49,10 @@ impl KeyCode {
     /// 从字符串解析键名
     fn from_str(s: &str) -> Option<Self> {
         match s {
-            "up" => Some(KeyCode::Up),
-            "down" => Some(KeyCode::Down),
-            "left" => Some(KeyCode::Left),
-            "right" => Some(KeyCode::Right),
+            "up" | "arrow_up" => Some(KeyCode::Up),
+            "down" | "arrow_down" => Some(KeyCode::Down),
+            "left" | "arrow_left" => Some(KeyCode::Left),
+            "right" | "arrow_right" => Some(KeyCode::Right),
             "tab" => Some(KeyCode::Tab),
             "enter" => Some(KeyCode::Enter),
             "escape" | "esc" => Some(KeyCode::Escape),
@@ -179,8 +179,44 @@ impl KeyCombo {
         }
 
         // 无修饰键
+        if let Some(key) = KeyCode::from_str(s) {
+            return Some(KeyCombo { modifiers: 0, key });
+        }
+
+        // 旧格式兼容：修饰键用 `_` 连接（ctrl_c / ctrl_shift_c）。
+        // 只有新格式解析失败后才尝试，避免把键名里的 `_`（page_up / arrow_up）误拆。
+        Self::parse_legacy_underscore(s)
+    }
+
+    /// 解析旧格式的修饰键组合：`ctrl_` / `shift_` / `alt_` / `meta_` 可叠加。
+    fn parse_legacy_underscore(mut s: &str) -> Option<Self> {
+        let mut modifiers: u8 = 0;
+        loop {
+            let lower = s.to_ascii_lowercase();
+            let (bit, rest) = if lower.starts_with("ctrl_") {
+                (MOD_CTRL, s.get(5..)?)
+            } else if lower.starts_with("control_") {
+                (MOD_CTRL, s.get(8..)?)
+            } else if lower.starts_with("shift_") {
+                (MOD_SHIFT, s.get(6..)?)
+            } else if lower.starts_with("alt_") {
+                (MOD_ALT, s.get(4..)?)
+            } else if lower.starts_with("meta_") {
+                (MOD_ALT, s.get(5..)?)
+            } else {
+                break;
+            };
+            modifiers |= bit;
+            s = rest;
+            if s.is_empty() {
+                return None;
+            }
+        }
+        if modifiers == 0 {
+            return None;
+        }
         let key = KeyCode::from_str(s)?;
-        Some(KeyCombo { modifiers: 0, key })
+        Some(KeyCombo { modifiers, key })
     }
 
     /// 计算修饰键编号（xterm 修饰键协议）
@@ -549,13 +585,25 @@ mod tests {
     #[test]
     fn test_ctrl_letters() {
         // Ctrl+A = 0x01
-        assert_eq!(KeyCombo::parse("ctrl+a").unwrap().to_pty_bytes(), Some(vec![0x01]));
+        assert_eq!(
+            KeyCombo::parse("ctrl+a").unwrap().to_pty_bytes(),
+            Some(vec![0x01])
+        );
         // Ctrl+C = 0x03
-        assert_eq!(KeyCombo::parse("ctrl+c").unwrap().to_pty_bytes(), Some(vec![0x03]));
+        assert_eq!(
+            KeyCombo::parse("ctrl+c").unwrap().to_pty_bytes(),
+            Some(vec![0x03])
+        );
         // Ctrl+D = 0x04
-        assert_eq!(KeyCombo::parse("ctrl+d").unwrap().to_pty_bytes(), Some(vec![0x04]));
+        assert_eq!(
+            KeyCombo::parse("ctrl+d").unwrap().to_pty_bytes(),
+            Some(vec![0x04])
+        );
         // Ctrl+Z = 0x1A
-        assert_eq!(KeyCombo::parse("ctrl+z").unwrap().to_pty_bytes(), Some(vec![0x1a]));
+        assert_eq!(
+            KeyCombo::parse("ctrl+z").unwrap().to_pty_bytes(),
+            Some(vec![0x1a])
+        );
     }
 
     #[test]
@@ -575,7 +623,10 @@ mod tests {
             Some("\x1b[Z".as_bytes().to_vec())
         );
         // 确认普通 Tab 不受影响
-        assert_eq!(KeyCombo::parse("tab").unwrap().to_pty_bytes(), Some(vec![0x09]));
+        assert_eq!(
+            KeyCombo::parse("tab").unwrap().to_pty_bytes(),
+            Some(vec![0x09])
+        );
     }
 
     #[test]
@@ -671,10 +722,22 @@ mod tests {
 
     #[test]
     fn test_bare_keys() {
-        assert_eq!(KeyCombo::parse("enter").unwrap().to_pty_bytes(), Some(vec![0x0d]));
-        assert_eq!(KeyCombo::parse("tab").unwrap().to_pty_bytes(), Some(vec![0x09]));
-        assert_eq!(KeyCombo::parse("escape").unwrap().to_pty_bytes(), Some(vec![0x1b]));
-        assert_eq!(KeyCombo::parse("backspace").unwrap().to_pty_bytes(), Some(vec![0x7f]));
+        assert_eq!(
+            KeyCombo::parse("enter").unwrap().to_pty_bytes(),
+            Some(vec![0x0d])
+        );
+        assert_eq!(
+            KeyCombo::parse("tab").unwrap().to_pty_bytes(),
+            Some(vec![0x09])
+        );
+        assert_eq!(
+            KeyCombo::parse("escape").unwrap().to_pty_bytes(),
+            Some(vec![0x1b])
+        );
+        assert_eq!(
+            KeyCombo::parse("backspace").unwrap().to_pty_bytes(),
+            Some(vec![0x7f])
+        );
     }
 
     #[test]
@@ -719,7 +782,10 @@ mod tests {
     #[test]
     fn test_alt_letter() {
         // Alt+F = ESC + 'f'
-        assert_eq!(KeyCombo::parse("alt+f").unwrap().to_pty_bytes(), Some(vec![0x1b, b'f']));
+        assert_eq!(
+            KeyCombo::parse("alt+f").unwrap().to_pty_bytes(),
+            Some(vec![0x1b, b'f'])
+        );
     }
 
     #[test]
@@ -744,13 +810,22 @@ mod tests {
 
     #[test]
     fn test_ctrl_digits() {
-        assert_eq!(KeyCombo::parse("ctrl+2").unwrap().to_pty_bytes(), Some(vec![0x00]));
-        assert_eq!(KeyCombo::parse("ctrl+8").unwrap().to_pty_bytes(), Some(vec![0x7f]));
+        assert_eq!(
+            KeyCombo::parse("ctrl+2").unwrap().to_pty_bytes(),
+            Some(vec![0x00])
+        );
+        assert_eq!(
+            KeyCombo::parse("ctrl+8").unwrap().to_pty_bytes(),
+            Some(vec![0x7f])
+        );
     }
 
     #[test]
     fn test_ctrl_space() {
-        assert_eq!(KeyCombo::parse("ctrl+space").unwrap().to_pty_bytes(), Some(vec![0x00]));
+        assert_eq!(
+            KeyCombo::parse("ctrl+space").unwrap().to_pty_bytes(),
+            Some(vec![0x00])
+        );
     }
 
     // ==================== Serde 测试 ====================

@@ -1,6 +1,6 @@
 {
   "name": "@binblink/wasmnest-plugin-sdk-desktop",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "license": "MIT",
   "publishConfig": {
     "access": "public"
@@ -73,6 +73,14 @@
     "./ui/app-update": {
       "types": "./src/ui/AppUpdateSection.d.ts",
       "import": "./src/ui/AppUpdateSection.vue"
+    },
+    "./ui/back-to-top": {
+      "types": "./src/ui/back-to-top.d.ts",
+      "import": "./src/ui/BackToTop.vue"
+    },
+    "./ui/list-pager": {
+      "types": "./src/ui/list-pager.d.ts",
+      "import": "./src/ui/ListPager.vue"
     },
     "./types": {
       "types": "./dist/types.d.ts",

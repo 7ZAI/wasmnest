@@ -91,17 +91,52 @@ export interface ShellCapsuleItem {
   onSelect?: (appId: string) => void | Promise<void>
 }
 
+/** 全局入口声明（`contributes.globalEntries` 条目；票 04 / spec §4.3） */
+export interface ShellGlobalEntry {
+  id: string
+  title: string
+  /** 图标文件名（可选） */
+  icon?: string
+  /** 排序权重（缺省 100；小者靠前） */
+  order?: number
+}
+
+/** 应用设置面板声明（`contributes.settingsPanel` 条目） */
+export interface ShellSettingsPanel {
+  id: string
+  /** 入口标题（缺省用应用显示名） */
+  title?: string
+  /** 排序权重（缺省 100；小者靠前） */
+  order?: number
+  /** 入口摘要 */
+  description?: string
+}
+
 /** 应用对宿主壳的全部贡献（可整体随清单下发，也可运行时逐项注册） */
 export interface ShellAppContributions {
   slots?: ShellSlotContribution[]
   surface?: ShellSurfaceContribution
   capsuleItems?: ShellCapsuleItem[]
+  /**
+   * 全局入口声明（`ui:globalEntry` 权限门控，票 04 / spec §4.3）：本应用在壳的
+   * 全局入口区登记一个入口。入口只对「已安装、已启用、激活成功」的应用渲染；
+   * 停用 / 卸载 / 未声明权限 / 用户关闭即消失。
+   */
+  globalEntries?: ShellGlobalEntry[]
+  /**
+   * 应用设置面板声明（`contributes.settingsPanel`）：宿主「设置 → 应用设置」
+   * 模块区域渲染入口，点击进入二级页装载应用导出的 `mountSettings`。
+   */
+  settingsPanel?: ShellSettingsPanel
 }
 
 /** 宿主壳中的应用模型 */
 export interface ShellApp {
   id: string
+  /** 显示名（按当前语言解析 `nameI18n`，回退 manifest.name） */
   name: string
+  /** 本地化展示名原文（manifest `nameI18n`；语言切换重解析用） */
+  nameI18n?: Record<string, string>
   version: string
   description?: string
   author?: string

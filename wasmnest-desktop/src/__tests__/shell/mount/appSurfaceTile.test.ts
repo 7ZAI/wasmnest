@@ -10,7 +10,9 @@ import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 
 const api = vi.hoisted(() => ({
-  present: vi.fn((_appId: string, _el: HTMLElement, _box?: { width: number; height: number }) => true),
+  present: vi.fn(
+    (_appId: string, _el: HTMLElement, _box?: { width: number; height: number }) => true,
+  ),
   fit: vi.fn((_appId: string, _box?: { width: number; height: number }) => true),
   leave: vi.fn((_appId: string) => true),
 }))
@@ -35,6 +37,7 @@ function mountTile(
     tone: 'info'
     thumbWidth: number
     thumbHeight: number
+    leaving: boolean
   }> = {},
 ) {
   return mount(AppSurfaceTile, {
@@ -42,6 +45,11 @@ function mountTile(
     global: { stubs: { ShellAppTile: TILE_STUB } },
     attachTo: document.body,
   })
+}
+
+/** 等一帧：解算尺寸未到时实例搬运被推迟到下一帧 */
+function nextFrame(): Promise<void> {
+  return new Promise((resolve) => requestAnimationFrame(() => resolve()))
 }
 
 beforeEach(() => {
@@ -57,17 +65,40 @@ afterEach(() => {
 })
 
 describe('AppSurfaceTile：卡内真实实例容器', () => {
-  it('挂载即请求把实例搬进缩略区容器，并淡入真实画面', async () => {
+  it('解算尺寸未到时品牌卡先占位，下一帧才按容器实测兜底', async () => {
     const wrapper = mountTile()
+    await nextTick()
+
+    expect(api.present, '首帧不按兜底尺寸先缩一次').not.toHaveBeenCalled()
+    expect(wrapper.find('.app-live').attributes('data-live-state')).toBe('fallback')
+
+    await nextFrame()
     await nextTick()
 
     expect(api.present).toHaveBeenCalledTimes(1)
     const [appId, box] = api.present.mock.calls[0]!
     expect(appId).toBe('com.wasmnest.test.app')
     expect((box as HTMLElement).classList.contains('app-live-surface')).toBe(true)
-    expect(wrapper.find('.app-live-surface').classes()).toContain('app-live-surface')
     expect(wrapper.find('.app-live').attributes('data-live-state')).toBe('live')
     expect(wrapper.find('.app-live-fallback').classes()).toContain('is-hidden')
+
+    wrapper.unmount()
+  })
+
+  it('解算尺寸在首帧后到达：用解算值搬一次，不再走容器兜底', async () => {
+    const wrapper = mountTile()
+    await nextTick()
+    expect(api.present).not.toHaveBeenCalled()
+
+    await wrapper.setProps({ thumbWidth: 640, thumbHeight: 400 })
+    await nextTick()
+    await nextFrame()
+
+    expect(api.present).toHaveBeenCalledTimes(1)
+    expect(api.present).toHaveBeenCalledWith('com.wasmnest.test.app', expect.anything(), {
+      width: 640,
+      height: 400,
+    })
 
     wrapper.unmount()
   })
@@ -76,10 +107,27 @@ describe('AppSurfaceTile：卡内真实实例容器', () => {
     api.present.mockReturnValueOnce(false)
     const wrapper = mountTile()
     await nextTick()
+    await nextFrame()
+    await nextTick()
 
     expect(wrapper.find('.app-live').attributes('data-live-state')).toBe('fallback')
     expect(wrapper.find('.app-live-fallback').classes()).not.toContain('is-hidden')
     expect(wrapper.find('.tile-stub').exists()).toBe(true)
+
+    wrapper.unmount()
+  })
+
+  it('卡片切走：缩略区退回品牌卡占位，实例仍留给挂载槽', async () => {
+    const wrapper = mountTile({ thumbWidth: 640, thumbHeight: 400 })
+    await nextTick()
+    expect(wrapper.find('.app-live').attributes('data-live-state')).toBe('live')
+
+    await wrapper.setProps({ leaving: true })
+    await nextTick()
+
+    expect(wrapper.find('.app-live').attributes('data-live-state')).toBe('fallback')
+    expect(wrapper.find('.app-live-fallback').classes()).not.toContain('is-hidden')
+    expect(api.leave, '视觉退回品牌卡不等于卸载实例').not.toHaveBeenCalled()
 
     wrapper.unmount()
   })

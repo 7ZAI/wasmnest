@@ -13,7 +13,7 @@ export type ShellScreen = 'home' | 'card'
 export type CardKey = `app:${string}` | `sys:${string}`
 
 /** 系统页（宿主自有面，不可卸载）：与业务应用同形态——图标进网格、打开即成卡片 */
-export type SysPageId = 'apps' | 'perms' | 'settings'
+export type SysPageId = 'apps' | 'services' | 'perms' | 'settings'
 
 /** 应用运行态 → 壳展示态（把 PluginState 归并成壳可展示的五个档） */
 export type AppDisplayState = 'running' | 'degraded' | 'dormant' | 'approval' | 'error'
@@ -102,4 +102,13 @@ export interface ShellUiPrefs {
   floatingNav?: boolean
   /** 悬浮导航位置（归一化比例，见 FloatingNavPosition；缺省 = 底部居中） */
   floatingNavPos?: FloatingNavPosition
+  /**
+   * 全局浮层开关（键 = `<appId>/<overlayId>`；缺省 true）。
+   *
+   * 壳只按声明与开关装载，不解释浮层内容；键按应用 / 声明 id 隔离，新增浮层
+   * 应用无需改壳偏好结构。
+   */
+  overlayEnabled?: Record<string, boolean>
+  /** 全局浮层位置（键同 `overlayEnabled`；归一化比例，缺省 = 右下） */
+  overlayPositions?: Record<string, FloatingNavPosition>
 }

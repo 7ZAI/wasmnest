@@ -50,7 +50,7 @@
 
 平台仓 = 双端宿主 + 端内 SDK + 根工具；Rust **无根 workspace**。能力仓 `../wasmnest-lib` 是全部内部依赖 crate 的真源，平台经 Cargo path（`../../../wasmnest-lib/<crate>`）直接消费，版本由 `release-manifest.json` 的 `repos.lib.tag` 钉住；平台仓不复制、不镜像能力仓源码。应用源码住应用仓、产物落本仓 `resources/plugins/**`（不入库）。**双端一句话**：桌面 = 同窗口全屏挂载独立构建的应用包（机制 B）；移动 = 宿主壳运行面（`registerSurface` 等运行时注册），每个运行面由宿主建成**独立 Vue 应用**（`surfaceAppRegistry` 容器注册表承载，2026-10-24），共享模块外置宿主全局与桌面不同。
 
-**应用清单**（真源 = 各端构建注册表 + `release-manifest.json`）：`ai-chatbox`（双端）、`bedcode`（显示名 BedCode，双端）、`file-transfer`（双端单产物，移动经 `desktop-compat` 桩）、`monitor`（双端，只读运行指标）。
+**应用清单**（真源 = 各端构建注册表 + `release-manifest.json`；随包 9 个）：`bedcode`（显示名 BedCode，双端）、`file-transfer`（双端单产物，移动经 `desktop-compat` 桩）、`news`（双端）、`monitor`（双端，只读运行指标）、`lanbitou`（桌面）、`speech`（双端）、`assistant`（Nest 助手，双端）、`auth-center`（桌面）、`net-config`（桌面）。`ai-chatbox` **不随宿主安装包分发**：产品默认 AI 助手由 Nest 助手承担；该应用作为 apps 开发范例保留（worker / 多语言 wasm 测试工程参考），默认不自动构建，显式 `--plugin com.wasmnest.ai-chatbox` 仍可构建，`release-manifest.json` 的 `unbundledApps` 显式登记。长期路线（多语言 wasm 后端：现 Rust / Go，后续评估 Python / C++ / .NET；worker 机制的首个应用验证载体）见应用仓 `docs/adr/0012-ai-chatbox-multilanguage-backends-and-worker-reference.md`。
 
 ## 2. 强制红线：宿主薄壳（动宿主前必读）
 
@@ -71,7 +71,7 @@
 
 **表面生命周期（双端同一口径，2026-10-23；移动承载 2026-10-24）**：应用没被停用就继续运行——切走只是藏起来（DOM / 组件实例保留、容器脱文档不渲染），停用 / 卸载才是唯一销毁点；后台渲染 / 动画不做。双端同为 `detach` 不得退化成卸载；移动停用路径显式「先 dispose UI 再拆插件上下文」。
 
-**服务型应用不进多任务（双端同一口径，2026-10-23）**：装配角色为 `basic-service` / `internal-business`（`isServiceKind`）的应用不产多任务卡——桌面 `openApp` / `syncFromRoute` 走服务面（进全屏但不入 `cards`）、右键菜单隐藏「停用」；移动多任务两个来源（运行中 / 最近使用）都过滤。关闭唯一入口 = 应用管理页（桌面）/ 应用详情页（移动）的「停用」。
+**服务型应用不进多任务（双端同一口径，2026-10-23）**：装配角色为 `basic-service` / `internal-business`（`isServiceKind`）的应用不产多任务卡——桌面 `openApp` / `syncFromRoute` 走服务面（进全屏但不入 `cards`）、右键菜单隐藏「停用」；移动多任务两个来源（运行中 / 最近使用）都过滤。**2026-11-20 用户裁决**：主屏「服务」宫格撤除，服务从应用管理全量迁出，入口统一收敛到「服务管理」系统页（桌面 `src/shell/sys/SysServicesView.vue` / 移动 `src/shell/components/screens/ShellServicesScreen.vue`），点服务卡片进入对应运行入口（移动详情入口在服务卡右侧箭头）。关闭入口 = 服务管理页（桌面「停止服务」）/ 应用详情页（移动）的「停用」。
 
 宿主允许存在的四类薄壳、fail-visible 三形态、桌面挂载形态、双端差异、权限与安全闸门总览 → `docs/architecture.md`；安全红线 → `docs/security.md`；禁行清单速查 → `docs/boundaries.md` §3。
 

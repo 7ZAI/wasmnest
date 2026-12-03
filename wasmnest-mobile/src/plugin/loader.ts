@@ -11,6 +11,8 @@ import type {
   PluginContext,
   MonitorPanelEnv,
   MonitorPanelHandle,
+  MountSettingsEnv,
+  MountSettingsHandle,
 } from './types'
 import { nextTick } from 'vue'
 import i18n from '@/locales'
@@ -289,6 +291,50 @@ class PluginLoaderClass {
       throw new Error(`plugin ${appId} mountMonitorPanel returned an invalid handle`)
     }
     logger.log(`[PluginLoader] monitor panel mounted: ${appId}/${panelId}`)
+    return handle
+  }
+
+  /**
+   * 装载应用设置面板（宿主设置页「应用设置」模块区域消费）。
+   *
+   * 与监控面板不同，设置面板需要读写应用数据：调用方必须先激活应用，本方法
+   * 只负责 import 模块并调用可选 `mountSettings` 导出；未导出 / 句柄非法均
+   * 显性抛错，由设置页呈现装载失败，不静默空白。
+   */
+  async mountSettings(container: HTMLElement, appId: string): Promise<MountSettingsHandle> {
+    const info = await pluginCmds.pluginGetInfo(appId)
+    if (!info) throw new Error(`settings panel app not found: ${appId}`)
+    const module = await loadPluginModuleScoped(appId, () =>
+      this.importWithTimeout(toPluginAssetUrl(info.extensionPath, info.main)),
+    )
+    if (typeof module.mountSettings !== 'function') {
+      throw new Error(
+        `plugin ${appId} 未导出 mountSettings——` +
+          `manifest contributes.settingsPanel 有声明但实现缺失`,
+      )
+    }
+    const env: MountSettingsEnv = {
+      appId,
+      appInvoke: async (command, ...args) =>
+        pluginCmds.pluginInvoke(appId, command, args[0] ?? null, await ensureChannelToken(appId)),
+      appStorageGet: async (key) =>
+        pluginCmds.pluginStorageGet(appId, key, await ensureChannelToken(appId)),
+      appStorageSet: async (key, value) =>
+        pluginCmds.pluginStorageSet(appId, key, value, await ensureChannelToken(appId)),
+      appStorageDelete: async (key) =>
+        pluginCmds.pluginStorageDelete(appId, key, await ensureChannelToken(appId)),
+      locale: i18n.global.locale.value,
+      theme:
+        typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
+          ? 'dark'
+          : 'light',
+      platform: 'mobile',
+    }
+    const handle = await module.mountSettings(container, env)
+    if (!handle || typeof handle.unmount !== 'function') {
+      throw new Error(`plugin ${appId} mountSettings returned an invalid handle`)
+    }
+    logger.log(`[PluginLoader] settings panel mounted: ${appId}`)
     return handle
   }
 

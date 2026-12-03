@@ -30,10 +30,15 @@
  * 保活实例的容器搬进卡片，按整幅尺寸等比缩放（不重排 / 不 resize 终端 / 滚动与输入
  * 原样），不再要求应用自绘预览面；卡片里的实例 inert，收起后回后台（脱离文档不渲染）。
  * 代价：多任务层打开期间所有运行中应用都会重新渲染（见 `ShellTaskSwitcher` 注释）。
+ *
+ * 返回（2026-11-21）：平台返回键（工具栏 / 悬浮导航）在应用全屏态先问应用
+ * `AppMountHandle.back()`——应用内部逐页回退，到应用根页面返回 false 才由平台退面
+ * （回进入应用前的那一屏，最终回主屏）。分工与移动端系统返回一致：平台只负责
+ * 「问一次 + 兜底」，不解释应用内部页面层级。
  */
 import { convertFileSrc } from '@tauri-apps/api/core'
 import { join } from '@tauri-apps/api/path'
-import type { AppUpdateCheckResult } from '@binblink/wasmnest-plugin-sdk-desktop'
+import type { AppUpdateCheckResult, AppControlAPI } from '@binblink/wasmnest-plugin-sdk-desktop'
 import { logger } from '@/utils/frontendLogger'
 import { ensureHostCredential } from '@/utils/appCommands'
 import { invoke } from '@/utils/invoke'
@@ -70,6 +75,14 @@ export interface AppMountEnv {
   }
   /** 插件面命令（plugin_invoke，本 app 通道令牌已绑定） */
   appInvoke: <T = unknown>(command: string, ...args: unknown[]) => Promise<T>
+  /**
+   * 通用应用调用桥（可选：仅 manifest 声明 `apps:control` 时注入，票 02 / spec §4.2）。
+   *
+   * **新增可选字段属兼容变更，不 bump MOUNT_CONTRACT**：旧宿主不注入 = 无此能力，
+   * 应用必须显性提示「未授权」并给出去哪里开启。宿主只做白名单与审计，不解释工具
+   * 结果、不持有 AI 状态（宿主薄壳红线 B1–B6）。
+   */
+  apps?: AppControlAPI
   /** 本 app 插件 KV 存储（plugin_storage_*，宿主面凭证已绑定） */
   appStorageGet: <T = unknown>(key: string) => Promise<T | undefined>
   appStorageSet: (key: string, value: unknown) => Promise<void>
@@ -83,6 +96,17 @@ export interface AppMountEnv {
    */
   appLinkCryptoGet?: () => Promise<'off' | 'preferred' | 'required'>
   appLinkCryptoSet?: (policy: 'off' | 'preferred' | 'required') => Promise<void>
+  /**
+   * 全局浮层状态快照（可选：旧宿主不注入）。
+   *
+   * 应用据 `supported && enabled` 决定整页是否继续渲染应用内浮球，避免
+   * 「整页一份 + 壳级一份」双浮球；`reason` 供整页首屏一次性提示。
+   */
+  overlay?: {
+    supported: boolean
+    enabled: boolean
+    reason?: 'unsupported' | 'disabled' | 'load-failed'
+  }
   /** 宿主面事实（挂载时快照；后续变更经 handle.setLocale / setTheme 通知） */
   locale: string
   theme: string
@@ -138,6 +162,95 @@ export type MountMonitorPanel = (
   env: MonitorPanelEnv,
 ) => Promise<MonitorPanelHandle>
 
+// ==================== 全局浮层（壳级常驻 ↔ 应用整包） ====================
+
+/** 浮层位置（归一化比例 0..1，窗口 / DPI 变化不失效） */
+export interface OverlayPosition {
+  x: number
+  y: number
+}
+
+/** 浮层装载环境（收窄面：不提供宿主 `invoke` / `apps` 桥 / 监控面板装载） */
+export interface MountOverlayEnv {
+  appId: string
+  mountContract: string
+  overlay: {
+    /** 浮层契约版本（当前 '1'） */
+    api: '1'
+    /** 归一化位置（缺省 {1,1}） */
+    position: OverlayPosition
+    /** 浮球直径（px；宿主按 manifest 声明传入，缺省 52） */
+    ballSize: number
+    /** 位置回写（壳写壳偏好；拖拽抬手才调用） */
+    onPositionChange: (position: OverlayPosition) => void
+    /** 打开整页（壳执行 openApp；应用不直接改壳路由） */
+    openFullView: () => void
+  }
+  appInvoke: <T = unknown>(command: string, ...args: unknown[]) => Promise<T>
+  appStorageGet: <T = unknown>(key: string) => Promise<T | undefined>
+  appStorageSet: (key: string, value: unknown) => Promise<void>
+  appStorageDelete: (key: string) => Promise<void>
+  locale: string
+  theme: string
+  platform?: string
+}
+
+/** 浮层句柄（壳随开关 / 路由 / 主题变化调用） */
+export interface MountOverlayHandle {
+  unmount(): Promise<void>
+  setTheme?(theme: string): void
+  setLocale?(locale: string): void
+  /** 前台态：false = 当前应用面接管 / 壳不可见，浮层暂停动画与 idle 计时 */
+  setActive?(active: boolean): void
+  /** 壳设置里重置位置 / 外部更新偏好时同步浮球落点 */
+  setPosition?(position: OverlayPosition): void
+}
+
+/** 应用 bundle 的浮层导出 */
+export type MountOverlay = (
+  root: HTMLElement,
+  env: MountOverlayEnv,
+) => Promise<MountOverlayHandle>
+
+// ==================== 应用设置面板（宿主设置页 ↔ 应用整包） ====================
+
+/**
+ * 应用设置面板环境
+ *
+ * 设置面板与浮层共用同一套「应用已激活 + 通道令牌」前置；只提供应用自己的
+ * 命令面与存储，不提供宿主 `invoke` / 壳路由控制。
+ */
+export interface MountSettingsEnv {
+  appId: string
+  mountContract: string
+  appInvoke: <T = unknown>(command: string, ...args: unknown[]) => Promise<T>
+  appStorageGet: <T = unknown>(key: string) => Promise<T | undefined>
+  appStorageSet: (key: string, value: unknown) => Promise<void>
+  appStorageDelete: (key: string) => Promise<void>
+  locale: string
+  theme: string
+  platform?: string
+  /** 应用浮层状态快照（应用设置面板可展示悬浮开关说明） */
+  overlay?: {
+    supported: boolean
+    enabled: boolean
+    reason?: 'unsupported' | 'disabled' | 'load-failed'
+  }
+}
+
+/** 设置面板句柄 */
+export interface MountSettingsHandle {
+  unmount(): Promise<void>
+  setTheme?(theme: string): void
+  setLocale?(locale: string): void
+}
+
+/** 应用 bundle 的设置面板导出 */
+export type MountSettings = (
+  root: HTMLElement,
+  env: MountSettingsEnv,
+) => Promise<MountSettingsHandle>
+
 /** app 前端挂载句柄（宿主卸载 / 路由通知用） */
 export interface AppMountHandle {
   /** 卸载应用实例（销毁 Vue 实例 / 路由 / 监听） */
@@ -155,9 +268,34 @@ export interface AppMountHandle {
    * 不 bump {@link MOUNT_CONTRACT}。
    */
   setActive?(active: boolean): void
+  /**
+   * 全局浮层状态变化通知（可选）：壳开关 / 装载失败 / 恢复时通知**已挂载的整页
+   * 实例**，整页据此切换应用内浮球与提示，无需重挂载。
+   */
+  setOverlayState?(state: {
+    supported: boolean
+    enabled: boolean
+    reason?: 'unsupported' | 'disabled' | 'load-failed'
+  }): void
   /** 宿主面事实变更通知（语言 / 主题） */
   setLocale?(locale: string): void
   setTheme?(theme: string): void
+  /**
+   * 应用内部返回（可选，2026-11-21）：与移动端系统返回同一分工。
+   *
+   * 平台工具栏「返回」/ 悬浮导航「返回」在应用全屏态时**先调本方法**，语义与移动端
+   * `context.ui.onBackPressed` 的消费契约一致：
+   * - `true` = 本次返回已被应用消费（应用内部退一页 / 收一层应用内浮层），平台不再退面；
+   * - `false` / 未实现 = 应用已在根页面，平台兜底（回进入应用前的平台面，最终回主屏）。
+   *
+   * 「什么算上一页」由应用决定：应用自持内存路由，平台不解释其内部页面层级。
+   * 应用在根页面必须返回 false（或直接不实现），否则用户按返回会「无反应」。
+   * 同步返回：应用若需异步确认，先自行展示应用内确认层并返回 true（已接管）。
+   *
+   * 新增可选成员属兼容变更，不 bump {@link MOUNT_CONTRACT}——旧应用不实现时
+   * 行为与旧宿主一致（返回直达平台面）。
+   */
+  back?(): boolean
 }
 
 /** 装载超时（秒）；超时 = 包损坏 / 契约不匹配，显性报错不静默 */
@@ -176,6 +314,10 @@ interface AppBundleModule {
   mountContract?: string
   mountApp?: (root: HTMLElement, env: AppMountEnv) => Promise<AppMountHandle>
   mountMonitorPanel?: MountMonitorPanel
+  /** 壳级全局浮层（manifest 声明 contributes.globalOverlay 时存在） */
+  mountOverlay?: MountOverlay
+  /** 应用设置面板（manifest 声明 contributes.settingsPanel 时存在） */
+  mountSettings?: MountSettings
 }
 
 /**
@@ -477,6 +619,59 @@ export async function mountAppMonitorPanel(
   return handle
 }
 
+/**
+ * 装载应用设置的壳级全局浮层（manifest `contributes.globalOverlay`）。
+ *
+ * 前置：调用方必须先完成应用激活并取得通道令牌（与 {@link loadAppModule} 同一
+ * ADR 0058 约束，不得绕过 activate 直接 import 应用模块）。装载失败不吞：
+ * 点名 appId 与导出缺失，由壳状态机落 `Failed` 并保留原因供设置卡展示。
+ */
+export async function mountOverlayBundle(
+  root: HTMLElement,
+  env: MountOverlayEnv,
+): Promise<MountOverlayHandle> {
+  const module = await loadAppModule(env.appId)
+  assertMountContract(env.appId, module.mountContract)
+  if (typeof module.mountOverlay !== 'function') {
+    throw new Error(
+      `app bundle "${env.appId}" 未导出 mountOverlay` +
+        `——manifest contributes.globalOverlay 有声明但实现缺失`,
+    )
+  }
+  const handle = await module.mountOverlay(root, env)
+  if (!handle || typeof handle.unmount !== 'function') {
+    throw new Error(`app bundle "${env.appId}" mountOverlay 返回的句柄非法`)
+  }
+  logger.log(`[AppMount] mounted global overlay: ${env.appId}/${env.overlay.api}`)
+  return handle
+}
+
+/**
+ * 装载应用设置面板（manifest `contributes.settingsPanel`）。
+ *
+ * 与浮层同一激活前置；面板实例独立于整页实例，由设置卡持有并在卸载 / 应用停用
+ * 时销毁。壳只提供卡片容器与命令 / 存储面，不解释面板内容。
+ */
+export async function mountAppSettings(
+  root: HTMLElement,
+  env: MountSettingsEnv,
+): Promise<MountSettingsHandle> {
+  const module = await loadAppModule(env.appId)
+  assertMountContract(env.appId, module.mountContract)
+  if (typeof module.mountSettings !== 'function') {
+    throw new Error(
+      `app bundle "${env.appId}" 未导出 mountSettings` +
+        `——manifest contributes.settingsPanel 有声明但实现缺失`,
+    )
+  }
+  const handle = await module.mountSettings(root, env)
+  if (!handle || typeof handle.unmount !== 'function') {
+    throw new Error(`app bundle "${env.appId}" mountSettings 返回的句柄非法`)
+  }
+  logger.log(`[AppMount] mounted settings panel: ${env.appId}`)
+  return handle
+}
+
 /** 通知已挂载 app：宿主路由变化（实例可能处于后台保活态，仍要同步） */
 export async function notifyAppRoute(appId: string, route: string): Promise<void> {
   const surface = appSurfaces.get(appId)
@@ -485,6 +680,25 @@ export async function notifyAppRoute(appId: string, route: string): Promise<void
     ;(surface.handle as AppMountHandle).setRoute?.(route)
   } catch (e) {
     logger.error(`[AppMount] setRoute failed: ${appId}`, e)
+  }
+}
+
+/**
+ * 通知已挂载 app：全局浮层开关 / 装载状态变化。
+ *
+ * 整页实例据此切换应用内浮球（壳级浮层生效时不出现双浮球），失败只记日志，
+ * 不影响壳的浮层状态机。
+ */
+export function notifyAppOverlayState(
+  appId: string,
+  state: { supported: boolean; enabled: boolean; reason?: 'unsupported' | 'disabled' | 'load-failed' },
+): void {
+  const surface = appSurfaces.get(appId)
+  if (!surface) return
+  try {
+    ;(surface.handle as AppMountHandle).setOverlayState?.(state)
+  } catch (e) {
+    logger.warn(`[AppMount] setOverlayState failed: ${appId}`, e)
   }
 }
 
@@ -547,6 +761,7 @@ export function useAppMount() {
     unmountAppBundle,
     listAppSurfaces,
     notifyAppRoute,
+    notifyAppOverlayState,
     presentAppSurfaceInPreview,
     fitAppSurfacePreview,
     leaveAppSurfacePreview,

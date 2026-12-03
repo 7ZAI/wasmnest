@@ -1,13 +1,17 @@
 <template>
   <section class="shell-card card-frame">
-    <h3 class="shell-card-title">
-      <!-- 卡头图标：缺省是壳内 glyph 表里的名字；应用卡片要显示应用自带图标
-           （`<img>`），由调用方经 `#icon` 槽替换（两处同一位置，不并排两枚图标）。 -->
-      <slot name="icon">
-        <ShellIcon v-if="icon" :name="icon" :size="14" />
-      </slot>
-      <span>{{ title }}</span>
-    </h3>
+    <div class="shell-card-head">
+      <h3 class="shell-card-title">
+        <!-- 卡头图标：缺省是壳内 glyph 表里的名字；应用卡片要显示应用自带图标
+             （`<img>`），由调用方经 `#icon` 槽替换（两处同一位置，不并排两枚图标）。 -->
+        <slot name="icon">
+          <ShellIcon v-if="icon" :name="icon" :size="14" />
+        </slot>
+        <span>{{ title }}</span>
+      </h3>
+      <!-- 卡头动作：与标题同一行的入口按钮（打开 / 复位），不再另起一行占一条卡身 -->
+      <slot name="action" />
+    </div>
     <p v-if="desc" class="shell-card-desc">{{ desc }}</p>
     <slot />
   </section>
@@ -48,10 +52,17 @@ withDefaults(
 .shell-wall .shell-card {
   background: var(--bg-veil);
 }
+.shell-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
 .shell-card-title {
   display: flex;
   align-items: center;
   gap: 9px;
+  flex: 1;
+  min-width: 0;
   font-size: calc(14px * var(--ui-scale));
   font-weight: 600;
   letter-spacing: -0.01em;

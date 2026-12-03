@@ -1,25 +1,27 @@
 {
-  "$comment": "跨仓版本唯一表达（三仓拆分 spec §6）。谁写：平台仓发布流程；谁读：Seam 1 装配校验、各仓 release workflow、scripts/check-release-manifest.mjs。一致性判据与该脚本头注逐条对应：product == 平台仓 package.json 版本；repos.lib.tag == 能力仓 ../wasmnest-lib HEAD 的精确 tag（工作树干净）；contract.version == ../wasmnest-lib/wasmnest-contract/src/lib.rs 的 PACKAGE_VERSION；contract.packages == 双端 WIT 生成物里出现过的全部包 → 版本（ADR 0061 按包版本化）；contract.witSha256 == 双端组合 WIT 产物指纹（--print-hash 可重算）；hostRuntime 段是宿主运行时的独立版本线（version 独立于 product，sourceCommit / libTag / witVersion / sdkVersion / mountContract 记录构建身份，artifacts 字段已退役（平台仓不再发布 tar.gz））；apps 段为 end 感知结构——同一 plugin id 可双端各一份，ends.<end>.artifact == 该端 plugin.json 的 rustLibrary + '.wasm'，9 份端应用全覆盖；repos.apps.tag == 应用仓 HEAD 的精确 tag。插件清单（原 scripts/plugin-package-list.json）并入 apps 段。整数 ABI 已退役（ADR 0051 D2）：端形态由 AbiPolicy（abi-form）与各端 WIT 组合表达，不写进本清单。",
-  "product": "0.0.2",
+  "$comment": "跨仓版本唯一表达（三仓拆分 spec §6）。谁写：平台仓发布流程；谁读：Seam 1 装配校验、各仓 release workflow、scripts/check-release-manifest.mjs。一致性判据与该脚本头注逐条对应：product == 平台仓 package.json 版本；repos.lib.tag == 能力仓 ../wasmnest-lib HEAD 的精确 tag（工作树干净）；contract.version == ../wasmnest-lib/wasmnest-contract/src/lib.rs 的 PACKAGE_VERSION；contract.packages == 双端 WIT 生成物里出现过的全部包 → 版本（ADR 0061 按包版本化）；contract.witSha256 == 双端组合 WIT 产物指纹（--print-hash 可重算）；hostRuntime 段是宿主运行时的独立版本线（version 独立于 product，sourceCommit / libTag / witVersion / sdkVersion / mountContract 记录构建身份，artifacts 字段已退役（平台仓不再发布 tar.gz））；apps 段为 end 感知结构——同一 plugin id 可双端各一份，ends.<end>.artifact == 该端 plugin.json 的 rustLibrary + '.wasm'，随包端应用全覆盖；unbundledApps 显式列出不随宿主安装包分发、仍由应用仓独立发布的应用（当前 ai-chatbox：产品默认 AI 助手由 Nest 助手承担，该应用作为 apps 开发范例保留——worker / 多语言 wasm 测试工程参考，默认不自动构建）；apps 段与 unbundledApps 必须覆盖应用仓全部端且互斥；repos.apps.tag == 应用仓 HEAD 的精确 tag。插件清单（原 scripts/plugin-package-list.json）并入 apps 段。整数 ABI 已退役（ADR 0051 D2）：端形态由 AbiPolicy（abi-form）与各端 WIT 组合表达，不写进本清单。",
+  "product": "0.0.3",
   "repos": {
     "lib": {
-      "tag": "lib-v0.1.0"
+      "tag": "lib-v0.1.1"
     },
     "apps": {
-      "tag": "apps-v0.0.3"
+      "tag": "apps-v0.0.4"
     }
   },
   "contract": {
     "package": "wasmnest:plugin",
     "version": "0.1.0",
-    "witSha256": "aa6a2b1722cf6a84294db086331db4c351be4abaf8d2de951b4167fd10b6a02e",
+    "witSha256": "ea753c7b062afbfc20f2793fed1925cbfc8d4003badbcfd4aa4a833dd592348c",
     "packages": {
       "wasmnest:plugin": "0.1.0",
       "wasmnest:pty": "0.0.1",
       "wasmnest:mdns": "0.0.1",
+      "wasmnest:audio": "0.0.1",
+      "wasmnest:stt": "0.0.1",
       "wasmnest:peer": "0.0.1",
       "wasmnest:tunnel": "0.0.1",
-      "wasmnest:http": "0.0.1",
+      "wasmnest:http": "0.0.2",
       "wasmnest:ws": "0.0.1",
       "wasmnest:notify": "0.0.1",
       "wasmnest:clipboard": "0.0.1",
@@ -39,40 +41,31 @@
       "wasmnest:fs-mobile": "0.0.1",
       "wasmnest:terminal-stream": "0.0.1",
       "wasmnest:connection-target": "0.0.1",
-      "wasmnest:auth-client": "0.0.1"
+      "wasmnest:auth-client": "0.0.1",
+      "wasmnest:browser": "0.0.1"
     }
   },
   "hostRuntime": {
-    "version": "0.0.2",
+    "version": "0.0.3",
     "sourceCommit": "21c84dd57fd4900257db9ecb3a2e7ec8968225bb",
-    "libTag": "lib-v0.1.0",
+    "libTag": "lib-v0.1.1",
     "witVersion": "0.1.0",
-    "sdkVersion": "0.0.2",
+    "sdkVersion": "0.0.3",
     "mountContract": "1"
   },
+  "unbundledApps": [
+    "com.wasmnest.ai-chatbox",
+    "com.wasmnest.latency-bench"
+  ],
   "apps": {
-    "com.wasmnest.ai-chatbox": {
-      "path": "apps/ai-chatbox",
-      "version": "0.0.2",
-      "ends": {
-        "desktop": {
-          "artifact": "wasmnest_plugin_ai_chatbox.wasm",
-          "package": "ai-chatbox-desktop-v0.0.2.zip",
-          "sha256": "3cb569293f8212ee3e466621034f6af2fdadc028dc7417219e323e3263754169"
-        },
-        "mobile": {
-          "artifact": "wasmnest_plugin_ai_chatbox.wasm"
-        }
-      }
-    },
     "com.wasmnest.bedcode": {
       "path": "apps/bedcode",
-      "version": "0.0.2",
+      "version": "0.0.3",
       "ends": {
         "desktop": {
           "artifact": "bedcode_plugin_terminal_session.wasm",
-          "package": "bedcode-desktop-v0.0.2.zip",
-          "sha256": "8af8bf8cb0af0a95cafae8aa89aa6b50a2ac2a19995e0c0158193b24c39bf7e0"
+          "package": "bedcode-desktop-v0.0.3.zip",
+          "sha256": "e4879dd97a3252ff5ab1a5f960103d29a7a45ca01565b4d866ad409c78b2b0d4"
         },
         "mobile": {
           "artifact": "bedcode_plugin_terminal_session.wasm"
@@ -81,62 +74,104 @@
     },
     "com.wasmnest.file-transfer": {
       "path": "apps/file-transfer",
-      "version": "0.0.2",
+      "version": "0.0.3",
       "ends": {
         "desktop": {
           "artifact": "wasmnest_plugin_file_transfer.wasm",
-          "package": "file-transfer-desktop-v0.0.2.zip",
-          "sha256": "51d5203a49fc1a959ed95fc5784c687277d9c4a1ce0265412d405ecbd43a4457"
+          "package": "file-transfer-desktop-v0.0.3.zip",
+          "sha256": "9c94f9aa9b87ae513c4d8b1481ac3a0a7bbb3e2ae18a2d9d3eda4321ec6ef64a"
         },
         "mobile": {
           "artifact": "wasmnest_plugin_file_transfer.wasm"
         }
       }
     },
-    "com.wasmnest.lanbitou": {
-      "path": "apps/lanbitou",
+    "com.wasmnest.news": {
+      "path": "apps/news",
       "version": "0.0.1",
       "ends": {
         "desktop": {
+          "artifact": "wasmnest_plugin_news.wasm",
+          "package": "news-desktop-v0.0.1.zip",
+          "sha256": "9b07a4fa8c73d9ff097e2bba4fe3b64933d6e8284a9f5f3efb939774315b93b0"
+        },
+        "mobile": {
+          "artifact": "wasmnest_plugin_news.wasm"
+        }
+      }
+    },
+    "com.wasmnest.lanbitou": {
+      "path": "apps/lanbitou",
+      "version": "0.0.2",
+      "ends": {
+        "desktop": {
           "artifact": "wasmnest_plugin_lanbitou.wasm",
-          "package": "lanbitou-desktop-v0.0.1.zip",
-          "sha256": "7c0c73ab665f588b670d2c54922a598ca69bf3ead7e5970298c51725b05ded86"
+          "package": "lanbitou-desktop-v0.0.2.zip",
+          "sha256": "5bdb8e98e5fe7913679235cc4ed423696ba5b6dad174a36e4932554fda1ce5a4"
         }
       }
     },
     "com.wasmnest.monitor": {
       "path": "servers/monitor",
-      "version": "0.0.2",
+      "version": "0.0.3",
       "ends": {
         "desktop": {
           "artifact": "wasmnest_plugin_monitor.wasm",
-          "package": "monitor-desktop-v0.0.2.zip",
-          "sha256": "2863c08a1d7fc0e9e2fc073b6f45d263c5ab7d2518dc4a83293d8cad4917e624"
+          "package": "monitor-desktop-v0.0.3.zip",
+          "sha256": "bcc77447b702b96447c70df8da272f83f13353cb43e31db16d6193f8564cc97c"
         },
         "mobile": {
           "artifact": "wasmnest_plugin_monitor.wasm"
         }
       }
     },
+    "com.wasmnest.speech": {
+      "path": "servers/speech",
+      "version": "0.0.1",
+      "ends": {
+        "desktop": {
+          "artifact": "wasmnest_plugin_speech.wasm",
+          "package": "speech-desktop-v0.0.1.zip",
+          "sha256": "5652436194d82cb9c6f5b1429efa0c3ed0ca665051ee98be7b089c544a518b51"
+        },
+        "mobile": {
+          "artifact": "wasmnest_plugin_speech.wasm"
+        }
+      }
+    },
     "com.wasmnest.auth-center": {
       "path": "servers/auth-center",
-      "version": "0.0.2",
+      "version": "0.0.3",
       "ends": {
         "desktop": {
           "artifact": "wasmnest_plugin_auth_center.wasm",
-          "package": "auth-center-desktop-v0.0.2.zip",
-          "sha256": "c6eb95eef27b64126fa606e0ba15683696ab86001cc6b859bb8b77f9ef430fce"
+          "package": "auth-center-desktop-v0.0.3.zip",
+          "sha256": "4d3db9d190ca15da3a257446974caab4ae9f986095f20f28aa2f778c87758529"
         }
       }
     },
     "com.wasmnest.net-config": {
       "path": "servers/net-config",
-      "version": "0.0.1",
+      "version": "0.0.2",
       "ends": {
         "desktop": {
           "artifact": "wasmnest_plugin_net_config.wasm",
-          "package": "net-config-desktop-v0.0.1.zip",
-          "sha256": "8f4bf48429ad00ac8c82c9500803ca51e8aa0a037d422388cfe83a580f5506ee"
+          "package": "net-config-desktop-v0.0.2.zip",
+          "sha256": "46b69367cdaf2d136d10171ad2d4ebaca5b9b2c6fa61a613e50e8fd8fb22d01d"
+        }
+      }
+    },
+    "com.wasmnest.assistant": {
+      "path": "servers/assistant",
+      "version": "0.0.1",
+      "ends": {
+        "desktop": {
+          "artifact": "wasmnest_plugin_assistant.wasm",
+          "package": "assistant-desktop-v0.0.1.zip",
+          "sha256": "4c7503c416ff9d4305f8a2b217bfe1e85a6a9f827f513fa493e1cc56eeeafdb2"
+        },
+        "mobile": {
+          "artifact": "wasmnest_plugin_assistant.wasm"
         }
       }
     }

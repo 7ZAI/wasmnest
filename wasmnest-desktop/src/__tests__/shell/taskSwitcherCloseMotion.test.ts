@@ -201,4 +201,22 @@ describe('CM-5/CM-6 动效边界', () => {
     expect(reduce, '减弱动态不等交错延迟').toContain('transition-delay: 0ms !important')
     expect(reduce).toContain('.ts-empty')
   })
+
+  it('should_animateTheLayerNotEachCard_when_openingOrClosing', () => {
+    // 卡片框尺寸依赖卡片带实测后写回；逐卡入场 / 离场会让尺寸校正与位移动画
+    // 叠在同一帧，视觉上就是「卡片抖一下」。入场只保留整层淡入，离场只整层淡出。
+    const cardStart = source.indexOf('.ts-card {')
+    const cardBlock = source.slice(cardStart, source.indexOf('}', cardStart))
+    expect(cardBlock, '卡片自身不做入场动画').not.toContain('animation:')
+
+    const leaveStart = source.indexOf('.ts-fade-leave-active {')
+    const leaveBlock = source.slice(leaveStart, source.indexOf('}', leaveStart))
+    expect(leaveBlock, '离场不再驱动卡片 transform / opacity').not.toContain('.ts-card')
+    expect(source, '旧版离场卡片规则不得回来').not.toContain('.ts-fade-leave-active .ts-card')
+
+    // 悬停不做平移：窗口失焦 / 回焦时 hover 重算会让卡片上下抖一次。
+    const hoverStart = source.indexOf('.ts-card:hover {')
+    const hoverBlock = source.slice(hoverStart, source.indexOf('}', hoverStart))
+    expect(hoverBlock).not.toContain('transform')
+  })
 })

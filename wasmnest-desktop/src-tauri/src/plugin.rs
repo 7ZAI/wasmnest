@@ -28,8 +28,12 @@ pub mod api_call;
 pub mod app;
 /// 应用前端挂载包目录的宿主事实（壳装载 app 整包的路径真源）
 pub mod assets;
+/// 音频采集（host-audio）能力域端口 adapter 与装配自报
+pub mod audio;
 pub mod auth;
 pub mod bindings;
+/// 浏览器渲染（host-browser 能力域端口 adapter + 装配自报）
+pub mod browser;
 
 /// 剪贴板（共享域契约 `host-clipboard` 的桌面实现）
 pub mod clipboard;
@@ -58,6 +62,8 @@ pub mod process;
 pub mod pty;
 /// 应用作用域服务租约的宿主侧 acquire 薄壳（endpoint 注册 → net.transport）
 pub mod services;
+/// 本地语音识别（host-stt）能力域端口 adapter 与装配自报
+pub mod stt;
 pub mod task;
 pub mod timer;
 /// 内网穿透（`host-tunnel`）：端口 adapter + 对等面启动器 + 装配自报

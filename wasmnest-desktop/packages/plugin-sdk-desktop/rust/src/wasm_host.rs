@@ -15,41 +15,42 @@
 //! trait 签名（`host/*` 定义）保持不变，插件业务代码零改动。
 
 use crate::host::{
-    ConfigKey, CryptoKeypair, FsDirEntry, FsStat, HostApp, HostAuth, HostBus, HostClipboard,
-    HostConfig, HostConnection, HostCrypto, HostError, HostEvents, HostFs, HostHttp, HostLog,
-    HostMdns, HostMetrics, HostNotify, HostPeer, HostPlatform, HostPluginDatabase, HostProcess,
-    HostPty, HostStorage, HostTask, HostTunnel, HostWebsocket, NotifyOptions, PeerNodeConfig,
-    PeerNodeInfo, ProcessSyncResult, PtyRingFetch, TunnelConfig, TunnelExposeConfig,
+    BrowserRenderRequest, BrowserRenderResponse, BrowserWaitUntil, ConfigKey, CryptoKeypair,
+    FsDirEntry, FsStat, HostApp, HostAuth, HostBrowser, HostBus, HostClipboard, HostConfig,
+    HostConnection, HostCrypto, HostError, HostEvents, HostFs, HostHttp, HostLog, HostMdns,
+    HostMetrics, HostNotify, HostPeer, HostPlatform, HostPluginDatabase, HostProcess, HostPty,
+    HostStorage, HostTask, HostTunnel, HostWebsocket, NotifyOptions, PeerNodeConfig, PeerNodeInfo,
+    ProcessSyncResult, PtyRingFetch, TunnelConfig, TunnelExposeConfig,
 };
 use crate::wasm::wasmnest::app::host_app;
 use crate::wasm::wasmnest::auth_center::host_auth_center;
-use crate::wasm::wasmnest::plugin::host_bus;
+use crate::wasm::wasmnest::browser::host_browser;
 use crate::wasm::wasmnest::clipboard::host_clipboard;
-use crate::wasm::wasmnest::plugin::host_config;
 use crate::wasm::wasmnest::connection_registry::host_connection_registry;
 use crate::wasm::wasmnest::crypto::host_crypto;
-use crate::wasm::wasmnest::plugin::host_events;
-use crate::wasm::wasmnest::plugin::host_fs;
 use crate::wasm::wasmnest::fs_desktop::host_fs_desktop;
 use crate::wasm::wasmnest::http::host_http;
 use crate::wasm::wasmnest::http_endpoint::host_http_endpoint;
-use crate::wasm::wasmnest::plugin::host_log;
-use crate::wasm::wasmnest::plugin::host_metrics;
 use crate::wasm::wasmnest::mdns::host_mdns;
 use crate::wasm::wasmnest::notify::host_notify;
 use crate::wasm::wasmnest::peer::host_peer;
-use crate::wasm::wasmnest::plugin::host_platform;
 use crate::wasm::wasmnest::platform_desktop::host_platform_desktop;
+use crate::wasm::wasmnest::plugin::host_bus;
+use crate::wasm::wasmnest::plugin::host_config;
+use crate::wasm::wasmnest::plugin::host_events;
+use crate::wasm::wasmnest::plugin::host_fs;
+use crate::wasm::wasmnest::plugin::host_log;
+use crate::wasm::wasmnest::plugin::host_metrics;
+use crate::wasm::wasmnest::plugin::host_platform;
 use crate::wasm::wasmnest::plugin::host_plugin_database;
+use crate::wasm::wasmnest::plugin::host_storage;
 use crate::wasm::wasmnest::process::host_process;
 use crate::wasm::wasmnest::pty::host_pty;
-use crate::wasm::wasmnest::plugin::host_storage;
 use crate::wasm::wasmnest::task::host_task;
 use crate::wasm::wasmnest::timer::host_timer;
 use crate::wasm::wasmnest::tunnel::host_tunnel;
 use crate::wasm::wasmnest::ws::host_websocket;
 use crate::wasm::wasmnest::ws_server::host_websocket_server;
-
 
 /// 宿主 API 绑定（WASM 插件侧）
 ///
@@ -143,11 +144,13 @@ impl HostAuth for WasmHost {
     // 不解释；auth-method-invoke 零解析窄转发（宿主只校验 method 在注册表内）。
 
     fn auth_center_register(&self, methods: Vec<String>) -> Result<String, HostError> {
-        host_auth_center::auth_center_register(&methods).map_err(|e| host_err("auth_center_register", e))
+        host_auth_center::auth_center_register(&methods)
+            .map_err(|e| host_err("auth_center_register", e))
     }
 
     fn auth_center_unregister(&self) -> Result<(), HostError> {
-        host_auth_center::auth_center_unregister().map_err(|e| host_err("auth_center_unregister", e))
+        host_auth_center::auth_center_unregister()
+            .map_err(|e| host_err("auth_center_unregister", e))
     }
 
     fn auth_methods_list(&self) -> Result<Vec<String>, HostError> {
@@ -155,7 +158,8 @@ impl HostAuth for WasmHost {
     }
 
     fn auth_method_invoke(&self, method: &str, params: &str) -> Result<String, HostError> {
-        host_auth_center::auth_method_invoke(method, params).map_err(|e| host_err("auth_method_invoke", e))
+        host_auth_center::auth_method_invoke(method, params)
+            .map_err(|e| host_err("auth_method_invoke", e))
     }
 }
 
@@ -252,8 +256,8 @@ impl HostConnection for WasmHost {
     /// 走 `host-connection`（票 04）：这份宿主 server 的连接事实
     /// 不随会话原语域退役；权限判据是 `connection:read`。
     fn connections_list(&self) -> Result<serde_json::Value, HostError> {
-        let raw =
-            host_connection_registry::connections_list().map_err(|e| host_err("connections_list", e))?;
+        let raw = host_connection_registry::connections_list()
+            .map_err(|e| host_err("connections_list", e))?;
         parse_json("connections_list", raw)
     }
 }
@@ -368,6 +372,47 @@ impl HostClipboard for WasmHost {
     }
 }
 
+// ==================== HostBrowser ====================
+
+impl HostBrowser for WasmHost {
+    /// WIT 请求的 `allow-private-network` **恒为 false**，且在这里字面写死：
+    /// 私网放行只由宿主按用户对该 origin 的既有授权记录裁决，插件不能申请。
+    fn browser_fetch_rendered(
+        &self,
+        request: &BrowserRenderRequest,
+    ) -> Result<BrowserRenderResponse, HostError> {
+        let wit_request = host_browser::Request {
+            url: request.url.clone(),
+            wait_until: match request.wait_until {
+                BrowserWaitUntil::Load => host_browser::WaitUntil::Load,
+                BrowserWaitUntil::DomContentLoaded => host_browser::WaitUntil::DomContentLoaded,
+                BrowserWaitUntil::NetworkIdle => host_browser::WaitUntil::NetworkIdle,
+            },
+            timeout_ms: request.timeout_ms,
+            allow_private_network: false,
+            // 列表提取不在插件可声明面内；正文容器按请求透传
+            extract_list: None,
+            extract_page: request
+                .extract_page
+                .as_ref()
+                .map(|page| host_browser::PageSpec {
+                    content: page.content.clone(),
+                }),
+        };
+        // 错误串原样回传，保留宿主侧的 `browser.*` 前缀，本层不重新分类
+        let response = host_browser::fetch_rendered(&wit_request)
+            .map_err(|e| host_err("browser_fetch_rendered", e))?;
+        Ok(BrowserRenderResponse {
+            status: response.status,
+            final_url: response.final_url,
+            title: response.title,
+            text: response.text,
+            content_text: response.content_text,
+            truncated: response.truncated,
+        })
+    }
+}
+
 // ==================== HostHttp ====================
 
 impl HostHttp for WasmHost {
@@ -381,6 +426,11 @@ impl HostHttp for WasmHost {
             Some(s) => parse_json("http_fetch", s).map(Some),
             None => Ok(None),
         }
+    }
+
+    fn request_egress_consent(&self, request_json: &str) -> Result<String, HostError> {
+        host_http::request_egress_consent(request_json)
+            .map_err(|e| host_err("request_egress_consent", e))
     }
 
     /// v29 服务端域：注册插件 HTTP 端点（config-json 原样透传宿主）

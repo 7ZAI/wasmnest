@@ -1,6 +1,6 @@
 {
   "name": "wasmnest-desktop",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -27,8 +27,8 @@
     "target:clean": "cd src-tauri && cargo clean",
     "prebuild": "node scripts/check-target-size.js",
     "plugins:build": "node scripts/plugin-build.js --all",
-    "plugins:build:frontend": "node ../scripts/app-script.mjs ai-chatbox desktop build:frontend",
-    "plugins:build:rust": "node ../scripts/app-script.mjs ai-chatbox desktop build:rust",
+    "plugins:build:frontend": "node ../scripts/app-script.mjs assistant desktop build:frontend",
+    "plugins:build:rust": "node ../scripts/app-script.mjs assistant desktop build:rust",
     "plugins:dev": "node scripts/plugin-dev.js"
   },
   "dependencies": {

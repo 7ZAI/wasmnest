@@ -591,7 +591,6 @@ fn test_session_task_http_and_scheduled_closed_loop() {
     //   ③ `session.action.restart` 触发同 id 重建 → 跑 Created 逻辑 → job 归档 executed。
     // 「pending → creating」这一腿仍由生产路径与人工回归清单覆盖（tick 的创建腿需要
     // 真实会话创建，理由同上）。
-    let scheduled_session_id = format!("probe-scheduled-{}", std::process::id());
     let create_out = plugin
         .invoke_command(
             "session.create",

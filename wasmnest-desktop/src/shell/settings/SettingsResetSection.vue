@@ -1,12 +1,9 @@
 <template>
   <!-- ==================== RESET（恢复初始设置） ==================== -->
   <ShellCard :title="t('settings.reset.title')" icon="reset" data-testid="settings-reset">
-    <div class="row-sw">
-      <div class="lb">
-        <b>{{ t('settings.reset.desc') }}</b>
-      </div>
-      <!-- 破坏性动作入口不用 ghost（与普通设置动作同形会掩盖风险）：danger tint +
-             回转箭头，与弹窗内确认按钮同一视觉语言 -->
+    <!-- 破坏性动作入口不用 ghost（与普通设置动作同形会掩盖风险）：danger tint +
+           回转箭头，与弹窗内确认按钮同一视觉语言；入口与标题同一行 -->
+    <template #action>
       <Button
         variant="danger"
         size="sm"
@@ -18,7 +15,7 @@
         </template>
         {{ t('settings.reset.action') }}
       </Button>
-    </div>
+    </template>
 
     <!-- 二次确认：破坏性操作（清授权记录 + 还原默认配置）必须显式确认 -->
     <Modal

@@ -71,6 +71,12 @@ describeIfHostPresent('挂载契约与宿主一致', () => {
     'AppMountEnv',
     'AppMountHandle',
     'AppBundleModule',
+    'MonitorPanelEnv',
+    'MonitorPanelHandle',
+    'MountOverlayEnv',
+    'MountOverlayHandle',
+    'MountSettingsEnv',
+    'MountSettingsHandle',
   ])('should_matchHostFields_when_%sCompared', (name) => {
     const host = fieldsOf(hostSource, name)
     const local = fieldsOf(localSource, name)

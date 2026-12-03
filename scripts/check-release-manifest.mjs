@@ -17,10 +17,14 @@
  *     `wasmnest-{desktop,mobile}/packages/plugin-sdk-{desktop,mobile}/rust/wit/**` 全部文件
  *     按仓内相对路径升序，逐文件喂 `relpath \0 content \0` 的 sha256（十六进制）；
  *     `--print-hash` 打印当前值（bump WIT 后用它更新 manifest）；
- *  5. `apps` 段覆盖应用仓全部 `apps/<slug>/<end>/plugin.json`（end 感知：同一 plugin id
- *     可双端各一份，`ends.<end>.artifact` 必须等于该端 `rustLibrary` + `.wasm`；
- *     清单多写 / 少写一个端都红）；
- *  6. `repos.apps.tag` == 应用仓 HEAD 的精确 tag（应用仓不是 git 仓时打印显式 skip，
+ *  5. `apps` 段覆盖应用仓全部**随包**应用（end 感知：同一 plugin id 可双端各一份，
+ *     `ends.<end>.artifact` 必须等于该端 `rustLibrary` + `.wasm`）；`unbundledApps`
+ *     显式登记不随宿主安装包分发的应用（当前 ai-chatbox：作为 apps 开发范例保留，
+ *     默认不自动构建；产品默认 AI 助手由 Nest 助手承担）——
+ *     apps 段与 unbundledApps 必须覆盖应用仓全部端、互斥，且不得指向不存在的应用
+ *     （新增应用漏登记 / 退役应用残留都红，不静默漏包）；
+ *  6. `repos.apps.tag` ∈ 应用仓 HEAD 的精确 tag 集合（一次发布同一提交会打聚合
+ *     `apps-v*` + 各单应用 tag，多 tag 属正常形态；应用仓不是 git 仓时打印显式 skip，
  *     计 warning 但不失败——本地快照布局用；发布装配必须是 git checkout）；
  *  7. `hostRuntime` 段（CONTRACT §2.3）：必填字段齐全、version 为 semver、sourceCommit 为
  *     40 位 hex；libTag / witVersion / sdkVersion / mountContract 与各自真源一致。
@@ -57,6 +61,9 @@ export const HOST_RUNTIME_REQUIRED_FIELDS = Object.freeze([
   'sdkVersion',
   'mountContract',
 ])
+
+/** 已登记的宿主能力特性标记；未知值不拦截（未来能力可就地扩展），只打印提示 */
+export const KNOWN_HOST_RUNTIME_FEATURES = Object.freeze(new Set(['browser']))
 
 /** 严格 semver 数字段（不允许前导零） */
 const SEMVER_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
@@ -191,6 +198,32 @@ export function validateHostRuntime(manifest, { sdkVersion, mountContract } = {}
     )
   }
 
+  // 能力特性标记（可选）：未发布 browser 的宿主可以缺省该字段；存在时只接受
+  // 去重后的非空字符串数组。未知能力不拦截（未来能力可就地扩展），但打印提示。
+  if ('features' in hostRuntime) {
+    const features = hostRuntime.features
+    if (!Array.isArray(features)) {
+      fail('hostRuntime.features 必须是字符串数组')
+    } else {
+      const invalid = features.filter(
+        (feature) => typeof feature !== 'string' || feature.trim() === '',
+      )
+      if (invalid.length > 0) {
+        fail(`hostRuntime.features 含空值或非字符串: ${JSON.stringify(invalid)}`)
+      }
+      const duplicates = features.filter((feature, index) => features.indexOf(feature) !== index)
+      if (duplicates.length > 0) {
+        fail(`hostRuntime.features 含重复项: ${JSON.stringify([...new Set(duplicates)])}`)
+      }
+      const unknown = features.filter(
+        (feature) => typeof feature === 'string' && !KNOWN_HOST_RUNTIME_FEATURES.has(feature),
+      )
+      if (unknown.length > 0) {
+        notices.push(`hostRuntime.features 含未登记能力: ${unknown.join(', ')}（不拦截，仅提示）`)
+      }
+    }
+  }
+
   // tar.gz 资产线已退役（2026-10-28 用户裁决：平台仓不再构建 / 发布任何 tar.gz）。
   // 字段残留 = 退役面回接：下游会以为还有可下载的机器工件，直接红。
   if ('artifacts' in hostRuntime) {
@@ -241,6 +274,16 @@ export function runManifestCheck({ root = ROOT } = {}) {
     '缺 contract.packages（ADR 0061：全包 → 版本映射）',
   )
   requireField(manifest.apps && Object.keys(manifest.apps).length > 0, '缺 apps 段（或为空）')
+  const unbundledApps = manifest.unbundledApps
+  if (unbundledApps !== undefined) {
+    if (!Array.isArray(unbundledApps) || unbundledApps.length === 0) {
+      fail('unbundledApps 必须是非空数组（不随宿主安装包分发的应用 id 清单）')
+    } else if (unbundledApps.some((id) => typeof id !== 'string' || id === '')) {
+      fail('unbundledApps 每项必须是非空 plugin id 字符串')
+    } else if (new Set(unbundledApps).size !== unbundledApps.length) {
+      fail('unbundledApps 含重复 plugin id')
+    }
+  }
 
   const pkgJson = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
   requireField(
@@ -365,11 +408,29 @@ export function runManifestCheck({ root = ROOT } = {}) {
       }
     }
 
+    // 不随包应用（当前 ai-chatbox，作为 apps 开发范例保留）：必须显式登记，防止
+    // 「新增应用忘登记」静默漏包；与 apps 段互斥，防止同一应用既下载成品包又声明不随包。
+    const unbundled = new Set(
+      Array.isArray(manifest.unbundledApps)
+        ? manifest.unbundledApps.filter((id) => typeof id === 'string' && id !== '')
+        : [],
+    )
+    for (const id of unbundled) {
+      if (manifest.apps?.[id]) {
+        fail(`plugin id ${id} 同时出现在 apps 与 unbundledApps（随包与不随包只能二选一）`)
+      }
+      if (!actual.has(id)) {
+        fail(`unbundledApps 多写 plugin id ${id}（应用仓不存在）`)
+      }
+    }
+
     for (const [id, { group, slug, ends }] of actual) {
       const entry = manifest.apps[id]
       if (!entry) {
+        if (unbundled.has(id)) continue
         fail(
-          `manifest.apps 缺 plugin id ${id}（应用仓 ${group}/${slug}，端 ${[...ends.keys()].join('/')}）`,
+          `manifest.apps 缺 plugin id ${id}（应用仓 ${group}/${slug}，端 ${[...ends.keys()].join('/')}）；` +
+            '随包应用登记到 apps 段，不随宿主打包的登记到 unbundledApps',
         )
         continue
       }
@@ -423,16 +484,22 @@ export function runManifestCheck({ root = ROOT } = {}) {
   }
 
   // ==================== 6. repos.apps.tag == 应用仓 HEAD tag ====================
+  // 应用仓一次发布会在同一提交上打多个 tag（聚合 `apps-v*` + 各单应用 `<slug>-v*`），
+  // `git describe --exact-match` 只返回其中一个（选择不确定）——按 tag 集合判定：
+  // HEAD 的精确 tag 集合必须包含清单钉的 `repos.apps.tag`。
   try {
     const appsDir = appsRoot()
     if (existsSync(join(appsDir, '.git'))) {
-      const tag = execFileSync('git', ['-C', appsDir, 'describe', '--tags', '--exact-match'], {
+      const tags = execFileSync('git', ['-C', appsDir, 'tag', '--points-at', 'HEAD'], {
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'pipe'],
-      }).trim()
+      })
+        .split(/\r?\n/)
+        .map((t) => t.trim())
+        .filter(Boolean)
       requireField(
-        tag === manifest.repos.apps.tag,
-        `应用仓 HEAD tag=${tag} 与 repos.apps.tag=${manifest.repos.apps.tag} 不一致`,
+        tags.includes(manifest.repos.apps.tag),
+        `应用仓 HEAD 的精确 tag 集合=[${tags.join(', ')}] 不含 repos.apps.tag=${manifest.repos.apps.tag}`,
       )
     } else {
       warn(`[skip] 应用仓 ${appsDir} 不是 git 仓（本地快照布局），无法核对 repos.apps.tag——发布装配必须 git checkout`)
@@ -485,7 +552,8 @@ if (isMain) {
   const hostRuntime = manifest.hostRuntime
   console.log(
     `[manifest] ok：product=${manifest.product} lib=${manifest.repos.lib.tag} apps=${manifest.repos.apps.tag} ` +
-      `contract=${manifest.contract.package}@${manifest.contract.version}（${Object.keys(manifest.apps).length} app id） ` +
+      `contract=${manifest.contract.package}@${manifest.contract.version}（${Object.keys(manifest.apps).length} 随包 app id，` +
+      `${manifest.unbundledApps?.length ?? 0} unbundled） ` +
       `host=${hostRuntime.version}`,
   )
 }

@@ -33,7 +33,8 @@
               {{ t('shell.notify.count', { count: totalCount }) }}
             </p>
           </div>
-          <!-- 清除全部：面板右上角的扫除图标（2026-11-01 用户裁决，底部整行文字按钮退役）。
+          <!-- 清除全部：面板右上角的垃圾桶线稿图标（2026-11-01 用户裁决落位，
+               2026-12-02 用户裁决图标形状：不用 emoji 形态，用标准线稿图标）。
                图标按钮必须有可访问名（ui-ux-pro-max `--domain icons`：无可见文字的控件
                给控件本身 aria-label）；没有可清条目（含只剩驻留项）时不渲染，避免 no-op 控件。
                级联飞离动画期间禁用防重入（与底部按钮时代的语义一致）。 -->
@@ -46,11 +47,11 @@
             @click="clearAllCascade"
           >
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M20.5 3.5 13 11" />
-              <path d="M10.9 8.9 15.1 13.1" />
-              <path d="M10.8 9.6 5.6 15.4" />
-              <path d="M12.4 11.2 8.2 17.4" />
-              <path d="M14 12.8 11 18.8" />
+              <path d="M3 6h18" />
+              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+              <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+              <path d="M10 11v6" />
+              <path d="M14 11v6" />
             </svg>
           </button>
           <button

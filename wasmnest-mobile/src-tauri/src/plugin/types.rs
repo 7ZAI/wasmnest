@@ -10,6 +10,7 @@ pub use wasmnest_wasm_core::manifest::{
 };
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// 插件来源
 #[derive(Debug, Clone, PartialEq)]
@@ -45,6 +46,11 @@ pub use wasmnest_wasm_core::manager::types::PluginLifecycleEvent;
 pub struct MobilePluginInfo {
     pub id: String,
     pub name: String,
+    /// 本地化展示名（manifest `nameI18n` 原样透传；缺省不写入前端投影）
+    ///
+    /// 移动壳按当前语言选择展示名；本字段不参与任何寻址 / 匹配。
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub name_i18n: BTreeMap<String, String>,
     pub version: String,
     pub description: String,
     pub author: String,
@@ -129,6 +135,7 @@ impl From<&LoadedPlugin> for MobilePluginInfo {
         MobilePluginInfo {
             id: p.manifest.id.clone(),
             name: p.manifest.name.clone(),
+            name_i18n: p.manifest.name_i18n.clone(),
             version: p.manifest.version.clone(),
             description: p.manifest.description.clone(),
             author: p.manifest.author.clone(),
@@ -145,5 +152,43 @@ impl From<&LoadedPlugin> for MobilePluginInfo {
             size_bytes: dir_size(std::path::Path::new(&p.extension_path)),
             installed_at: manifest_installed_at(&p.extension_path),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mobile_plugin_info_serializes_localized_name_only_when_declared() {
+        let mut info = MobilePluginInfo {
+            id: "com.wasmnest.file-transfer".to_string(),
+            name: "File Transfer".to_string(),
+            name_i18n: BTreeMap::new(),
+            version: "0.0.2".to_string(),
+            description: String::new(),
+            author: String::new(),
+            main: "index.js".to_string(),
+            plugin_type: PluginType::Full,
+            kind: PluginKind::BusinessApp,
+            permissions: Vec::new(),
+            state: PluginState::Activated,
+            contributes: PluginContributes::default(),
+            source: "apk-asset".to_string(),
+            update: None,
+            extension_path: "/tmp/file-transfer".to_string(),
+            icon: None,
+            size_bytes: 0,
+            installed_at: None,
+        };
+
+        let bare = serde_json::to_value(&info).unwrap();
+        assert!(bare.get("nameI18n").is_none());
+
+        info.name_i18n.insert("zh-CN".to_string(), "文件传输".to_string());
+        info.name_i18n.insert("en".to_string(), "File Transfer".to_string());
+        let localized = serde_json::to_value(&info).unwrap();
+        assert_eq!(localized["nameI18n"]["zh-CN"], "文件传输");
+        assert_eq!(localized["nameI18n"]["en"], "File Transfer");
     }
 }

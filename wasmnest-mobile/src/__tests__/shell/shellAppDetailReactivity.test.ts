@@ -20,7 +20,12 @@ import type { ShellApp, ShellAppSource } from '@/shell/types'
 
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 // useShellApps 直接取 i18n.global.t 落通知文案：替换为最小可调用面，避免真实 i18n 初始化
-vi.mock('@/locales', () => ({ default: { global: { t: (key: string) => key } } }))
+vi.mock('@/locales', async () => {
+  const { ref } = await import('vue')
+  return {
+    default: { global: { locale: ref('zh-CN'), fallbackLocale: 'zh-CN', t: (key: string) => key } },
+  }
+})
 vi.mock('@/shell/composables/useToast', () => ({
   useToast: () => ({ success: vi.fn(), error: vi.fn() }),
 }))

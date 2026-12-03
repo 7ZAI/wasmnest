@@ -19,6 +19,7 @@ import { readFileSync } from 'node:fs'
 const SETTINGS_FILES = [
   'src/shell/sys/SysSettingsView.vue',
   'src/shell/sys/SysAppearanceView.vue',
+  'src/shell/settings/SettingsAppPanelsSection.vue',
   'src/shell/settings/SettingsSystemSection.vue',
   'src/shell/settings/SettingsLinkCryptoSection.vue',
   'src/shell/settings/SettingsLoggingSection.vue',
@@ -51,6 +52,13 @@ describe('设置页表面 / 控件语言', () => {
         'bg-[var(--bg-card)]',
       )
     }
+  })
+
+  it('设置页「外观」入口用衣服图标（shirt），不再用月亮（theme）', () => {
+    const settings = read('src/shell/sys/SysSettingsView.vue')
+    expect(settings, '外观入口卡头的图标必须是衣服').toContain('icon="shirt"')
+    expect(settings, '打开外观按钮的图标必须是衣服').toContain('<ShellIcon name="shirt"')
+    expect(settings, '外观入口不应再出现月亮图标').not.toContain('icon="theme"')
   })
 
   it('控件只用壳共享类：开关 .shell-sw / 分段 .shell-seg / 按钮 .shell-btn', () => {

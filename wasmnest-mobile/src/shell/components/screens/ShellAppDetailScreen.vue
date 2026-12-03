@@ -156,7 +156,8 @@
       <!-- ==================== 权限 ====================
            双端同一口径（2026-11-04 与桌面端对齐）：权限随应用包声明，由宿主
            整单裁决（审批 / 加载），详情页只做只读呈现，不提供逐项开关。
-           系统服务（L1/L2）同样只读：权限随包固定，不经用户授权。 -->
+           2026-12-03 用户裁决：详情逐条展示申请过的权限，并给出用途描述
+           （与桌面端审批弹窗同口径）；系统服务（L1/L2）同样只读。 -->
       <ShellSection :title="t('shell.detail.permissions')" />
       <div class="px-4 pb-1">
         <ShellGroupCard v-if="permissionGroups.length > 0">
@@ -173,6 +174,12 @@
                 <div class="shell-type-label text-[var(--mobile-text-primary)]">
                   {{ permissionTitle(grant.key) }}
                   <code class="ml-1.5 shell-type-micro text-[var(--mobile-text-secondary)]">{{ grant.key }}</code>
+                </div>
+                <div
+                  v-if="permissionDesc(grant.key)"
+                  class="shell-type-caption text-[var(--mobile-text-secondary)]"
+                >
+                  {{ permissionDesc(grant.key) }}
                 </div>
                 <div v-if="grant.scope" class="shell-type-caption text-[var(--mobile-text-secondary)]">
                   {{ grant.scope }}
@@ -290,9 +297,10 @@
  *
  * 权限清单只读（2026-11-04 与桌面端对齐）：裁决在 Rust 端——用户安装应用
  * 整单审批 + 内容哈希钉扎，生效权限 = 批准 ∩ manifest 声明；内置应用随包受信。
- * 详情页不提供逐项开关，只呈现声明事实（词 / locked / scope）。
- * 页面只保留值、动作、命名、警告与异常；分区说明 / 条目描述等次级文字按
- * docs/frontend.md §4.4「布局自解释」不渲染。授权记录没有后端读模型，不留占位区。
+ * 详情页不提供逐项开关，只呈现声明事实（词 / 用途描述 / locked / scope）。
+ * 2026-12-03 用户裁决：权限用途描述恢复渲染，与桌面端审批展示同口径。
+ * 分区说明 / 只读提示等次级文字仍按 docs/frontend.md §4.4「布局自解释」不渲染。
+ * 授权记录没有后端读模型，不留占位区。
  */
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -302,7 +310,7 @@ import { useToast } from '../../composables/useToast'
 import { useAppUpdates, type AppUpdateState } from '../../composables/useAppUpdates'
 import { useShellApps } from '../../composables/useShellApps'
 import { useShellNavigation } from '../../composables/useShellNavigation'
-import { groupPermissions, permissionTitleKey } from '../../permissions'
+import { groupPermissions, permissionDescKey, permissionTitleKey } from '../../permissions'
 import { formatBytes, isServiceKind } from '../../utils'
 import ShellAppIcon from '../ShellAppIcon.vue'
 import ShellChip from '../ShellChip.vue'
@@ -403,6 +411,12 @@ const permissionGroups = computed(() =>
 function permissionTitle(key: string): string {
   const i18nKey = permissionTitleKey(key)
   return i18nKey ? t(i18nKey) : key
+}
+
+/** 权限用途描述：未知权限返回空串，模板按空串隐藏描述行 */
+function permissionDesc(key: string): string {
+  const i18nKey = permissionDescKey(key)
+  return i18nKey ? t(i18nKey) : ''
 }
 
 const stateLabel = computed(() => {

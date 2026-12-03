@@ -76,6 +76,73 @@ beforeEach(() => {
   shellRegistry.clearApp('com.test.app')
 })
 
+describe('插件名称透传', () => {
+  it('should_keepLocalizedNamesForShellRegistry_when_pluginInfoDeclaresThem', () => {
+    const app = toShellApp(
+      info({ state: 'loaded' }, {
+        name: 'File Transfer',
+        nameI18n: { 'zh-CN': '文件传输', en: 'File Transfer' },
+      }),
+    )
+
+    expect(app.name).toBe('File Transfer')
+    expect(app.nameI18n).toEqual({ 'zh-CN': '文件传输', en: 'File Transfer' })
+  })
+})
+
+describe('应用设置面板声明', () => {
+  it('should_mapSettingsPanel_when_manifestDeclaresIt', () => {
+    const app = toShellApp(
+      info(
+        { state: 'activated' },
+        {
+          contributes: {
+            settingsPanel: {
+              id: 'nest',
+              title: 'Nest AI 助手',
+              description: '模型供应商与对话设置',
+              order: 90,
+            },
+          },
+        },
+      ),
+    )
+
+    expect(app.contributions.settingsPanel).toEqual({
+      id: 'nest',
+      title: 'Nest AI 助手',
+      description: '模型供应商与对话设置',
+      order: 90,
+    })
+  })
+
+  it('should_dropSettingsPanel_when_declarationIsMalformed', () => {
+    const app = toShellApp(
+      info(
+        { state: 'activated' },
+        { contributes: { settingsPanel: { title: 'missing id' } } as PluginInfo['contributes'] },
+      ),
+    )
+
+    expect(app.contributions.settingsPanel).toBeUndefined()
+  })
+
+  it('should_keepSettingsPanel_when_shellRegistryProjectsApp', () => {
+    const app = toShellApp(
+      info(
+        { state: 'activated' },
+        { contributes: { settingsPanel: { id: 'nest', title: 'Nest AI 助手' } } },
+      ),
+    )
+    shellRegistry.upsertApps(PLUGIN_APP_SOURCE_ID, [app])
+
+    expect(shellRegistry.getApp('com.test.app')?.contributions.settingsPanel).toMatchObject({
+      id: 'nest',
+      title: 'Nest AI 助手',
+    })
+  })
+})
+
 describe('插件状态 → 壳运行态', () => {
   it('should_beRunning_when_pluginActivated', () => {
     expect(toShellApp(info({ state: 'activated' })).state).toBe('running')

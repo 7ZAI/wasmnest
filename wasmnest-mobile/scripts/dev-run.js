@@ -3,18 +3,20 @@
  * Dev Runner（移动端）— 先更新插件产物，再启动宿主 dev 命令
  *
  * `pnpm run tauri:android:dev` 一条命令完成：
- *   - **插件产物全量重建（默认开启）**：删 `src-tauri/resources/plugins/mobile/*` 与
- *     gen/android 生成资源里的插件目录，再跑 `plugin-build.js --fresh`（当前 apps 源码）。
- *     `--reuse` 退回旧的「WASM 缺失 / 陈旧才补建」快路径。
+ *   - **插件产物按内容指纹增量构建（默认，2026-12-01 起）**：`plugin-build.js` 逐应用
+ *     比对上一次成功构建的前端 / 后端输入指纹，只重建有变化的应用 / 半面。
+ *     `--fresh` 强制删旧产物 + 全量重建；`--reuse` 退回旧的「WASM 缺失 / 陈旧才补建」
+ *     快路径。
  *   - **插件前端热加载默认关闭**：不再起 `wasmnest-plugin build --watch`（改了 app 源码
  *     重启 dev 即生效）；需要会话内热重建时显式加 `--watch`。
  *   - 宿主 dev 进程（tauri android dev）
  * 任一子进程退出（Ctrl+C / 宿主崩溃）时统一回收全部。
  *
  * 用法：
- *   node scripts/dev-run.js              # 默认：删旧产物 + 全量重建 → tauri android dev
+ *   node scripts/dev-run.js              # 默认：按指纹增量更新 → tauri android dev
  *   node scripts/dev-run.js --watch      # 额外开启插件前端 watch（热重载）
- *   node scripts/dev-run.js --reuse      # 跳过全量重建，只补缺失/陈旧 WASM
+ *   node scripts/dev-run.js --fresh      # 强制删旧产物 + 全量重建
+ *   node scripts/dev-run.js --reuse      # 跳过指纹判定，只补缺失 / 陈旧 WASM
  *   node scripts/dev-run.js --host-cmd "<命令>"   # 覆盖宿主命令（按空格拆分）
  */
 
@@ -26,6 +28,7 @@ import { fileURLToPath } from 'node:url'
 
 import { readSharedRustManifest } from './lib/shared-rust.js'
 import { pruneStaleAndroidPluginAssets } from './lib/android-resources.js'
+import { runAndroidPrecheck } from './android-precheck.mjs'
 import { appDir } from '../../scripts/app-paths.mjs'
 
 const __filename = fileURLToPath(import.meta.url)
@@ -194,18 +197,12 @@ const PKG_MGR_CLI =
  * 应用源码自三仓拆分起住独立应用仓：`<WASMNEST_APPS_ROOT 或兄弟目录>/apps/<slug>/mobile`
  * （spec §5-E7），路径统一经 `scripts/app-paths.mjs` 解析；`--resources-dir` 用绝对路径
  * （本端资源目录），不再依赖「相对插件目录」的旧深度。
+ *
+ * 不随宿主安装包分发的 ai-chatbox（apps 开发范例，产品默认 AI 助手由 Nest 助手承担）
+ * 不在此表：默认 dev 不 watch、不补建；需要范例时用
+ * `node scripts/plugin-build.js --plugin com.wasmnest.ai-chatbox` 显式构建。
  */
 const PLUGIN_WATCH_CMDS = [
-  {
-    slug: 'ai-chatbox',
-    id: 'com.wasmnest.ai-chatbox',
-    args: [
-      resolve(ROOT, 'packages/plugin-sdk-mobile/bin/cli.js'),
-      'build', '--watch',
-      '--resources-dir', resolve(ROOT, 'src-tauri/resources/plugins/mobile'),
-    ],
-    wasmFile: 'rust/target/wasm32-unknown-unknown/release/wasmnest_plugin_ai_chatbox.wasm',
-  },
   {
     slug: 'bedcode',
     id: 'com.wasmnest.bedcode',
@@ -227,6 +224,19 @@ const PLUGIN_WATCH_CMDS = [
     wasmFile: 'rust/target/wasm32-unknown-unknown/release/wasmnest_plugin_file_transfer.wasm',
   },
   {
+    // News：双端单产物（应用级 `apps/news/rust` 共享 crate，wasm32-unknown-unknown +
+    // componentize），WASM 由 plugin-build.js 的共享 rust 分支构建。wasmFile 只被
+    // ensurePluginWasm 取 basename() 定位 resources 产物，路径不参与查找。
+    slug: 'news',
+    id: 'com.wasmnest.news',
+    args: [
+      resolve(ROOT, 'packages/plugin-sdk-mobile/bin/cli.js'),
+      'build', '--watch',
+      '--resources-dir', resolve(ROOT, 'src-tauri/resources/plugins/mobile'),
+    ],
+    wasmFile: 'target/wasm-apps/wasm32-unknown-unknown/release/wasmnest_plugin_news.wasm',
+  },
+  {
     // Monitor：只读运行指标看板，自有 rust（非共享 crate），走与其他移动插件同一条
     // watch 闭环（前端改动 → SDK CLI 重建 → resources；WASM 走 ensurePluginWasm()
     // 的缺失 / 陈旧补建，补建经 scripts/plugin-build.js 委派 SDK CLI --rust-only）。
@@ -241,6 +251,31 @@ const PLUGIN_WATCH_CMDS = [
       '--resources-dir', resolve(ROOT, 'src-tauri/resources/plugins/mobile'),
     ],
     wasmFile: 'rust/target/wasm32-unknown-unknown/release/wasmnest_plugin_monitor.wasm',
+  },
+  {
+    // Speech（服务型 wasm，L2）：工程住应用仓 `servers/` 分组，自有 rust。
+    group: 'servers',
+    slug: 'speech',
+    id: 'com.wasmnest.speech',
+    args: [
+      resolve(ROOT, 'packages/plugin-sdk-mobile/bin/cli.js'),
+      'build', '--watch',
+      '--resources-dir', resolve(ROOT, 'src-tauri/resources/plugins/mobile'),
+    ],
+    wasmFile: 'rust/target/wasm32-unknown-unknown/release/wasmnest_plugin_speech.wasm',
+  },
+  {
+    // Nest 助手（服务型 wasm，L2）：工程住应用仓 `servers/assistant`，双端单产物
+    // （共享 rust crate + componentize），构建路径同 news。
+    group: 'servers',
+    slug: 'assistant',
+    id: 'com.wasmnest.assistant',
+    args: [
+      resolve(ROOT, 'packages/plugin-sdk-mobile/bin/cli.js'),
+      'build', '--watch',
+      '--resources-dir', resolve(ROOT, 'src-tauri/resources/plugins/mobile'),
+    ],
+    wasmFile: 'target/wasm-apps/wasm32-unknown-unknown/release/wasmnest_plugin_assistant.wasm',
   },
 ]
 
@@ -511,8 +546,17 @@ await precheckAdbReverse()
 // APK 打包，宿主按两个 id 装载同名应用。每次 dev 启动前按源目录对齐一次。
 pruneStaleAndroidPluginAssets(ROOT)
 
-// 1. 插件产物更新（默认 fresh：删旧产物 → 全量重建；--reuse 时只补缺失/陈旧 WASM）
-const freshPlugins = !process.argv.includes('--reuse')
+// 1. Kotlin / Android 配置预检（内容指纹；变化时清理 Gradle 构建产物，保证 dev 用最新 Kotlin）
+try {
+  runAndroidPrecheck({ mobileRoot: ROOT })
+} catch (err) {
+  console.error(`[dev-run] ✗ Kotlin / Android 配置预检失败，不启动宿主：${err.message}`)
+  process.exit(1)
+}
+
+// 2. 插件产物更新（默认按内容指纹增量；--fresh 强制全量；--reuse 退回 mtime 补建）
+const reusePlugins = process.argv.includes('--reuse')
+const freshPlugins = process.argv.includes('--fresh') && !reusePlugins
 const watchPlugins = process.argv.includes('--watch')
 if (freshPlugins) {
   console.log('[dev-run] 插件产物：删旧 → 全量重建（plugin-build --fresh）')
@@ -524,9 +568,19 @@ if (freshPlugins) {
     console.error('[dev-run] ✗ 插件全量重建失败，不启动宿主（避免跑在旧产物上）')
     process.exit(res.status ?? 1)
   }
-} else {
+} else if (reusePlugins) {
   // --reuse：只补缺失 / 陈旧的 WASM（前端不重建，静默保持现状）
   ensurePluginWasm()
+} else {
+  console.log('[dev-run] 插件产物：按内容指纹增量构建（仅重建有变化的应用）')
+  const res = spawnSync(process.execPath, [resolve(ROOT, 'scripts/plugin-build.js'), '--incremental'], {
+    cwd: ROOT,
+    stdio: 'inherit',
+  })
+  if (res.status !== 0) {
+    console.error('[dev-run] ✗ 插件增量构建失败，不启动宿主（避免跑在旧产物上）')
+    process.exit(res.status ?? 1)
+  }
 }
 
 // 2. 插件前端 watch（默认关闭；--watch 显式开启）：先行启动，产物在宿主 resources 同步前就绪
@@ -542,16 +596,19 @@ if (watchPlugins) {
     })
   }
 } else {
-  console.log('[dev-run] 插件前端热加载（watch）已关闭（默认）：产物已在本轮启动前全量重建。')
+  console.log('[dev-run] 插件前端热加载（watch）已关闭（默认）：产物已在本轮启动前按指纹增量更新。')
   console.log('[dev-run]   改 app 源码后重启 dev 即生效；需要会话内热重建加 --watch。')
 }
 
 // 3. 宿主 dev 进程
 //    PRECHECK_DONE_ENV / PRECHECK_REUSE_ENV：告诉 beforeDevCommand 里的 plugin-precheck
-//    本次阶段已处理过插件产物，不再重复全量构建
-const hostEnv = freshPlugins
-  ? { WASMNEST_PLUGIN_PRECHECK_DONE: '1' }
-  : { WASMNEST_PLUGIN_PRECHECK_REUSE: '1' }
+//    本次阶段已处理过插件产物，不再重复构建
+const hostEnv = {
+  ...(reusePlugins
+    ? { WASMNEST_PLUGIN_PRECHECK_REUSE: '1' }
+    : { WASMNEST_PLUGIN_PRECHECK_DONE: '1' }),
+  WASMNEST_ANDROID_PRECHECK_DONE: '1',
+}
 const host = start(hostCmd[0], hostCmd[1], ROOT, hostEnv)
 host.on('exit', (code) => {
   if (!shuttingDown) {

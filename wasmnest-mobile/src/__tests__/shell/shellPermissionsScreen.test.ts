@@ -2,8 +2,10 @@
  * 权限总览：系统服务不参与授权（manifest kind L1/L2）
  *
  * 需求（2026-10-23 用户裁决）：系统服务 wasm 不需要授权，权限页的
- * 「按应用 / 按权限」两个视图、待审批分区与空态都不得出现系统服务；
- * 业务应用照常展示。
+ * 待审批分区、应用列表与空态都不得出现系统服务；业务应用照常展示。
+ *
+ * 2026-12-03 用户裁决：删除「按应用 / 按权限」视图切换，总览只保留应用清单；
+ * 点击应用行进入应用详情查看申请过的权限。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
@@ -70,19 +72,13 @@ function mountScreen() {
   })
 }
 
-function clickViewToggle(wrapper: ReturnType<typeof mountScreen>, key: string): Promise<void> {
-  const button = wrapper.findAll('button').find((b) => b.text().includes(key))
-  if (!button) throw new Error(`missing view toggle ${key}`)
-  return button.trigger('click')
-}
-
 beforeEach(() => {
   mocks.apps = ref([])
   vi.clearAllMocks()
 })
 
-describe('权限总览：系统服务不参与授权', () => {
-  it('按应用视图：系统服务不渲染，业务应用照常渲染', () => {
+describe('权限总览：仅按应用展示', () => {
+  it('系统服务不渲染，业务应用照常渲染', () => {
     mocks.apps.value = [
       app('com.wasmnest.monitor', 'Monitor', {
         kind: 'internal-business',
@@ -106,12 +102,8 @@ describe('权限总览：系统服务不参与授权', () => {
     expect(text).not.toContain('Auth Center')
   })
 
-  it('按权限视图：系统服务持有的权限词不出现，业务应用照常反查', async () => {
+  it('不渲染按应用 / 按权限视图切换', () => {
     mocks.apps.value = [
-      app('com.wasmnest.monitor', 'Monitor', {
-        kind: 'internal-business',
-        permissions: [grant('svc:only')],
-      }),
       app('com.wasmnest.bedcode', 'BedCode', {
         kind: 'business-app',
         permissions: [grant('fs:read')],
@@ -119,11 +111,27 @@ describe('权限总览：系统服务不参与授权', () => {
     ]
 
     const wrapper = mountScreen()
-    await clickViewToggle(wrapper, 'shell.permissions.viewGroups')
 
-    expect(wrapper.text()).toContain('fs:read')
-    expect(wrapper.text()).not.toContain('svc:only')
-    expect(wrapper.text()).not.toContain('Monitor')
+    expect(wrapper.find('.shell-segmented').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('shell.permissions.viewApps')
+    expect(wrapper.text()).not.toContain('shell.permissions.viewGroups')
+  })
+
+  it('点击应用行进入应用详情（申请过的权限在详情里展示）', async () => {
+    mocks.apps.value = [
+      app('com.wasmnest.bedcode', 'BedCode', {
+        kind: 'business-app',
+        permissions: [grant('fs:read')],
+      }),
+    ]
+
+    const wrapper = mountScreen()
+    const row = wrapper.findAll('button').find((b) => b.text().includes('BedCode'))
+    expect(row, '应用行必须在场').toBeDefined()
+
+    await row!.trigger('click')
+
+    expect(mocks.openDetail).toHaveBeenCalledWith('com.wasmnest.bedcode')
   })
 
   it('待审批分区：系统服务不进审批列表，业务应用照常', () => {
@@ -148,7 +156,7 @@ describe('权限总览：系统服务不参与授权', () => {
     expect(text).not.toContain('Monitor')
   })
 
-  it('只有系统服务：两个视图都落空态，不误报有可管理应用', async () => {
+  it('只有系统服务：落空态，不误报有可管理应用', () => {
     mocks.apps.value = [
       app('com.wasmnest.monitor', 'Monitor', {
         kind: 'internal-business',
@@ -159,9 +167,6 @@ describe('权限总览：系统服务不参与授权', () => {
     const wrapper = mountScreen()
     expect(wrapper.text()).toContain('mobile.plugin.noPermissions')
     expect(wrapper.text()).not.toContain('Monitor')
-
-    await clickViewToggle(wrapper, 'shell.permissions.viewGroups')
-    expect(wrapper.text()).toContain('mobile.plugin.noPermissions')
     expect(wrapper.text()).not.toContain('metrics:read')
   })
 })

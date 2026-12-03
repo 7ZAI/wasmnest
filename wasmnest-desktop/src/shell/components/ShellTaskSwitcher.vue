@@ -91,10 +91,7 @@
               <!-- 系统页卡缩略区：渐变底 + 图标（**.ts-thumb 不能挂 tone-system**：
                    tone 类带 1px 边框，渐变背景会在边框环里按 background-origin 重绘，
                    底部 1px 露出渐变起点色 = 一条彩色细线）。 -->
-              <div
-                class="ts-thumb"
-                :style="kindOf(key) === 'app' ? undefined : thumbStyle()"
-              >
+              <div class="ts-thumb" :style="kindOf(key) === 'app' ? undefined : thumbStyle()">
                 <!-- app 卡：保活实例本身（宿主搬进卡片并等比缩放；实例缺失 → 品牌卡 fallback）。
                      缩略区尺寸由解算结果直接传入（首帧即准，避免卡片带还没写成
                      `--ts-card-w` 时先按兜底三等分缩一次再跳）；容器尺寸变化仍由
@@ -107,6 +104,7 @@
                   :tone="toneOf(key)"
                   :thumb-width="thumbSize.width"
                   :thumb-height="thumbSize.height"
+                  :leaving="switchingCard === key"
                 />
                 <!-- 系统页卡：没有 app bundle，保持品牌渐变 + 36px glyph -->
                 <span v-else class="glyph-box tone-system ts-sys-glyph">
@@ -275,6 +273,15 @@ const clearingAll = ref(false)
 const ghostTimers = new Map<CardKey, number>()
 
 /**
+ * 本次打开时的卡片顺序快照。
+ *
+ * 点卡切换应用会同步触发 MRU 置顶（`cards` 重排）并收起本层；若渲染顺序直接跟随
+ * `cards`，离场渐隐期间整组卡会先瞬间换位，表现为「后台应用卡片抖一下」。顺序在
+ * 每次打开那一刻冻结，下次打开再取最新顺序（首帧由 post watcher 在同帧刷新）。
+ */
+const orderSnapshot = ref<CardKey[]>([])
+
+/**
  * 渲染清单 = 当前卡 + 关闭中的幽灵卡
  *
  * 幽灵按关闭前的卡位序号插回原位（序号相同时幽灵在前，即它原本的位置）：渐隐期间
@@ -283,9 +290,24 @@ const ghostTimers = new Map<CardKey, number>()
  */
 const renderKeys = computed<CardKey[]>(() => {
   const live = state.cards.value
-  if (ghosts.value.size === 0) return live
+  const base = orderSnapshot.value.length > 0 ? orderSnapshot.value : live
   const liveSet = new Set(live)
-  const entries = live.map((key, index) => ({ key, rank: index * 2 + 1 }))
+  const ordered: CardKey[] = []
+  const seen = new Set<CardKey>()
+  for (const key of base) {
+    if (liveSet.has(key) && !seen.has(key)) {
+      ordered.push(key)
+      seen.add(key)
+    }
+  }
+  for (const key of live) {
+    if (!seen.has(key)) {
+      ordered.push(key)
+      seen.add(key)
+    }
+  }
+  if (ghosts.value.size === 0) return ordered
+  const entries = ordered.map((key, index) => ({ key, rank: index * 2 + 1 }))
   for (const [key, ghost] of ghosts.value) {
     // 数据层还没把卡移走：活卡自己带 is-closing，不能重复渲染（v-for key 会撞）
     if (!liveSet.has(key)) entries.push({ key, rank: ghost.rank * 2 })
@@ -373,14 +395,14 @@ const bandStyle = computed<Record<string, string>>(() => {
 })
 
 /**
- * 单卡样式：入场错峰序号 + 末行不满时的显式居中位置
+ * 单卡样式：末行不满时的显式居中位置
  *
  * 网格是 6 个半列轨道、每张卡跨 2 轨；末行不满 3 张时由 `recentsCardPlacement`
  * 给出行列（末行 2 张各让半卡、1 张落在正中）。行号显式给，避免自动排布把
  * 位置漂到上一行有空格的地方。
  */
 function cardStyle(index: number): Record<string, string | number> {
-  const style: Record<string, string | number> = { '--i': index }
+  const style: Record<string, string | number> = {}
   const placement = recentsCardPlacement(index, renderKeys.value.length)
   if (placement) {
     style.gridRow = placement.row
@@ -418,7 +440,11 @@ function measureBand(): void {
   }
   // 等值短路：数值没变就不写回（否则一次「窗口没变」的 resize 也会让
   // cardSize / thumbSize 全量重算并重渲染整片卡片，F9）
-  if (next.width !== band.value.width || next.height !== band.value.height || next.gap !== band.value.gap) {
+  if (
+    next.width !== band.value.width ||
+    next.height !== band.value.height ||
+    next.gap !== band.value.gap
+  ) {
     band.value = next
     // 比例来自运行期实测的应用区（非响应式），带宽变化才需要重新取一次
     metricsTick.value += 1
@@ -503,8 +529,11 @@ function syncBandAndFocus(): void {
     restoreOriginAfterClose()
     return
   }
+  orderSnapshot.value = state.cards.value.slice()
+
   slotOriginAppId = activeAppCardId()
   switchedTo = null
+  switchingCard.value = null
   measureBand()
   observeBand()
   rootEl.value?.focus()
@@ -521,6 +550,15 @@ let slotOriginAppId: string | null = null
  * 切到别的应用时实例去向由 AppMountSlot 的 appId watcher 接管，本层不抢。
  */
 let switchedTo: CardKey | null = null
+
+/**
+ * 本次由点卡片切走的卡。
+ *
+ * 切换后 `AppMountSlot` 会立刻把目标实例搬回挂载槽，卡片缩略区会变成空盒；
+ * 层这时还在淡出，观众看到的是「卡片内容突然没了」。这张卡在点击那一刻先切回
+ * 品牌卡（实例不卸载，仍由挂载槽接管），缩略内容与层一起淡出。
+ */
+const switchingCard = ref<CardKey | null>(null)
 
 function activeAppCardId(): string | null {
   const key = state.activeCard.value
@@ -616,6 +654,9 @@ function onBackdropClick(e: MouseEvent): void {
 function switchTo(key: CardKey): void {
   // 记录切换目标：收起时据此判断实例去向（切到别的面不抢挂载槽）
   switchedTo = key
+  // 点任何一张卡都会让实例离开卡片（当前卡送回挂载槽，别的卡由挂载槽重绑），
+  // 先让这张卡切回品牌卡占位，层淡出期间不露空盒。
+  switchingCard.value = key
   state.activateCard(key)
 }
 async function closeCard(key: CardKey): Promise<void> {
@@ -786,6 +827,7 @@ function close(): void {
   gap: var(--ts-gap);
   overflow-y: auto;
   overflow-x: hidden;
+
   padding: 4px 2px 12px;
   scrollbar-width: thin;
 }
@@ -793,9 +835,12 @@ function close(): void {
 .ts-cards.is-empty {
   align-content: center;
 }
-/* 超过 2 行：改成从头排（可滚动），首行不能被居中裁到带顶之外 */
+/* 超过 2 行：改成从头排（可滚动），首行不能被居中裁到带顶之外。
+   只在这时预留滚动条槽：滚动条出现 / 消失不再反复改可用带宽（否则卡片会在
+   同一帧里跟着重新解算一次尺寸）；不滚动时不做无谓的留白。 */
 .ts-cards.is-scrolling {
   align-content: start;
+  scrollbar-gutter: stable;
 }
 
 /* 卡片：顶部信息条 + 缩略区。
@@ -833,18 +878,18 @@ function close(): void {
   border: 1px solid var(--border);
   box-shadow: var(--shadow-card);
   overflow: hidden;
-  /* 安卓 recents 观感：卡片从略小、略低处缩放上浮，逐张错峰入场 */
-  animation: ts-card-in var(--motion-duration-slow) var(--motion-ease) backwards;
-  animation-delay: calc(var(--i, 0) * 45ms);
+  /* 卡片不做逐张入场动画：卡片尺寸由卡片带实测后写回，逐张错峰会让
+     尺寸校正落在动画中间，读成「卡片抖一下」。整层淡入已经足够表达出现。 */
   transition:
-    transform var(--motion-duration-base) var(--motion-ease),
     box-shadow var(--motion-duration-base) var(--motion-ease),
     background-color var(--motion-duration-base) var(--motion-ease);
 }
-/* 悬停只抬升卡片，不再把边框染成主色（warm 色板下主色近黑 = 黑框）。 */
-.ts-card:hover {
-  transform: translateY(-3px);
-  box-shadow: var(--shadow-card-hover);
+/* 悬停只抬升阴影，不再平移卡片：位移会让整片卡片在指针移动时跟着动，
+   与「后台应用卡片」这种静态浏览面不匹配，也容易和层动画叠加。 */
+@media (hover: hover) and (pointer: fine) {
+  .ts-card:hover {
+    box-shadow: var(--shadow-card-hover);
+  }
 }
 /* 选中态：信息条用固定黑底 + 反白文字（不随明暗主题反转），
    不画描边、也不压勾章；缩略图保持完整可见。 */
@@ -913,6 +958,10 @@ function close(): void {
   padding: 9px 44px 9px 12px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-card);
+  /* 切换当前卡时黑底 / 反白在离场淡出期间瞬时翻转会闪一下；让它跟着层一起淡。 */
+  transition:
+    background-color var(--motion-duration-fast) var(--motion-ease),
+    border-color var(--motion-duration-fast) var(--motion-ease);
 }
 .ts-nm {
   flex: 1;
@@ -920,6 +969,7 @@ function close(): void {
   font-size: calc(12.5px * var(--ui-scale));
   font-weight: 600;
   color: var(--text-primary);
+  transition: color var(--motion-duration-fast) var(--motion-ease);
 }
 
 .ts-card-x {
@@ -982,24 +1032,21 @@ function close(): void {
   text-align: center;
 }
 
-@keyframes ts-card-in {
-  from {
-    opacity: 0;
-    transform: scale(0.82) translateY(26px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
 .ts-fade-enter-active,
 .ts-fade-leave-active {
   transition: opacity var(--motion-duration-fast) var(--motion-ease);
 }
+/* 出现时卡片带整体上浮一点：只动一个容器，不逐卡编排。卡片数量、尺寸变化
+   都发生在带内，不会让每张卡的入场进度与布局写回互相追赶。 */
+.ts-fade-enter-active .ts-cards {
+  transition: transform 180ms var(--motion-ease);
+}
 .ts-fade-enter-from,
 .ts-fade-leave-to {
   opacity: 0;
+}
+.ts-fade-enter-from .ts-cards {
+  transform: translateY(10px);
 }
 /* ==================== 关闭渐隐（单关 / 全关 两种语义） ==================== */
 /* 单关：只有这一张原地淡出，其余卡不动。强减速曲线让前 1/3 时长就落掉大部分
@@ -1033,24 +1080,11 @@ function close(): void {
   }
 }
 
-/* 退出：卡片随全屏层一起轻微缩回（反向的 recents 缩放），
-   先关掉入场 animation，避免它盖住 leave 过渡的 transform。 */
-.ts-fade-leave-active .ts-card {
-  animation: none;
-  transition:
-    transform var(--motion-duration-fast) var(--motion-ease-in),
-    opacity var(--motion-duration-fast) var(--motion-ease-in);
-}
-.ts-fade-leave-to .ts-card {
-  transform: scale(0.92) translateY(10px);
-  opacity: 0;
-}
+/* 退出：整层一次淡出，卡片保持静止（不再各自缩小 / 下沉）。切换卡片时
+   目标卡的实例会被挂载槽同步搬走，逐卡动画只会把这次内容变化放大成抖动。 */
 
 /* 多任务层 Teleport 到 body，壳根的统一 reduced-motion 规则够不到这里 */
 @media (prefers-reduced-motion: reduce) {
-  .ts-card {
-    animation: none;
-  }
   /* 关闭渐隐同样收敛为瞬时：只保留状态变化，不做位移 / 缩放，也不等交错延迟
      （delay 是内联 style，只有 !important 压得住它） */
   .ts-card.is-closing {
@@ -1062,8 +1096,10 @@ function close(): void {
     animation: none;
   }
   .ts-fade-enter-active,
-  .ts-fade-leave-active,
-  .ts-fade-leave-active .ts-card {
+  .ts-fade-leave-active {
+    transition-duration: 0.01ms;
+  }
+  .ts-fade-enter-active .ts-cards {
     transition-duration: 0.01ms;
   }
 }

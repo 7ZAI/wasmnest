@@ -14,6 +14,12 @@ export const SYS_PAGES: ReadonlyArray<{
   icon: string
 }> = [
   { id: 'apps', nameKey: 'shell.sys.apps.name', descKey: 'shell.sys.apps.desc', icon: 'grid' },
+  {
+    id: 'services',
+    nameKey: 'shell.sys.services.name',
+    descKey: 'shell.sys.services.desc',
+    icon: 'server',
+  },
   { id: 'perms', nameKey: 'shell.sys.perms.name', descKey: 'shell.sys.perms.desc', icon: 'shield' },
   {
     id: 'settings',
@@ -41,13 +47,52 @@ export const SYS_SUB_PAGES: Readonly<
   'settings/appearance': {
     nameKey: 'shell.sys.appearance.name',
     descKey: 'shell.sys.appearance.desc',
-    icon: 'theme',
+    icon: 'shirt',
   },
   'settings/shortcuts': {
     nameKey: 'shell.sys.shortcuts.name',
     descKey: 'shell.sys.shortcuts.desc',
     icon: 'bolt',
   },
+}
+
+/**
+ * 应用设置二级页的子段前缀：`settings/app-<appId>`。
+ *
+ * 应用设置面板不进首设置页正文，与「外观」「快捷键」同构：首设置页只留入口卡，
+ * 面板内容在二级页渲染。子段带 appId 保证多个应用的面板路由互不冲突。
+ */
+const APP_SETTINGS_SUB_PREFIX = 'app-'
+
+/** 应用设置面板二级页的子段（如 `app-com.wasmnest.assistant`） */
+export function appSettingsSub(appId: string): string {
+  return `${APP_SETTINGS_SUB_PREFIX}${appId}`
+}
+
+/** 二级页子段 → 应用 id；不是应用设置子段或应用 id 为空时返回 null */
+export function appIdOfAppSettingsSub(sub: string | undefined): string | null {
+  if (!sub || !sub.startsWith(APP_SETTINGS_SUB_PREFIX)) return null
+  const appId = sub.slice(APP_SETTINGS_SUB_PREFIX.length)
+  return appId === '' ? null : appId
+}
+
+/**
+ * 系统页二级页 → 父页路由（平台返回键与页头返回按钮共用同一判据）。
+ *
+ * 认两类二级页：{@link SYS_SUB_PAGES} 里登记的系统页，以及设置页下的应用设置
+ * 面板页（`settings/app-<appId>`）。未登记的子段视为不可回父页，页头不显示返回、
+ * 平台返回键也不进入二级页分支——两处入口对「能不能退」的判断必须同源。
+ *
+ * @returns 父页路由（如 `/sys/settings`）；不是二级页时返回 null
+ */
+export function sysParentRouteOf(path: string): string | null {
+  const match = /^\/sys\/([^/]+)\/([^/?#]+)\/?$/.exec(path)
+  if (!match) return null
+  const pageId = match[1]
+  const sub = match[2]
+  if (SYS_SUB_PAGES[`${pageId}/${sub}`]) return `/sys/${pageId}`
+  if (pageId === 'settings' && appIdOfAppSettingsSub(sub)) return `/sys/${pageId}`
+  return null
 }
 
 // ==================== 卡片键 ====================

@@ -8,41 +8,55 @@
  *   - 裸 `tauri dev`（`pnpm run tauri -- dev` / `cargo tauri dev`）：tauri.conf.json
  *     `beforeDevCommand` 串入本脚本，宿主 cargo build 前先跑。
  *
- * **默认 fresh（2026-11-11 用户裁决）**：每次 dev 启动都「先删旧产物、再全量重建」
- * （见 `runPluginPrecheck({ fresh })`），不依赖 mtime 增量判据——dev 期看到的永远是
- * 当前 apps 源码构建出来的产物。`--reuse` / env `WASMNEST_PLUGIN_PRECHECK_REUSE=1`
- * 退回旧的陈旧补齐路径（快）。
+ * **默认增量（2026-12-01 用户裁决）**：每个插件按构建输入内容指纹判断前端 / 后端
+ * 是否变化，只重建变化的半面；未变化且产物在场时跳过（见 `ensurePluginBuilds`）。
+ * 缓存落 `wasmnest-desktop/.wasmnest-build-cache.json`，记录上一次成功构建后的指纹。
+ * 显式 `--fresh` 才「先删旧产物、再全量重建」；`--reuse` / env
+ * `WASMNEST_PLUGIN_PRECHECK_REUSE=1` 退回旧的 mtime 陈旧补齐（快，但不读内容指纹）。
  *
- * 两条路径相遇时（dev-run.js 内联 + beforeDevCommand）不重复全量重建：dev-run 给宿主
- * 子进程注入 `WASMNEST_PLUGIN_PRECHECK_DONE=1`，beforeDevCommand 内那只做陈旧补齐。
+ * 两条路径相遇时（dev-run.js 内联 + beforeDevCommand）不重复构建：dev-run 给宿主
+ * 子进程注入 `WASMNEST_PLUGIN_PRECHECK_DONE=1`，beforeDevCommand 内那只做增量复核。
  *
- * fresh 之后仍是预检四步（顺序与 dev-run.js 原内联实现一致）：
- *   1. ensurePluginWasm    各插件 WASM 缺失 / Rust 源码（端 rust/ + 应用级 ../rust/
- *                          + SDK rust/）比产物新 → 补建（`--rust-only` 或全量）
- *   2. ensurePluginFrontends 前端挂载包缺失 / 源码比产物新 → 宿主启动前预重建
- *                          （避免启动后 watch 首次构建写 resources 触发宿主重启）
- *   3. ensurePluginManifests 产物 plugin.json 的 wasmHash 基线对齐（幂等）
- *   4. pruneStalePluginDirs 剪掉不在当前注册表里的产物目录（ADR 0056 改名后的
+ * 增量模式步骤（顺序与旧内联实现一致）：
+ *   1. ensurePluginBuilds  逐插件比对前端 / 后端输入指纹与产物存在性：
+ *                          - 两边都变 → 全量构建；
+ *                          - 仅前端变 → `--frontend-only`；
+ *                          - 仅后端变 → `--rust-only`；
+ *                          - 未变且产物在场 → 跳过。
+ * `skipWatch` 只表示「不注册运行时前端 watch」，不跳过启动前预检：无 watch 的插件
+ * （bedcode）同样在宿主启动前按前端指纹补建，避免运行期写产物触发宿主重启。
+ *   2. ensurePluginManifests 产物 plugin.json 的 wasmHash 基线对齐（幂等）
+ *   3. pruneStalePluginDirs 剪掉不在当前注册表里的产物目录（ADR 0056 改名后的
  *                          幽灵应用清理，fail-visible 打印被删路径）
  *
  * 补建失败 fail-fast（exit 非 0）：宿主起来也只会报加载失败，早停给手动指引更可排查。
  *
  * 用法：
  *   node scripts/plugin-precheck.mjs        # 直接执行（tauri beforeDevCommand 用）
+ *   node scripts/plugin-precheck.mjs --fresh   # 强制删旧产物 + 全量重建
+ *   node scripts/plugin-precheck.mjs --reuse   # 退回 mtime 陈旧补齐
  *   import { runPluginPrecheck } from './plugin-precheck.js'   # dev-run.js 复用
  *
- * 可测性（src/__tests__/scripts/pluginPrecheck.test.ts）：四步与陈旧判定全部导出并
- * 接受可选 `deps` 注入（插件表 / 产物根 / 应用目录解析 / SDK 根 / 构建执行器 / 退出）。
- * 不注入 = 生产默认（真实注册表 + 真实 spawn 构建 + process.exit）；测试注入记录器
- * 在真实临时目录上跑行为断言，绝不触发真实构建。
+ * 可测性（src/__tests__/scripts/pluginPrecheck.test.ts）：增量判定 / 构建编排 / 缓存
+ * 读写全部导出并接受可选 `deps` 注入（插件表 / 产物根 / 应用目录解析 / SDK 根 /
+ * 构建执行器 / 退出）。不注入 = 生产默认（真实注册表 + 真实 spawn 构建 + process.exit）；
+ * 测试注入记录器在真实临时目录上跑行为断言，绝不触发真实构建。
  */
 import { spawnSync } from 'node:child_process'
 import { readFileSync, existsSync, readdirSync, statSync, mkdirSync, rmSync } from 'node:fs'
 import { resolve, basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { appDir, hasAppDir } from '../../scripts/app-paths.mjs'
+import {
+  computePluginFingerprint,
+  loadBuildCache,
+  recordBuildCache,
+  saveBuildCache,
+} from '../../scripts/build-fingerprint.mjs'
 // plugin-watch 随桌面 SDK 发布（应用侧从包名导入）；宿主 dev 反向引 SDK 内同一份实现
 import { syncArtifactManifest } from '../packages/plugin-sdk-desktop/bin/plugin-watch.js'
+import { generateManifest } from '../packages/plugin-sdk-desktop/bin/manifest-gen.js'
+import { validateManifest } from '../packages/plugin-sdk-desktop/bin/manifest-validate.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
@@ -61,17 +75,11 @@ const ROOT = resolve(__dirname, '..')
  */
 export const PLUGIN_WATCH_CMDS = [
   {
-    slug: 'ai-chatbox',
-    id: 'com.wasmnest.ai-chatbox',
-    args: ['scripts/build.js', '--watch'],
-    // 票 03 起桌面插件统一 wasm32-wasip3（cdylib 直出 Component，免 componentize）
-    wasmFile: 'rust/target/wasm32-wasip3/release/wasmnest_plugin_ai_chatbox.wasm',
-  },
-  {
-    // bedcode（bedcode）：前端挂载包在 dev 期**不参与 watch**——它的整包
-    // 构建最重（实测 ~20s），且每次写入 resources 都会让宿主重启一次。改了它的 UI
-    // 请单独重建：`pnpm run plugins:build` 或该目录 `node scripts/build.js --frontend-only`。
-    // 条目保留只为 ensurePluginWasm 的 WASM 缺失/陈旧补建（Rust 侧自启照旧）。
+
+    // bedcode：`skipWatch` 只表示 dev 期**不注册运行时前端 watch**（不随保存热更，
+    // 避免每次写 resources 都触发宿主重启）；启动前的指纹增量预检仍覆盖前端，
+    // 前端有改动会在宿主起来前用 `--frontend-only` 重建一次。整包构建最重
+    // （实测 ~20s），只在前端指纹变化时支付。
     slug: 'bedcode',
     id: 'com.wasmnest.bedcode',
     args: [],
@@ -92,6 +100,14 @@ export const PLUGIN_WATCH_CMDS = [
     wasmFile: 'target/wasm-apps/wasm32-unknown-unknown/release/wasmnest_plugin_file_transfer.wasm',
   },
   {
+    // news：双端单产物（与 file-transfer 同形态，Rust 全在应用级 `apps/news/rust`），
+    // 本端同样走 wasm32-unknown-unknown + componentize。
+    slug: 'news',
+    id: 'com.wasmnest.news',
+    args: ['scripts/build.js', '--watch'],
+    wasmFile: 'target/wasm-apps/wasm32-unknown-unknown/release/wasmnest_plugin_news.wasm',
+  },
+  {
     // Monitor：系统服务（L2），工程住应用仓 `servers/` 分组；只读指标看板，
     // 前端与 Rust 都轻，走与其他应用同一条 watch 闭环。
     group: 'servers',
@@ -99,6 +115,15 @@ export const PLUGIN_WATCH_CMDS = [
     id: 'com.wasmnest.monitor',
     args: ['scripts/build.js', '--watch'],
     wasmFile: 'rust/target/wasm32-wasip3/release/wasmnest_plugin_monitor.wasm',
+  },
+  {
+    // Speech（服务型 wasm，L2）：工程住应用仓 `servers/` 分组。设置 / 记录 / 诊断页
+    // 与其它应用同一条 watch 闭环；本地推理在宿主 host-stt，不走前端构建。
+    group: 'servers',
+    slug: 'speech',
+    id: 'com.wasmnest.speech',
+    args: ['scripts/build.js', '--watch'],
+    wasmFile: 'rust/target/wasm32-wasip3/release/wasmnest_plugin_speech.wasm',
   },
   {
     // Auth Center（服务型 wasm，L2）：工程住应用仓 `servers/` 分组。页面轻
@@ -117,6 +142,16 @@ export const PLUGIN_WATCH_CMDS = [
     id: 'com.wasmnest.net-config',
     args: ['scripts/build.js', '--watch'],
     wasmFile: 'rust/target/wasm32-wasip3/release/wasmnest_plugin_net_config.wasm',
+  },
+  {
+    // Nest 助手（系统级个人助手，L2 内部业务）：工程住应用仓 `servers/assistant`。
+    // 双端单产物（共享 rust crate + 组件化），产物落应用仓的 wasm 应用共享 target
+    // （与 file-transfer 同口径）；本字段只被 `ensurePluginWasm` 取 basename 定位。
+    group: 'servers',
+    slug: 'assistant',
+    id: 'com.wasmnest.assistant',
+    args: ['scripts/build.js', '--watch'],
+    wasmFile: 'target/wasm-apps/wasm32-unknown-unknown/release/wasmnest_plugin_assistant.wasm',
   },
   {
     // Lanbitou（Markdown 记事本）：业务应用，工程住应用仓 `apps/lanbitou`。
@@ -143,6 +178,9 @@ const RUNTIME_RESOURCES_BASE = resolve(ROOT, 'src-tauri/target/debug/resources/p
  * 作为可注入依赖的默认值存在：前端判据取其 `src/`，WASM 判据取其 `rust/`。
  */
 const DEFAULT_SDK_ROOT = resolve(ROOT, 'packages/plugin-sdk-desktop')
+
+/** 增量构建缓存：每个插件上一次成功构建后的前端 / 后端输入指纹 */
+const BUILD_CACHE_FILE = resolve(ROOT, '.wasmnest-build-cache.json')
 
 /**
  * 剪掉不属于当前注册表的插件产物目录。
@@ -283,7 +321,7 @@ function latestSourceMtime(root) {
   return latest
 }
 
-// ==================== 预检四步 ====================
+// ==================== 预检各步 ====================
 
 // ---- 可注入依赖的默认实现（不注入 = 生产行为；测试注入替身见 pluginPrecheck.test.ts） ----
 
@@ -300,6 +338,25 @@ function defaultRunBuild(script, cwd) {
 /** 补建失败 fail-fast（测试注入记录器 / 抛错替身，不真杀测试进程） */
 function defaultExit(code) {
   process.exit(code)
+}
+
+/**
+ * 构建前按源码自动填充 / 校验 plugin.json（与 plugin-build.js 同一口径）。
+ *
+ * 增量路径不能省这一步：fresh 全量构建会走 plugin-build.js，而只重建变化半面
+ * 直接调 app build.js；若源码新增命令 / 权限但源清单未同步，产物会缺声明。
+ */
+function defaultPrepareManifest(pluginRoot) {
+  const { changed, report } = generateManifest(pluginRoot)
+  if (changed) {
+    console.log('[plugin-precheck] plugin.json 已根据源码自动填充:')
+    for (const line of report) console.log(`  ${line}`)
+  }
+  const validation = validateManifest(pluginRoot)
+  for (const warning of validation.warnings) console.warn(`[plugin-precheck] manifest ⚠ ${warning}`)
+  if (validation.errors.length) {
+    throw new Error(`plugin.json 校验失败（${validation.errors.length} 个错误）：${validation.errors.join('；')}`)
+  }
 }
 
 // ==================== fresh：删旧 → 全量重建 ====================
@@ -439,8 +496,9 @@ export function ensurePluginFrontends(deps = {}) {
     exit = defaultExit,
   } = deps
   for (const { group, slug, id, skipWatch } of plugins) {
-    // 只处理「有前端 watch」的插件：启动后的二次加载正是它们的首次构建触发宿主重启；
-    // 无 watch 的（bedcode）启动后不会再写 resources，不存在重启风险，且其整包构建较重
+    // 只处理注册了运行时前端 watch 的插件：启动后的二次加载正是它们的首次构建
+    // 触发宿主重启。无 watch 的 bedcode 不在运行期写 resources；它的前端由启动前
+    // `ensurePluginBuilds` 按指纹补齐，不走这里。
     if (skipWatch) continue
     const pluginRoot = appDirOf(slug, group)
     const bundleDest = resolve(resourcesBase, id, 'index.js')
@@ -461,6 +519,174 @@ export function ensurePluginFrontends(deps = {}) {
       exit(res.status ?? 1)
     }
   }
+}
+
+/**
+ * 增量构建：按内容指纹逐插件判断前端 / 后端是否需要重建。
+ *
+ * 判定顺序：
+ *   1. 产物缺失 → 对应半面必建；
+ *   2. 无缓存条目（首次启用增量 / 缓存被删）→ 保守重建一次，建立基线；
+ *   3. 指纹变化 → 只重建变化的半面；
+ *   4. 前后端都未变且产物在场 → 跳过。
+ *
+ * `skipWatch` 只关闭运行期前端 watch，不跳过启动前预检：前端仍按指纹判定并可用
+ * `--frontend-only` 重建；后端需构建且 `dist/` 缺失时例外回退全量（与旧
+ * ensurePluginWasm 的 WASM 补建一致）。
+ *
+ * 仅后端变化但应用 `dist/` 不在场时升级为全量构建：桌面 `build.js --rust-only`
+ * 会清空产物目录并从 `dist/` 复制前端产物，缺 dist 时前端产物会丢失（部分插件直接失败）。
+ *
+ * 每次成功构建后立即写缓存，并对该插件的 `target/debug/resources` 运行时副本
+ * 做一次删除：`tauri dev` 的资源复制是增量的，旧副本里的已删文件不会自动消失。
+ */
+export function ensurePluginBuilds(deps = {}) {
+  const {
+    plugins = PLUGIN_WATCH_CMDS,
+    resourcesBase = RESOURCES_BASE,
+    runtimeResourcesBase = RUNTIME_RESOURCES_BASE,
+    appDirOf = defaultAppDirOf,
+    hasApp = (slug, group) => hasAppDir(slug, 'desktop', { group }),
+    sdkRoot = DEFAULT_SDK_ROOT,
+    cacheFile = BUILD_CACHE_FILE,
+    runBuild = defaultRunBuild,
+    exit = defaultExit,
+    fingerprintsFor = computePluginFingerprint,
+    prepareManifest = defaultPrepareManifest,
+    removeRuntimeCopy = (target) => rmSync(target, { recursive: true, force: true }),
+  } = deps
+  const cache = loadBuildCache(cacheFile)
+  let built = 0
+  let skipped = 0
+
+  for (const { group, slug, id } of plugins) {
+    if (!hasApp(slug, group)) {
+      console.warn(`[plugin-precheck] ⚠ 应用目录不存在，跳过增量判定：${slug}`)
+      continue
+    }
+    const pluginRoot = appDirOf(slug, group)
+
+    let manifest
+    try {
+      manifest = JSON.parse(readFileSync(resolve(pluginRoot, 'plugin.json'), 'utf-8'))
+    } catch (e) {
+      console.error(`[plugin-precheck] ✗ 读取插件清单失败（${slug}）：${e.message}`)
+      exit(1)
+      return { built, skipped }
+    }
+    const hasBackend =
+      Boolean(manifest.rustLibrary) &&
+      (manifest.pluginType === undefined || manifest.pluginType === 'full' || manifest.pluginType === 'backend')
+    const fingerprint = fingerprintsFor({ appRoot: pluginRoot, end: 'desktop', sdkRoot })
+    const cached = cache.plugins?.[id]
+    const frontendArtifact = resolve(resourcesBase, id, manifest.main || 'index.js')
+    const backendArtifact = hasBackend ? resolve(resourcesBase, id, `${manifest.rustLibrary}.wasm`) : null
+
+    // 前端预检对所有条目生效（含无 watch 的 bedcode）：skipWatch 只关闭运行期 watch，
+    // 启动前仍应补齐前端产物——否则源码变了宿主却继续加载旧挂载包。
+    const frontendReasons = []
+    if (!existsSync(frontendArtifact)) frontendReasons.push('前端产物缺失')
+    else if (!cached) frontendReasons.push('前端无构建基线')
+    else if (cached.frontend !== fingerprint.frontend) frontendReasons.push('前端输入变化')
+
+    const backendReasons = []
+    if (hasBackend) {
+      if (!existsSync(backendArtifact)) backendReasons.push('后端产物缺失')
+      else if (!cached) backendReasons.push('后端无构建基线')
+      else if (cached.backend !== fingerprint.backend) backendReasons.push('后端输入变化')
+    }
+
+    let frontendStale = frontendReasons.length > 0
+    let backendStale = backendReasons.length > 0
+    // 后端构建会清空产物目录并复制 dist 前端产物，缺 dist 时只能全量
+    // （与旧 ensurePluginWasm 的「全新目录 → 全量一次」一致）。
+    if (
+      backendStale &&
+      !frontendStale &&
+      !existsSync(resolve(pluginRoot, 'dist', manifest.main || 'index.js'))
+    ) {
+      frontendStale = true
+      frontendReasons.push('dist 缺失（后端构建需全量）')
+    }
+
+    if (!frontendStale && !backendStale) {
+      console.log(`[plugin-precheck] ↷ 跳过 ${slug}（前端 / 后端输入均未变化）`)
+      skipped++
+      continue
+    }
+
+    // 只在确实需要构建时做清单自动填充 / 校验（跳过路径不承担全量扫描成本）
+    try {
+      prepareManifest(pluginRoot)
+    } catch (e) {
+      console.error(`[plugin-precheck] ✗ 插件清单准备失败（${slug}）：${e.message}`)
+      exit(1)
+      return { built, skipped }
+    }
+
+    const reasons = [...frontendReasons, ...backendReasons].join('；')
+    console.log(`[plugin-precheck] ⚙ 重建 ${slug}（${reasons}）`)
+    let script
+    if (frontendStale && backendStale) {
+      console.log(`[plugin-precheck]   范围：前端 + 后端（全量）`)
+      script = ['scripts/build.js', '--out', resourcesBase]
+    } else if (frontendStale) {
+      console.log('[plugin-precheck]   范围：仅前端')
+      script = ['scripts/build.js', '--frontend-only', '--out', resourcesBase]
+    } else {
+      console.log('[plugin-precheck]   范围：仅后端')
+      script = ['scripts/build.js', '--rust-only', '--out', resourcesBase]
+    }
+
+    const res = runBuild(script, pluginRoot)
+    if (res.status !== 0) {
+      console.error(`[plugin-precheck] ✗ 插件构建失败（${slug}）。请手动执行后重试：`)
+      console.error(`[plugin-precheck]   cd ${pluginRoot} && node scripts/build.js ${script.slice(1).join(' ')}`)
+      exit(res.status ?? 1)
+      return { built, skipped }
+    }
+
+    recordBuildCache(
+      cache,
+      id,
+      fingerprintsFor({ appRoot: pluginRoot, end: 'desktop', sdkRoot }),
+    )
+    saveBuildCache(cacheFile, cache)
+    const runtimeCopy = resolve(runtimeResourcesBase, id)
+    if (existsSync(runtimeCopy)) {
+      try {
+        removeRuntimeCopy(runtimeCopy)
+        console.log(`[plugin-precheck]   已移除旧运行时副本：${runtimeCopy}`)
+      } catch (e) {
+        console.warn(`[plugin-precheck]   ⚠ 旧运行时副本删除失败（下次启动可能仍加载旧文件）：${e.message}`)
+      }
+    }
+    built++
+  }
+
+  console.log(`[plugin-precheck] 增量构建完成：重建 ${built} 个，跳过 ${skipped} 个`)
+  return { built, skipped }
+}
+
+/**
+ * 全量重建后刷新所有插件的构建缓存基线（下一次 dev 启动即可直接跳过）。
+ */
+export function refreshBuildCache(deps = {}) {
+  const {
+    plugins = PLUGIN_WATCH_CMDS,
+    appDirOf = defaultAppDirOf,
+    hasApp = (slug, group) => hasAppDir(slug, 'desktop', { group }),
+    sdkRoot = DEFAULT_SDK_ROOT,
+    cacheFile = BUILD_CACHE_FILE,
+    fingerprintsFor = computePluginFingerprint,
+  } = deps
+  const cache = loadBuildCache(cacheFile)
+  for (const { group, slug, id } of plugins) {
+    if (!hasApp(slug, group)) continue
+    const pluginRoot = appDirOf(slug, group)
+    recordBuildCache(cache, id, fingerprintsFor({ appRoot: pluginRoot, end: 'desktop', sdkRoot }))
+  }
+  saveBuildCache(cacheFile, cache)
 }
 
 /**
@@ -508,20 +734,27 @@ export function ensurePluginManifests(deps = {}) {
 // ==================== 统一入口 ====================
 
 /**
- * 跑完整插件产物预检（顺序 = 原 dev-run.js 内联实现：WASM 补建 → 前端预重建 →
- * 清单基线 → 退役产物清理）。幂等：产物全部最新时无副作用，秒过。
+ * 跑完整插件产物预检。
  *
- * `deps` 透传给四步（生产不注入 = 真实注册表 / 真实构建；测试注入替身后可在
- * 临时目录上断言四步**顺序**与各自行为，见 pluginPrecheck.test.ts）。
- * 返回每个插件最终状态（供调试/日志）；预检失败（补建 exit≠0）直接 process.exit。
+ * - 默认（`fingerprint !== false`）：内容指纹增量构建（只重建变化的前端 / 后端）；
+ * - `fingerprint: false`：旧 mtime 陈旧补齐路径（`--reuse` 兼容）；
+ * - `fresh: true`：删旧产物 + 全量重建，并刷新构建缓存基线。
+ *
+ * 收尾固定执行清单基线与退役产物清理。幂等：产物全部最新时无副作用，秒过。
+ * `deps` 透传给各步（生产不注入 = 真实注册表 / 真实构建；测试注入替身后可在
+ * 临时目录上断言各步行为与顺序，见 pluginPrecheck.test.ts）。
  */
-export function runPluginPrecheck({ fresh = false, ...deps } = {}) {
+export function runPluginPrecheck({ fresh = false, fingerprint = true, ...deps } = {}) {
   if (fresh) {
     cleanPluginArtifacts(deps)
     rebuildAllPluginArtifacts(deps)
+    refreshBuildCache(deps)
+  } else if (fingerprint) {
+    ensurePluginBuilds(deps)
+  } else {
+    ensurePluginWasm(deps)
+    ensurePluginFrontends(deps)
   }
-  ensurePluginWasm(deps)
-  ensurePluginFrontends(deps)
   ensurePluginManifests(deps)
   pruneStalePluginDirs(deps)
   return PLUGIN_WATCH_CMDS.map(({ group, slug, id }) => ({ group, slug, id }))
@@ -529,27 +762,33 @@ export function runPluginPrecheck({ fresh = false, ...deps } = {}) {
 
 // ==================== CLI 直执行（tauri.conf.json beforeDevCommand） ====================
 
-/** 跨进程「本次 dev 已做过 fresh 重建」标记（dev-run.js 写进宿主子进程 env） */
+/** 跨进程「本次 dev 已做过插件产物更新」标记（dev-run.js 写进宿主子进程 env） */
 export const PRECHECK_DONE_ENV = 'WASMNEST_PLUGIN_PRECHECK_DONE'
-/** 显式退回陈旧补齐（不做全量重建）的 env 开关 */
+/** 显式退回陈旧补齐（不读内容指纹）的 env 开关 */
 export const PRECHECK_REUSE_ENV = 'WASMNEST_PLUGIN_PRECHECK_REUSE'
 
 if (process.argv[1] && resolve(process.argv[1]) === __filename) {
-  // 默认 fresh：每次 dev 启动都删旧产物 + 全量重建（2026-11-11 用户裁决）。
-  // 两种情况退回陈旧补齐：--reuse / PRECHECK_REUSE_ENV（快路径），
-  // 或 dev-run 已经重建过（PRECHECK_DONE_ENV，避免一次 tauri:dev 连做两遍全量构建）。
+  // 默认增量：按构建输入内容指纹只重建变化的应用（2026-12-01 用户裁决）。
+  // --fresh 强制删旧产物 + 全量重建；--reuse / REUSE_ENV 退回 mtime 陈旧补齐。
+  // dev-run 已完成本轮构建时（DONE_ENV），这里仍做一次增量复核（幂等，命中缓存秒过）。
   const reuse = process.argv.includes('--reuse') || process.env[PRECHECK_REUSE_ENV] === '1'
   const done = process.env[PRECHECK_DONE_ENV] === '1'
-  const fresh = !reuse && !done
+  // --reuse / 上一阶段已完成（done）优先：与 dev-run.js 的 `--fresh && !--reuse`
+  // 口径一致，避免日志说「跳过指纹」而实际又做一遍全量重建。
+  const fresh = !reuse && !done && process.argv.includes('--fresh')
   if (done) {
-    console.log('[plugin-precheck] dev-run 已完成插件全量重建，这里只做陈旧补齐')
+    console.log('[plugin-precheck] dev-run 已完成插件产物更新，这里做增量复核')
   } else if (reuse) {
-    console.log('[plugin-precheck] --reuse / WASMNEST_PLUGIN_PRECHECK_REUSE=1：跳过全量重建，只补陈旧产物')
+    console.log('[plugin-precheck] --reuse / WASMNEST_PLUGIN_PRECHECK_REUSE=1：跳过内容指纹判定，只补 mtime 陈旧产物')
+  } else if (fresh) {
+    console.log('[plugin-precheck] --fresh：删旧产物 + 全量重建')
   }
-  runPluginPrecheck({ fresh })
+  runPluginPrecheck({ fresh, fingerprint: !reuse })
   console.log(
     fresh
       ? '[plugin-precheck] 插件产物已删旧重建（全部为当前源码构建产物）'
-      : '[plugin-precheck] 插件产物预检完成（陈旧补齐，未全量重建）',
+      : reuse
+        ? '[plugin-precheck] 插件产物预检完成（mtime 陈旧补齐）'
+        : '[plugin-precheck] 插件产物增量预检完成（仅重建有变更的应用）',
   )
 }

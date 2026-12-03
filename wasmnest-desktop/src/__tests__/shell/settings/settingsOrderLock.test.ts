@@ -89,6 +89,7 @@ const EXPECTED_ORDER = [
   'shell.settings.appearanceEntry.title', // 外观入口（样式调整项在二级页）
   'shell.settings.shortcutsEntry.title', // 快捷键入口（录制 / 恢复在二级页，2026-10-28）
   'shell.settings.nav.title', // 导航（悬浮导航开关，2026-10-28）
+  'APP_SETTINGS', // SettingsAppPanelsSection（应用设置模块区域）
   'SYSTEM', // SettingsSystemSection（系统设置，动态扩展项也渲染在此卡内）
   'LINKCRYPTO', // SettingsLinkCryptoSection（宿主只读审计：应用策略 + 指纹）
   'LOGGING', // SettingsLoggingSection（日志）
@@ -122,6 +123,7 @@ function mountSettings() {
   return mount(SysSettingsView, {
     global: {
       stubs: {
+        SettingsAppPanelsSection: sectionStub('APP_SETTINGS'),
         SettingsSystemSection: sectionStub('SYSTEM'),
         SettingsLinkCryptoSection: sectionStub('LINKCRYPTO'),
         SettingsLoggingSection: sectionStub('LOGGING'),

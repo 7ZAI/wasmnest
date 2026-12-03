@@ -15,24 +15,34 @@
  * - com.wasmnest.bedcode 增：/agents（Agent 管理域，并入自 agent-hub）
  *   /orchestrations（Agent 编排，列表 + /:id 详情）
  *   /projects（项目容器，issue #23 M2）
- * - com.wasmnest.ai-chatbox：/chat
+ * - com.wasmnest.ai-chatbox：/chat（不随宿主安装包分发，保留为 apps 开发范例；
+ *   路由保留给已安装 / 手动构建的包）
+ * - com.wasmnest.latency-bench：/bench（前端全环时延测量仪，不随包；路由保留给
+ *   已安装 / 手动构建的包）
  * - com.wasmnest.file-transfer：/transfer
  * - com.wasmnest.monitor：/monitor
  * - com.wasmnest.auth-center：/auth（服务型 wasm，应用仓 servers/auth-center）
  * - com.wasmnest.net-config：/network（服务型 wasm，应用仓 servers/net-config；T18）
  * - com.wasmnest.lanbitou：/notes（应用仓 apps/lanbitou）
+ * - com.wasmnest.speech：/speech（服务型 wasm，应用仓 servers/speech）
+ * - com.wasmnest.assistant：/nest（服务型 wasm，应用仓 servers/assistant）
  */
 import { createRouter, createWebHistory } from 'vue-router'
+import { setRouter } from './instance'
 
 import AppMountSlot from '@/shell/mount/AppMountSlot.vue'
 import {
   TERMINAL_PLUGIN_ID,
   AI_CHATBOX_PLUGIN_ID,
+  LATENCY_BENCH_PLUGIN_ID,
   FILE_TRANSFER_PLUGIN_ID,
   MONITOR_PLUGIN_ID,
   AUTH_CENTER_PLUGIN_ID,
   NET_CONFIG_PLUGIN_ID,
   LANBITOU_PLUGIN_ID,
+  NEWS_PLUGIN_ID,
+  SPEECH_PLUGIN_ID,
+  ASSISTANT_PLUGIN_ID,
 } from '@/shell/composables/useShellApps'
 
 const router = createRouter({
@@ -146,6 +156,14 @@ const router = createRouter({
       props: { appId: AI_CHATBOX_PLUGIN_ID, route: '/chat' },
     },
     {
+      // 延迟基准测量仪（应用仓 `apps/latency-bench`）：不随包，路由保留给已安装 /
+      // 手动构建的包；打开后由 AppMountSlot 装载整包
+      path: '/bench',
+      name: 'app-latency-bench',
+      component: AppMountSlot,
+      props: { appId: LATENCY_BENCH_PLUGIN_ID, route: '/bench' },
+    },
+    {
       path: '/transfer',
       name: 'app-file-transfer',
       component: AppMountSlot,
@@ -178,6 +196,27 @@ const router = createRouter({
       component: AppMountSlot,
       props: { appId: LANBITOU_PLUGIN_ID, route: '/notes' },
     },
+    {
+      // 新闻聚合（今日 / 圈子 / 实时，应用仓 `apps/news`）：单面应用
+      path: '/news',
+      name: 'app-news',
+      component: AppMountSlot,
+      props: { appId: NEWS_PLUGIN_ID, route: '/news' },
+    },
+    {
+      // 语音识别服务（服务型 wasm，应用仓 `servers/speech`）：设置 / 记录 / 诊断面
+      path: '/speech',
+      name: 'app-speech',
+      component: AppMountSlot,
+      props: { appId: SPEECH_PLUGIN_ID, route: '/speech' },
+    },
+    {
+      // Nest 助手（服务型 wasm，应用仓 `servers/assistant`）：对话 / 记忆 / 应用调度面
+      path: '/nest',
+      name: 'app-assistant',
+      component: AppMountSlot,
+      props: { appId: ASSISTANT_PLUGIN_ID, route: '/nest' },
+    },
 
     // ==================== 兜底 ====================
     {
@@ -189,5 +228,9 @@ const router = createRouter({
     },
   ],
 })
+
+// 注册到零依赖持有者：useShellState 等模块经 getRouter() 延迟取，避免顶层
+// `import router from '@/router'` 与 AppMountSlot 构成 ESM 环（TDZ 崩溃）。
+setRouter(router)
 
 export default router

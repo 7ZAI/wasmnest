@@ -19,15 +19,28 @@
  *
  * 注意：签名私钥必须与 tauri.conf.json 中的 pubkey 配对（正式发布密钥），
  * 否则客户端校验更新签名会失败。
+ *
+ * 插件产物来源：
+ * 本地构建默认先跑 `plugin-precheck.mjs`，按内容指纹增量更新 app / server 产物，
+ * 保证安装包嵌入当前源码；GitHub Actions 发布构建使用 vendor 阶段铺入的已发布
+ * 成品（`WASMNEST_BUILD_PLUGIN_SOURCE=published` 或 CI 默认），不跑本地预检。
  */
 
 import { spawnSync } from 'child_process'
 import { existsSync, readFileSync, readdirSync, renameSync } from 'fs'
-import { dirname, join, resolve } from 'path'
+import { join, dirname } from 'path'
 import { fileURLToPath } from 'url'
 import { createRequire } from 'module'
+// Linux 原生依赖（ALSA / libclang / cmake）进程内自举：build 与 dev 同一约束，
+// 不依赖 shell profile（见模块头注释）
+import { ensureLinuxSysdeps } from './linux-sysdeps.js'
+import { resolvePluginSource } from './build-plugin-source.mjs'
 
 const projectRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
+
+// 系统依赖注入必须先于 tauri CLI（内部 spawn cargo）启动；
+// 系统已装开发包时本调用是空操作（pkg-config 判据先行）
+ensureLinuxSysdeps()
 // 直接调用本地 tauri CLI 入口，避免经 shell 转发导致参数引号丢失（Windows cmd 会吞掉 JSON 中的双引号）
 const require = createRequire(import.meta.url)
 const tauriCli = require.resolve('@tauri-apps/cli/tauri.js')
@@ -99,14 +112,9 @@ if (signingEnv) {
  * 不带 `--target` 时产物在 `target/release/bundle/<kind>`；带 `--target <triple>` 时在
  * `target/<triple>/release/bundle/<kind>`（CI 发布固定带 --target，2026-10-28 实测：
  * 只认无 target 的路径会让重命名静默空转，Release 上的文件名与本地产出不一致）。
- *
- * `CARGO_TARGET_DIR` 已设时（Windows 发布构建用短路径规避 CreateProcess 32767 字符
- * 命令行上限，见 product-release.yml）产物落点随 cargo，base 取该目录。
  */
 function resolveBundleDir(kind) {
-  const base = process.env.CARGO_TARGET_DIR
-    ? resolve(process.env.CARGO_TARGET_DIR)
-    : join(projectRoot, 'src-tauri', 'target')
+  const base = join(projectRoot, 'src-tauri', 'target')
   const direct = join(base, 'release', 'bundle', kind)
   if (existsSync(direct)) return direct
   if (!existsSync(base)) return null
@@ -178,6 +186,40 @@ function renameDebWithReleaseSuffix() {
 // 这里剥离一个前导 `--`；如需向 cargo 透传参数，连写两个 `--` 即可（剥离一个后仍保留一个）。
 const rawArgs = process.argv.slice(2)
 const args = rawArgs[0] === '--' ? rawArgs.slice(1) : rawArgs
+
+/**
+ * 构建前准备 app / server 产物：
+ * - 本地构建按内容指纹增量更新，保证安装包嵌入当前源码；
+ * - GitHub Actions 发布构建使用 vendor 阶段铺入的已发布成品，不跑本地预检。
+ */
+function preparePluginArtifacts() {
+  let source
+  try {
+    source = resolvePluginSource()
+  } catch (err) {
+    console.error(`[tauri-build] ${err.message}`)
+    process.exit(1)
+  }
+
+  if (source === 'published') {
+    console.log('[tauri-build] 使用 resources 中已发布的 app / server 产物（跳过本地插件预检）')
+    return
+  }
+
+  console.log('[tauri-build] 本地构建：按内容指纹增量更新 app / server 产物（plugin-precheck）')
+  const precheck = spawnSync(
+    process.execPath,
+    [join(projectRoot, 'scripts', 'plugin-precheck.mjs')],
+    { cwd: projectRoot, stdio: 'inherit' },
+  )
+  if (precheck.status !== 0) {
+    console.error('[tauri-build] 插件预检失败，终止构建（避免把陈旧 app / server 打进安装包）')
+    process.exit(precheck.status ?? 1)
+  }
+}
+
+preparePluginArtifacts()
+
 const result = spawnSync(process.execPath, [tauriCli, 'build', ...extraArgs, ...args], {
   stdio: 'inherit',
   env: { ...process.env, ...signingEnv },

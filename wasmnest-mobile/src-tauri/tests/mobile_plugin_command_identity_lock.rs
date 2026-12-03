@@ -66,14 +66,18 @@ const READ_ONLY_OR_BOOTSTRAP: [&str; 5] = [
 /// 已知缺口：同属「无凭证命令面」，但不在本轮的收敛范围（另票 / 已登记）
 ///
 /// 出现**新**名字即失败——新增裸命令必须先归类，不能靠本表默许。
-const KNOWN_UNGATED: [&str; 4] = [
+const KNOWN_UNGATED: [&str; 5] = [
     // 日志面（只写宿主 tracing，参数自报 plugin_id，风险为伪造日志）
     "plugin_log",
-    // system:open 三条（前端 requireSystemOpenPermission 自查在前，宿主不复核；
-    // 触达面是「打开系统界面 / 目录」，无跨应用数据读写）
+    // system:open 四条（前端 requireSystemOpenPermission 自查在前；触达面是
+    // 「打开系统界面 / 目录 / 外链」，无跨应用数据读写）：
+    // 前三条宿主不复核；`plugin_open_url` 已在宿主内补 `has_permission` 门禁 +
+    // http/https scheme 白名单，但仍以自报 plugin_id 判定权限、无法证明调用者身份，
+    // 与 system:open 既有三条同属待收敛缺口。
     "plugin_reveal_received_file",
     "plugin_open_all_files_access",
     "plugin_open_download_dir",
+    "plugin_open_url",
 ];
 
 /// 门禁调用名（任一出现即视为「已接门」）

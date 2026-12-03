@@ -14,6 +14,7 @@
  * | C-006 | verifyMeta | 缺 compat.witVersion / 缺 compat.witPackages / 某包版本与 contract.packages 不等 → 抛错并点名包 |
  * | C-008 | verifyMeta | source.libRef 与清单 lib tag 不同但包表全对 → 通过（lib tag 只溯源，ADR 0061） |
  * | C-007 | verifyPluginJson | id / version / platform / rustLibrary+'.wasm' / main 任一不符即抛错 |
+ * | C-009 | planVendorApps | apps 与 unbundledApps 交叉 / unbundledApps 非法 → 抛错（不随包名单不得被 vendor 下载） |
  *
  * 副作用：import 本模块不得触发 CLI main（有 import.meta.url 守卫）。
  */
@@ -118,6 +119,18 @@ describe('planVendorApps（C-001 / C-002 / C-003）', () => {
     const manifest = makeManifest({ 'com.wasmnest.x': makeApp('apps/x') })
     assert.throws(() => planVendorApps(manifest, { only: ['com.wasmnest.nope'] }), /--only/)
     assert.throws(() => planVendorApps({ repos: {} }), /apps 段/)
+  })
+
+  it('C-009 反例：apps 与 unbundledApps 交叉 / 不随包名单非法 → 抛错', () => {
+    const crossed = {
+      ...makeManifest({ 'com.wasmnest.x': makeApp('apps/x') }),
+      unbundledApps: ['com.wasmnest.x'],
+    }
+    assert.throws(() => planVendorApps(crossed), /同时出现在 apps 与 unbundledApps/)
+    assert.throws(
+      () => planVendorApps({ ...makeManifest({ 'com.wasmnest.x': makeApp('apps/x') }), unbundledApps: [42] }),
+      /unbundledApps/,
+    )
   })
 })
 

@@ -77,8 +77,9 @@ async fn list_loaded_projects_real_bundled_apps() {
     let infos = manager.list_loaded().await;
     let ids: Vec<&str> = infos.iter().map(|i| i.id.as_str()).collect();
 
-    // 随包四应用在册（真实产物目录扫描；缺一个 = 构建/装配断链）
-    for suffix in [TERMINAL_SESSION_ID_SUFFIX, "ai-chatbox", "file-transfer"] {
+    // 随包应用在册（真实产物目录扫描；缺一个 = 构建/装配断链）
+    // ai-chatbox 已不随包（由 Nest 助手取代），不再作为随包断言。
+    for suffix in [TERMINAL_SESSION_ID_SUFFIX, "file-transfer", "news", "assistant"] {
         assert!(
             ids.iter().any(|id| id.ends_with(suffix)),
             "随包应用 {suffix} 不在清单: {ids:?}"

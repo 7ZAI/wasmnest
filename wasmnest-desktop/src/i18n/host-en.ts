@@ -25,14 +25,8 @@ export default {
       installed: 'installed',
       noApps: 'No apps match "{q}"',
       noneEnabled: 'No enabled apps (re-enable them in App management)',
-      servicesTitle: 'Services',
       sysTitle: 'System',
       sysHint: 'Global management pages (open from Background apps)',
-      /* Host-level system services in the Services section (auth-center / monitor):
-         neither the app grid nor the System section lists services; they sit in
-         their own Services section below Apps. */
-      serviceAuthCenter: 'Auth Center',
-      serviceMonitor: 'Monitor',
       matches: 'matches',
     },
     // Recent-tasks panel (toolbar entry): opened / background faces switch and close here
@@ -93,6 +87,10 @@ export default {
       apps: {
         name: 'App Manager',
         desc: 'Install · start/stop · uninstall · configure',
+      },
+      services: {
+        name: 'Service Manager',
+        desc: 'System services · start/stop · autostart · run entry',
       },
       perms: {
         name: 'Permissions & Authorization',
@@ -242,7 +240,7 @@ export default {
       },
       stopService: {
         title: 'Stop service "{name}"?',
-        body: 'Stop service "{name}"? It will stop providing its capability; restart it from App management.',
+        body: 'Stop service "{name}"? It will stop providing its capability; restart it from Service management.',
         confirm: 'Stop service',
       },
       exit: {
@@ -273,6 +271,32 @@ export default {
       nav: {
         title: 'Navigation',
         label: 'Floating navigation',
+      },
+      // App settings area: apps declaring contributes.settingsPanel render an entry card;
+      // the panel itself is rendered on the sub-page (/sys/settings/app-<appId>)
+      appPanels: {
+        title: 'App settings',
+        empty: 'No app provides a settings panel.',
+        open: 'Open settings',
+        missing:
+          'App settings unavailable: the app may be uninstalled or not loaded yet.',
+        loading: 'Preparing app settings…',
+        failed: 'The app settings panel failed to load. Retry later or check the logs.',
+        blocked: 'The app is not ready: start it or open App management first.',
+        blockedApproval: 'The app needs approval: approve and start it in App management.',
+        blockedError: 'The app failed to start: retry in App management.',
+        overlay: {
+          label: 'Global float ball',
+          reset: 'Reset position',
+          ready: 'Visible on every screen',
+          loading: 'Loading the float ball…',
+          blocked: 'Inactive: the app is not ready',
+          blockedApproval: 'Inactive: the app needs approval',
+          failed: 'The float ball failed to load. Check the logs or retry.',
+          disabled: 'Off',
+          idle: 'Waiting for an overlay declaration',
+          retry: 'Retry',
+        },
       },
       ui: {
         title: 'Appearance',
@@ -331,6 +355,12 @@ export default {
         dynamic: 'Animated',
         hint: 'Themes cover the platform shell and icon language; palettes declared by an app root take precedence.',
       },
+    },
+    /** Service Manager (resident system capabilities): card actions = details / run toggle */
+    services: {
+      detail: 'Service details',
+      start: 'Run service',
+      empty: 'No system services',
     },
     apps: {
       sortHint:
@@ -400,6 +430,68 @@ export default {
       permHint:
         'Policy tiers, auth records and built-in first-party entries share the same view as the settings "App authorization" page.',
       permGo: 'Open permissions & authorization',
+      perm: {
+        storage: { title: 'Local Storage', desc: 'Read/write plugin key-value storage and database' },
+        terminalOutput: { title: 'Terminal Output Stream', desc: 'Forward terminal output bytes to the page channel' },
+        sessionRead: { title: 'Session Read', desc: 'Read session list and status' },
+        sessionWrite: { title: 'Session Write', desc: 'Create or modify sessions' },
+        uiToolbox: { title: 'Toolbox UI', desc: 'Add pages to the toolbox' },
+        uiNavtab: { title: 'Nav Tab', desc: 'Add tabs to the bottom navigation' },
+        uiSettings: { title: 'Settings Section', desc: 'Add sections to settings' },
+        uiInput: { title: 'Input Assistant', desc: 'Extend the terminal input bar' },
+        uiRoute: { title: 'Page Routing', desc: 'Register and open plugin-owned pages' },
+        uiDialog: { title: 'Dialogs', desc: 'Use the host dialog and scrim' },
+        uiBack: { title: 'Back Key', desc: 'Handle the system back key' },
+        uiSidebar: { title: 'Sidebar Panels', desc: 'Register plugin panels in the host sidebar or pages' },
+        uiStatusbar: { title: 'Status Bar Item', desc: 'Register permanent items in the status bar or title bar' },
+        uiPageToolbar: { title: 'Page Toolbar', desc: 'Register action items on page toolbars' },
+        uiFileHandler: { title: 'File Handler', desc: 'Register a handler to open files with this app' },
+        connectionRead: { title: 'Connection List', desc: 'Read the list of registered device connections (names and state, not connection content)' },
+        timerSchedule: { title: 'Timer', desc: 'Register periodic timer callbacks' },
+        appCli: { title: 'CLI Command', desc: 'Install or remove a CLI launcher command in the terminal' },
+        appPath: { title: 'App Path', desc: 'Register or unregister this app path in the user PATH' },
+        wsServer: { title: 'WebSocket Server', desc: 'Register WS endpoints and push messages to connected clients' },
+        ptyIo: { title: 'PTY Data', desc: 'Write to pseudoterminals, resize them, and read ring-buffer output' },
+        taskRun: { title: 'Background Task', desc: 'Run background tasks provided by the host' },
+        workerRun: { title: 'Embedded Worker', desc: 'Submit and cancel embedded worker jobs' },
+        cryptoAead: { title: 'Symmetric Encryption', desc: 'AEAD encrypt/decrypt with a host session key (keys cannot be exported)' },
+        cryptoAsym: { title: 'Key Agreement', desc: 'Generate key pairs and take part in key agreement' },
+        cryptoKdf: { title: 'Key Derivation', desc: 'Derive keys from a passphrase' },
+        clipboardRead: { title: 'Clipboard Read', desc: 'Read the system clipboard' },
+        clipboardWrite: { title: 'Clipboard Write', desc: 'Write to the system clipboard' },
+        tunnelServe: { title: 'Tunnel Server', desc: 'Expose ports externally and issue pairing tickets (reachable from outside)' },
+        tunnelConnect: { title: 'Tunnel Connect', desc: 'Connect to remote nodes through a relay' },
+        tunnelProbe: { title: 'Tunnel Probe', desc: 'Probe relay reachability (does not open a data channel)' },
+        audioCapture: { title: 'Microphone Capture', desc: 'Use the microphone to capture audio (open/start/stop/close sessions, high risk)' },
+        audioIo: { title: 'Audio Data Plane', desc: 'List audio devices, query session status, and read frame rings and levels (does not capture the microphone)' },
+        sttInfer: { title: 'Speech Recognition', desc: 'Transcribe with a local speech model (create sessions / submit jobs / list models)' },
+        sttModel: { title: 'Speech Model Management', desc: 'Download, delete, or import local speech recognition models' },
+        uiGlobalEntry: { title: 'Global Entry', desc: 'Register a quick entry in the shell global entry area; tapping it opens this app directly. The entry can be turned off at any time.' },
+        networkHttp: { title: 'Network Requests', desc: 'Make HTTP requests to external services' },
+        networkBrowser: {
+          title: 'Browser Rendering',
+          desc: 'Render web pages in the host browser and extract structured content (scheme allowlist and private-network gating are enforced by the host).',
+        },
+        fsRead: { title: 'File Read', desc: 'Read files within granted directories' },
+        fsWrite: { title: 'File Write', desc: 'Write files within granted directories' },
+        fsPick: { title: 'File Picker', desc: 'Open the system file picker to choose files or folders' },
+        fileservice: { title: 'File Service', desc: 'Serve file browsing and transfer over the LAN' },
+        transfer: { title: 'File Transfer', desc: 'Start and receive file transfer tasks' },
+        systemOpen: { title: 'System Open', desc: 'Hand files or folders to system apps' },
+        bus: { title: 'Message Bus', desc: 'Exchange messages with other plugins' },
+        broadcast: { title: 'Broadcast', desc: 'Broadcast messages to all loaded plugins' },
+        mdns: { title: 'LAN Discovery', desc: 'Discover and advertise LAN peers over mDNS' },
+        peer: { title: 'Peer Connection', desc: 'Establish peer-to-peer connections' },
+        wsClient: { title: 'WebSocket Client', desc: 'Connect to remote WebSocket services as a client' },
+        auth: { title: 'Authentication', desc: 'Take part in pairing and authentication flows' },
+        notify: { title: 'Notifications', desc: 'Post local notifications' },
+        metricsRead: { title: 'Runtime Metrics', desc: 'Read-only metrics (counts and resource usage) for every loaded plugin; one grant covers all apps and can reveal activity patterns (side channel).' },
+        appsControl: { title: 'App Control Bridge', desc: 'Invoke commands that other apps have declared for the assistant on your behalf (list apps / call declared tools / open apps); the target app must have declared and authorized it, and the host audits every call.' },
+        processRun: { title: 'Process Execution', desc: 'Can execute arbitrary commands (high risk)' },
+        ptySpawn: { title: 'PTY Spawn', desc: 'Can spawn pseudo-terminals (high risk)' },
+        terminalInput: { title: 'Terminal Input', desc: 'Can inject input into terminals (high risk)' },
+        databaseMain: { title: 'Main Database', desc: 'Can read/write the host main database (high risk)' },
+      },
       source: {
         builtin: 'Built-in',
         scanned: 'Scanned',
@@ -517,6 +609,14 @@ export default {
       netAuthAllow: 'Allow',
       netAuthDeny: 'Deny',
       netAuthDenyAlways: 'Always deny',
+      netAuthBatchTitle: 'Network Access Authorization ({count} addresses)',
+      netAuthBatchRequest: 'App {plugin} requests access to these {count} network addresses',
+      netAuthBatchOriginList: 'Network addresses awaiting authorization',
+      netAuthBatchScope:
+        'Once allowed, these addresses (host and port) will not be asked again; you can revoke them in Settings → App Authorization',
+      netAuthBatchAllow: 'Allow these {count} addresses',
+      netAuthBatchDeny: 'Deny this time',
+      netAuthBatchDenyAlways: 'Always deny',
     },
   },
   settings: {
@@ -683,7 +783,6 @@ export default {
     },
     reset: {
       title: 'Reset to defaults',
-      desc: 'Clears app authorizations and personal preferences, and restores default settings',
       action: 'Reset to defaults',
       confirmTitle: 'Reset to defaults',
       confirmBody:

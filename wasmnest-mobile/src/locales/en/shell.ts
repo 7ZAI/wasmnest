@@ -31,17 +31,22 @@ export default {
       appsTitle: 'Apps',
       appAria: '{name}, {state}',
       emptyApps: 'No WASM app installed',
+      loadingApps: 'Loading apps…',
       emptyAppsHint: 'Install or enable an app in "App manager" and its entry shows up here',
-      servicesTitle: 'Services',
       sysTitle: 'System',
       sysApps: 'App manager',
+      sysServices: 'Service manager',
       sysPermissions: 'Permissions',
       sysSettings: 'Settings',
-      /* Host-level system services in the Services grid (auth-center / monitor):
-         neither the app grid nor the System grid lists services; they sit in
-         their own Services grid below Apps. */
-      serviceAuthCenter: 'Auth Center',
-      serviceMonitor: 'Monitor',
+    },
+    services: {
+      title: 'Service manager',
+      subtitle: 'System services · tap a card to open its run face',
+      statTotal: 'services',
+      open: 'Open {name}',
+      openHint: 'Tap to open the service',
+      detail: 'Manage {name}',
+      empty: 'No system services',
     },
     apps: {
       title: 'WASM apps',
@@ -209,19 +214,25 @@ export default {
     },
     settings: {
       title: 'Settings',
-      navigation: 'Navigation',
       floatingNavLabel: 'Floating navigation',
       floatingNavHint: 'Back, Home and app switcher, draggable',
-      platform: 'Platform',
       appearance: 'Appearance',
       appearanceHint: 'Theme and palette',
       permissions: 'Permission overview',
-      permissionsHint: 'Group apps by permission',
+      permissionsHint: 'View permissions by app',
       // 2026-10-14: Connection / authentication entries were removed from platform
       // settings — they are not host-owned (connections and credentials belong to each
       // app). 2026-10-15: the egress policy entry was removed too (user request; legacy
       // page and route stay until retired, see revision-2.md R11).
       about: 'About WasmNest',
+      appPanels: {
+        title: 'App settings',
+        loading: 'Preparing app settings…',
+        blocked: 'This app is unavailable; settings cannot open',
+        blockedApproval: 'This app is awaiting approval; settings open after approval',
+        blockedError: 'This app failed to start; resolve it in the app details first',
+        failed: 'Failed to load the settings panel',
+      },
     },
     permissions: {
       pending: 'Pending approval',
@@ -229,17 +240,10 @@ export default {
       pendingBody: '{count} permissions awaiting approval',
       approveStart: 'Approve and start',
       approveFailed: 'Approval failed; check the app details',
-      // Dual views: by app (default, one app per row — no cross-group repeats) / by permission (reverse lookup)
-      viewSwitch: 'Permission overview view',
-      viewApps: 'By app',
-      viewGroups: 'By permission',
       appSection: 'App permissions',
       appSummary: '{granted} granted',
       appSummaryLocked: '{granted} granted · {locked} default',
       appNone: 'No permissions',
-      granted: 'Granted',
-      locked: 'Default',
-      ungranted: 'Not granted',
     },
     capsule: {
       title: 'App',

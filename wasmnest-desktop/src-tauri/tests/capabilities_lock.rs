@@ -488,7 +488,7 @@ fn index_html_has_no_inline_style_or_script() {
         ),
     ] {
         let raw = fs::read_to_string(&index_html)
-            .unwrap_or_else(|e| panic!("读取 {end} index.html 失败：{}", index_html.display()));
+            .unwrap_or_else(|e| panic!("读取 {end} index.html 失败（{e}）：{}", index_html.display()));
         // 剥 HTML 注释：注释内不是 DOM 节点，Tauri 的 select() 看不见它
         let stripped = strip_html_comments(&raw);
 

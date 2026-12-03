@@ -31,11 +31,15 @@ vi.mock('@/utils/appCommands', async (importOriginal) => ({
   ensureHostCredential: vi.fn(async () => 'test-host-credential'),
 }))
 
+import { nextTick } from 'vue'
+import i18n from '@/i18n'
 import { invoke } from '@tauri-apps/api/core'
 import {
   TERMINAL_PLUGIN_ID,
+  ASSISTANT_PLUGIN_ID,
   mapDisplayState,
   pluginIdOfAppRoute,
+  routeOfApp,
   useShellApps,
   type HostShellPluginInfo,
 } from '@/shell/composables/useShellApps'
@@ -112,6 +116,70 @@ describe('注册表投影（plugin_list_loaded 真通道）', () => {
     expect(apps.lastError.value).toBeNull()
   })
 
+  it('本地化展示名：按当前语言投影，切换语言即时重算（不重拉 IPC）', async () => {
+    mockedInvoke.mockResolvedValueOnce([
+      info({
+        id: 'com.wasmnest.monitor',
+        name: '监控',
+        nameI18n: { 'zh-CN': '监控', en: 'Monitor' },
+      }),
+      info({
+        id: 'com.wasmnest.auth-center',
+        name: '认证中心',
+        nameI18n: { 'zh-CN': '认证中心', en: 'Auth Center' },
+      }),
+      info({
+        id: 'com.wasmnest.net-config',
+        name: '内网穿透',
+        nameI18n: { 'zh-CN': '内网穿透', en: 'NAT Traversal' },
+      }),
+      info({
+        id: ASSISTANT_PLUGIN_ID,
+        name: 'Nest AI 助手',
+      }),
+    ])
+
+    const apps = useShellApps()
+    await apps.load()
+    expect(apps.plugins.value.map((app) => app.name)).toEqual([
+      '监控',
+      '认证中心',
+      '内网穿透',
+      'Nest AI 助手',
+    ])
+    expect(apps.plugins.value.map((app) => app.id)).toEqual([
+      'com.wasmnest.monitor',
+      'com.wasmnest.auth-center',
+      'com.wasmnest.net-config',
+      ASSISTANT_PLUGIN_ID,
+    ])
+
+    i18n.global.locale.value = 'en' as 'zh-CN' | 'en'
+    await nextTick()
+    expect(apps.plugins.value.map((app) => app.name)).toEqual([
+      'Monitor',
+      'Auth Center',
+      'NAT Traversal',
+      'Nest AI 助手',
+    ])
+    expect(apps.plugins.value.map((app) => app.id)).toEqual([
+      'com.wasmnest.monitor',
+      'com.wasmnest.auth-center',
+      'com.wasmnest.net-config',
+      ASSISTANT_PLUGIN_ID,
+    ])
+    expect(mockedInvoke).toHaveBeenCalledTimes(1)
+
+    i18n.global.locale.value = 'zh-CN'
+    await nextTick()
+    expect(apps.plugins.value.map((app) => app.name)).toEqual([
+      '监控',
+      '认证中心',
+      '内网穿透',
+      'Nest AI 助手',
+    ])
+  })
+
   it('清单投影不设人为上限：256 个应用全部保留（宿主无硬编码上限）', async () => {
     const infos = Array.from({ length: 256 }, (_, i) =>
       info({ id: `com.wasmnest.scale.manifest${String(i).padStart(3, '0')}` }),
@@ -179,6 +247,10 @@ describe('PluginState 归并（展示态五档）', () => {
 })
 
 describe('应用路由 → 属主 pluginId（faceOfRoute 反向映射）', () => {
+  it('Nest 有桌面运行面路由（全局入口点击后进入 /nest）', () => {
+    expect(routeOfApp(ASSISTANT_PLUGIN_ID)).toBe('/nest')
+  })
+
   it('挂载路由与深链同归 bedcode 应用面；未知路径无属主', () => {
     expect(pluginIdOfAppRoute('/sessions')).toBe(TERMINAL_PLUGIN_ID)
     expect(pluginIdOfAppRoute('/sessions/123')).toBe(TERMINAL_PLUGIN_ID)
@@ -190,6 +262,8 @@ describe('应用路由 → 属主 pluginId（faceOfRoute 反向映射）', () =>
     expect(pluginIdOfAppRoute('/orchestrations/abc')).toBe(TERMINAL_PLUGIN_ID)
     expect(pluginIdOfAppRoute('/settings/authorization')).toBe(TERMINAL_PLUGIN_ID)
     expect(pluginIdOfAppRoute('/terminal-window/x')).toBe(TERMINAL_PLUGIN_ID)
+    expect(pluginIdOfAppRoute('/nest')).toBe(ASSISTANT_PLUGIN_ID)
+    expect(pluginIdOfAppRoute('/nest/settings')).toBe(ASSISTANT_PLUGIN_ID)
     expect(pluginIdOfAppRoute('/unknown-page')).toBeUndefined()
   })
 })

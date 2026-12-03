@@ -44,7 +44,11 @@ import { logger } from '@/utils/frontendLogger'
 import { Toaster } from 'vue-sonner'
 import SplashLoading from '@/shell/components/SplashLoading.vue'
 import ShellFloatingNav from '@/shell/components/ShellFloatingNav.vue'
-import { SPLASH_DRAW_TOTAL_MS, SPLASH_HOLD_AFTER_DRAW_MS } from '@/shell/components/splashTiming'
+import {
+  SPLASH_BASE_FADE_MS,
+  SPLASH_DRAW_TOTAL_MS,
+  SPLASH_HOLD_AFTER_DRAW_MS,
+} from '@/shell/components/splashTiming'
 import { usePlatform } from '@/composables/usePlatform'
 import { useOrientation } from '@/composables/useOrientation'
 import { useEdgeToEdge } from '@/composables/useEdgeToEdge'
@@ -82,15 +86,17 @@ const showSplash = ref(true)
 /** 最低展示时长 = 绘画动画总时长 + 末笔停留（画完即加载完成） */
 const SPLASH_MIN_MS = SPLASH_DRAW_TOTAL_MS + SPLASH_HOLD_AFTER_DRAW_MS
 /**
- * 启动任务挂起保底。正常路径由「应用清单就绪」（apps 任务，下方闸门观察壳清单
- * 非空打点）驱动收起——后端应用扫描（解压 → WASM 运行时 → 扫描加载）实测数秒，
- * 兜底必须覆盖之，否则开屏会在清单就绪前被切掉、应用晚到；超时（零应用 /
- * 扫描挂起）强制进入首页，不让用户死等。
+ * 启动任务挂起保底。正常路径仍优先由「应用清单就绪」（apps 任务，下方闸门观察
+ * 壳清单非空打点）驱动收起——清单早到则画完即收；但兜底不能为等后端插件扫描
+ * 把开屏拖到 8s（真机冷启动实测扫描 8~18s，用户感知为「启动越来越慢」）。
+ * 到点先进入首页，壳自己的清单轮询继续补位。值 = 动画完整时长 + 1.5s 余量，
+ * 与 2026-10-24 首版 SplashLoading 的节奏一致。
  */
-const SPLASH_GUARD_MS = 8000
+const SPLASH_GUARD_MS = SPLASH_MIN_MS + 1500
 const splashBootAt = Date.now()
 let splashHideTimer: ReturnType<typeof setTimeout> | null = null
 let splashGuardTimer: ReturnType<typeof setTimeout> | null = null
+let launchStaticTimer: ReturnType<typeof setTimeout> | null = null
 let stopSplashReadyWatch: (() => void) | null = null
 
 function hideSplash() {
@@ -131,6 +137,12 @@ const stopAppsListWatch = bindAppsTaskToListReady(() => shellApps.apps.value.len
 const standaloneRouteBack = useStandaloneRouteBack()
 
 onMounted(async () => {
+  // 静态首帧品牌底座与 SplashLoading 底板同色同尺寸：等底板淡入完成再移除，
+  // 避免「静态底座 → 组件底板」之间出现一帧空白（SplashLoading 底板从 0 淡入）。
+  const launchStatic = document.getElementById('launch-static')
+  if (launchStatic) {
+    launchStaticTimer = setTimeout(() => launchStatic.remove(), SPLASH_BASE_FADE_MS)
+  }
   setupTheme()
   setupFontSize()
   // 开屏启动任务打点:主题/字体/安全区等 UI 子系统就绪
@@ -161,6 +173,7 @@ const unlistenQueue: Array<() => void> = []
 onUnmounted(async () => {
   if (splashHideTimer) clearTimeout(splashHideTimer)
   if (splashGuardTimer) clearTimeout(splashGuardTimer)
+  if (launchStaticTimer) clearTimeout(launchStaticTimer)
   stopSplashReadyWatch?.()
   stopSplashReadyWatch = null
   stopAppsListWatch()

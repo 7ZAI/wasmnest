@@ -669,10 +669,8 @@ fn test_session_annotate_and_devices_closed_loop() {
             .await;
         session.lock().await.activate().expect("activate session");
 
-        // ==================== 1. 播种配置 + 创建会话（不启动，无进程） ====================
-        let seeded = seed_config_in_plugin_store(&mut *session.lock().await, "注解会话", "/tmp", "bash").await;
-
         // ==================== 1. 播种配置 + 创建会话（P1-b 创建即启动真实 bash） ====================
+        // （旧形态「不启动，无进程」块已删：播种语句与 P1-b 逐字相同，双重播种无义）
         let seeded = seed_config_in_plugin_store(&mut *session.lock().await, "注解会话", "/tmp", "bash").await;
 
         let sid = session_id_of(

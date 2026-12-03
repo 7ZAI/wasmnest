@@ -29,7 +29,7 @@ import { toPluginAssetUrl } from '@/plugin/assets'
 import { getShellRegistry } from '@/shell/registry'
 import { iconKindOf } from '../utils'
 import type { PluginInfo } from '@/plugin/types'
-import type { ShellApp, ShellAppSource, ShellAppState, ShellPermissionGrant } from '../types'
+import type { ShellApp, ShellAppSource, ShellAppState, ShellPermissionGrant, ShellGlobalEntry, ShellSettingsPanel } from '../types'
 import { isLockedPermission } from '../permissions'
 
 /** 数据源标识（与插件系统解耦后改名不影响调用方） */
@@ -91,6 +91,7 @@ export function toShellApp(info: PluginInfo): ShellApp {
   return {
     id: info.id,
     name: info.name,
+    nameI18n: info.nameI18n,
     version: info.version,
     description: info.description,
     author: info.author,
@@ -110,7 +111,45 @@ export function toShellApp(info: PluginInfo): ShellApp {
     update: info.update,
     // 运行面不从清单下发：插件的 UI 入口在激活后才注册进插件注册表，
     // 因此在 resolveSurface 里按需解析（见下）
-    contributions: {},
+    // 全局入口从清单 contributes.globalEntries 解析（票 04 / spec §4.3）；
+    // 应用设置面板从 contributes.settingsPanel 解析（宿主设置页入口）
+    contributions: {
+      globalEntries: parseGlobalEntries(info.contributes?.globalEntries),
+      settingsPanel: parseSettingsPanel(info.contributes?.settingsPanel),
+    },
+  }
+}
+
+/** 解析 contributes.globalEntries（防御性：可能不是数组） */
+function parseGlobalEntries(
+  entries: import('@binblink/wasmnest-plugin-sdk-mobile').GlobalEntryContribution[] | undefined,
+): ShellGlobalEntry[] {
+  if (!Array.isArray(entries)) return []
+  return entries
+    .filter(
+      (e): e is import('@binblink/wasmnest-plugin-sdk-mobile').GlobalEntryContribution =>
+        e !== null && typeof e === 'object' && typeof e.id === 'string',
+    )
+    .map((e) => ({
+      id: e.id,
+      title: e.title,
+      icon: e.icon,
+      order: e.order,
+    }))
+}
+
+/** 解析 contributes.settingsPanel（防御性：非法声明视为未声明） */
+function parseSettingsPanel(
+  panel: import('@binblink/wasmnest-plugin-sdk-mobile').SettingsPanelContribution | undefined,
+): ShellSettingsPanel | undefined {
+  if (!panel || typeof panel !== 'object' || typeof panel.id !== 'string' || !panel.id) {
+    return undefined
+  }
+  return {
+    id: panel.id,
+    title: typeof panel.title === 'string' ? panel.title : undefined,
+    order: typeof panel.order === 'number' ? panel.order : undefined,
+    description: typeof panel.description === 'string' ? panel.description : undefined,
   }
 }
 

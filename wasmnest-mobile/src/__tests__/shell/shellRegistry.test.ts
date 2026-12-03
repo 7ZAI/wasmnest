@@ -6,6 +6,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { computed, defineComponent, h, isReactive, type Component } from 'vue'
+import i18n from '@/locales'
 import { getShellRegistry } from '@/shell/registry'
 import type { ShellApp, ShellAppSource } from '@/shell/types'
 
@@ -55,6 +56,23 @@ afterEach(() => {
 })
 
 describe('ShellRegistry 应用清单', () => {
+  it('should_localizeAppName_when_localeChanges', () => {
+    registry.upsertApps(sourceId, [
+      app('a1', { name: '监控', nameI18n: { 'zh-CN': '监控', en: 'Monitor' } }),
+      app('a2', { name: 'Nest AI 助手' }),
+    ])
+    expect(registry.appsRef.value.map((app) => app.name)).toEqual(['监控', 'Nest AI 助手'])
+
+    i18n.global.locale.value = 'en' as 'zh-CN' | 'en'
+    registry.reproject()
+    expect(registry.appsRef.value.map((app) => app.name)).toEqual(['Monitor', 'Nest AI 助手'])
+    expect(registry.appsRef.value.map((app) => app.id)).toEqual(['a1', 'a2'])
+
+    i18n.global.locale.value = 'zh-CN'
+    registry.reproject()
+    expect(registry.appsRef.value.map((app) => app.name)).toEqual(['监控', 'Nest AI 助手'])
+  })
+
   it('should_exposeAppWithMergedContributions_when_upsertedFromSource', async () => {
     registry.upsertApps(sourceId, [app('a1')])
 

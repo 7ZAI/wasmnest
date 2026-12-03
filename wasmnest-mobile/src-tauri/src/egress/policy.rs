@@ -340,13 +340,25 @@ impl EgressPolicy {
 
     // ---------- L1：桌面端目标注入 ----------
 
+    /// 归一化 host：URL 解析器会把 IPv6 的方括号剥掉（`http://[fe80::1]:port` → host
+    /// `fe80::1`），而声明侧拿到的发现地址带方括号。两侧不归一化会导致
+    /// 「已声明却仍被拒」（实测 `EXTERNAL_URL_NOT_DECLARED`），故统一去方括号。
+    fn normalize_desktop_host(host: &str) -> String {
+        let trimmed = host.trim();
+        let unbracketed = trimmed
+            .strip_prefix('[')
+            .and_then(|s| s.strip_suffix(']'))
+            .unwrap_or(trimmed);
+        unbracketed.to_lowercase()
+    }
+
     /// 注入/更新桌面端目标 host:port（setApiBaseUrl / probe / ws_connect 时调用）。
     /// 集合式维护：probe 阶段（ws_connect 前）也可放行，解决 httpProbe 时序。
     pub fn add_desktop_target(&self, host: &str, port: u16) {
         self.desktop_targets
             .write()
             .unwrap()
-            .insert((host.to_lowercase(), port));
+            .insert((Self::normalize_desktop_host(host), port));
         tracing::debug!(host = %host, port = %port, "egress: desktop target registered");
     }
 
@@ -359,7 +371,11 @@ impl EgressPolicy {
     /// port 缺省不命中——桌面端 HTTP 服务必有自定义端口）
     pub fn is_desktop_target(&self, host: &str, port: Option<u16>) -> bool {
         match port {
-            Some(p) => self.desktop_targets.read().unwrap().contains(&(host.to_lowercase(), p)),
+            Some(p) => self
+                .desktop_targets
+                .read()
+                .unwrap()
+                .contains(&(Self::normalize_desktop_host(host), p)),
             None => false,
         }
     }

@@ -27,6 +27,12 @@ const router = createRouter({
       meta: { standAlone: true },
     },
     {
+      path: '/mobile/settings/app/:appId',
+      name: 'mobile-settings-app',
+      component: () => import('@/views/settings/AppSettingsView.vue'),
+      meta: { standAlone: true },
+    },
+    {
       // 宿主壳（WASM 应用运行平台）：应用默认入口，
       // 内部流转由壳自己的屏幕栈管理（src/shell/），不占用路由表
       path: '/mobile/shell',

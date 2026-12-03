@@ -3,41 +3,32 @@
        背景与所有样式调整项（明暗模式 / 语言 / 字号 / 动画 / 壁纸 / 主题预设）收进
        「外观」二级页（SysAppearanceView，/sys/settings/appearance，同一张系统页卡
        内切子路由），本页只留入口卡与功能分组。 -->
-  <ShellCard :title="t('shell.settings.appearanceEntry.title')" icon="theme">
-    <div class="row-sw">
-      <div class="lb">
-        <b>{{ t('shell.settings.appearanceEntry.desc') }}</b>
-      </div>
+  <ShellCard :title="t('shell.settings.appearanceEntry.title')" icon="shirt">
+    <template #action>
       <button class="shell-mini" @click="state.openSys('settings', 'appearance')">
-        <ShellIcon name="theme" :size="12" />
+        <ShellIcon name="shirt" :size="12" />
         {{ t('shell.settings.appearanceEntry.open') }}
       </button>
-    </div>
+    </template>
   </ShellCard>
 
   <!-- ==================== 快捷键入口（2026-10-28） ====================
        壳层键盘快捷键的查看 / 录制 / 恢复默认在二级页（/sys/settings/shortcuts，
        同一张系统页卡内切子路由），与外观入口同构。 -->
   <ShellCard :title="t('shell.settings.shortcutsEntry.title')" icon="bolt">
-    <div class="row-sw">
-      <div class="lb">
-        <b>{{ t('shell.settings.shortcutsEntry.desc') }}</b>
-      </div>
+    <template #action>
       <button class="shell-mini" @click="state.openSys('settings', 'shortcuts')">
         <ShellIcon name="bolt" :size="12" />
         {{ t('shell.settings.shortcutsEntry.open') }}
       </button>
-    </div>
+    </template>
   </ShellCard>
 
   <!-- ==================== 导航（悬浮导航开关，与移动端「导航」分组同构） ====================
        液体玻璃的回主屏 / 多任务胶囊，默认关闭；开关直写壳偏好（floatingNav），
        落地渲染由 ShellHost 的 ShellFloatingNav 承担。 -->
   <ShellCard :title="t('shell.settings.nav.title')" icon="recents">
-    <div class="row-sw">
-      <div class="lb">
-        <b>{{ t('shell.settings.nav.label') }}</b>
-      </div>
+    <template #action>
       <label class="shell-sw">
         <input
           type="checkbox"
@@ -49,8 +40,13 @@
         />
         <span class="track"></span><span class="knob"></span>
       </label>
-    </div>
+    </template>
   </ShellCard>
+
+  <!-- ==================== 应用设置模块区域（通用机制） ====================
+       声明 contributes.settingsPanel 的应用在此渲染设置卡；壳只提供卡片、
+       全局悬浮开关与面板装载点，供应商 / 模型等业务设置由应用自绘。 -->
+  <SettingsAppPanelsSection />
 
   <!-- ==================== 系统 / 日志（复用既有设置分组组件，零重写） ====================
        链路加密策略属于应用（2026-11-04 裁决）：每个应用在自己的设置页决定，
@@ -64,14 +60,11 @@
 
   <!-- 授权管理入口（一级系统页互切，spec-c §3） -->
   <ShellCard :title="t('shell.settings.permsEntry.title')" icon="shield">
-    <div class="row-sw">
-      <div class="lb">
-        <b>{{ t('shell.settings.permsEntry.desc') }}</b>
-      </div>
+    <template #action>
       <button class="shell-mini" @click="state.openSys('perms')">
         <ShellIcon name="shield" :size="12" /> {{ t('shell.settings.permsEntry.open') }}
       </button>
-    </div>
+    </template>
   </ShellCard>
 
   <!-- 恢复初始设置（破坏性操作：清授权记录 + 还原默认配置，弹窗确认） -->
@@ -98,6 +91,7 @@ import SettingsLinkCryptoSection from '@/shell/settings/SettingsLinkCryptoSectio
 import SettingsLoggingSection from '@/shell/settings/SettingsLoggingSection.vue'
 import SettingsAboutSection from '@/shell/settings/SettingsAboutSection.vue'
 import SettingsResetSection from '@/shell/settings/SettingsResetSection.vue'
+import SettingsAppPanelsSection from '@/shell/settings/SettingsAppPanelsSection.vue'
 import { useShellState } from '../composables/useShellState'
 import { useShellSettings } from '../composables/useShellSettings'
 import ShellIcon from '../components/ShellIcon.vue'

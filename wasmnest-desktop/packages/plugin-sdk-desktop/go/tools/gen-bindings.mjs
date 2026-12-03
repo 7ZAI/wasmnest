@@ -21,7 +21,7 @@ import { assembleWit, requireTool } from "./assemble-wit.mjs";
 const GO_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const WIT_OUT = join(GO_DIR, "wit");
 const GEN_OUT = join(GO_DIR, "gen");
-const MODULE = "github.com/7zai/wasmnest-plugin-sdk-go";
+const MODULE = "github.com/7ZAI/wasmnest/wasmnest-desktop/packages/plugin-sdk-desktop/go";
 // 绑定只对 world plugin（纯 wasmnest:plugin 面）生成：wasi:cli/command 的标准
 // 导入由 TinyGo 运行时自带实现，再生成一份 gen/wasi/* 会与其重复（spike 实证
 // 无需生成）。TinyGo 构建仍以 -wit-world go-plugin 组件化（wasi include 只进

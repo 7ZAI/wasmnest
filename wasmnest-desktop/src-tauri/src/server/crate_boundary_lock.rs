@@ -264,17 +264,10 @@ fn packages_dir() -> PathBuf {
     crate_root().join("..").join("..").join("..").join("wasmnest-lib")
 }
 
-/// 拆分产物的 `src` 扫描根（供宿主的退役面防回接锁共用）
-///
-/// **实现已收口为单向引用**：扫描根由
-/// `wasmnest_wasm_core::crate_boundary_lock` 提供（单一事源），本函数只是
-/// 薄委托——面抽 crate 后，宿主那些「扫 `src` 树」的退役面锁
-/// （`retired_kernel_session_domain_*` / `retired_peer_transfer_orchestration_*` /
-/// `retired_session_observation_*` / 会话命令面锁）必须把 crate 也扫进去，否则退役面
-/// 被回接到面 crate 里时宿主锁全绿。它们共享登记表而不是各自抄一份，避免两处漂移。
-pub(crate) fn server_lib_src_roots() -> Vec<PathBuf> {
-    wasmnest_wasm_core::crate_boundary_lock::server_lib_src_roots()
-}
+// 拆分产物的 `src` 扫描根已收口为单向引用：`wasmnest_wasm_core::crate_boundary_lock::
+// server_lib_src_roots` 是单一事源，宿主的退役面锁（`retired_kernel_session_domain_*` /
+// `retired_peer_transfer_orchestration_*` / `retired_session_observation_*` / 会话命令面
+// 锁）直接调它，不再保留宿主侧薄委托副本（2026-11-29 清理：副本零消费方，dead_code）。
 
 fn read_file(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|e| panic!("crate 边界锁无法读取 {}：{e}", path.display()))

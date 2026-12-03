@@ -6,7 +6,8 @@
  * - 系统服务显示自启开关（默认开由宿主 `isAutostart` 给出，UI 不伪造）；
  * - 切换自启写偏好：成功后更新本地态，失败不改（不制造「看起来开了」的假成功）；
  * - 权限清单统一只读（2026-11-04 与桌面端对齐）：系统服务与业务应用都
- *   **不渲染任何逐项开关**；分区说明 / 条目描述等次级文字按布局自解释口径退役；
+ *   **不渲染任何逐项开关**；分区说明 / 只读提示等次级文字按布局自解释口径退役；
+ * - 权限行逐条展示用途描述（2026-12-03 用户裁决，与桌面端审批弹窗同口径）；
  * - 停止动作按 kind 分词语：服务说「停止服务」（`shell.detail.stopService`）。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -225,27 +226,29 @@ describe('系统服务详情：不可卸载 + 自启可关', () => {
     expect(wrapper.text()).not.toContain('shell.apps.autostart')
   })
 
-  it('服务详情不渲染任何权限开关：权限词仍逐条展示', async () => {
+  it('服务详情不渲染任何权限开关：权限词与用途描述仍逐条展示', async () => {
     const wrapper = await mountDetail()
     // 只剩自启一个开关；声明的 metrics:read 仍以只读行呈现（信息不隐藏）
     expect(allToggles(wrapper)).toHaveLength(1)
     expect(wrapper.text()).toContain('metrics:read')
+    expect(wrapper.text()).toContain('mobile.plugin.perm.metricsRead.desc')
     expect(wrapper.text()).not.toContain('shell.detail.permissionUnsupported')
   })
 
-  it('业务应用权限也只读：清单保留，不再渲染逐项开关', async () => {
+  it('业务应用权限也只读：清单与用途描述保留，不再渲染逐项开关', async () => {
     mocks.params.value = { appId: 'com.wasmnest.file-transfer' }
     mocks.app = { ...businessApp(), permissions: [{ key: 'fs:write', granted: true }] }
 
     const wrapper = await mountDetail()
-    // 只剩自启一个开关；权限词仍逐条展示（信息不隐藏）
+    // 只剩自启一个开关；权限词与用途描述仍逐条展示（信息不隐藏）
     expect(allToggles(wrapper)).toHaveLength(1)
     expect(wrapper.text()).toContain('fs:write')
+    expect(wrapper.text()).toContain('mobile.plugin.perm.fsWrite.desc')
     expect(wrapper.text()).not.toContain('shell.detail.permissionServiceFixed')
     expect(wrapper.text()).not.toContain('shell.detail.permissionUnsupported')
   })
 
-  it('详情页不渲染次级说明与描述：布局自解释', async () => {
+  it('详情页不渲染分区说明与只读提示：布局自解释', async () => {
     // 退役面反向锁：分区说明 / 行内提示 / 只读说明 / 授权记录占位文案不得回接
     const retired = [
       'shell.apps.autostartHint',

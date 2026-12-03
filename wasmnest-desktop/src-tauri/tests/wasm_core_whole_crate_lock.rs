@@ -77,7 +77,7 @@ fn forbidden_module_decls(content: &str) -> Vec<(usize, String)> {
                 Some(inner) => match inner.find(')') {
                     Some(close) => inner[close + 1..].trim_start(),
                     // 括号不配平 = 未覆盖写法，宁可报错也不猜
-                    None => return panic!("第 {} 行 `{line}` 的 pub 可见性括号不配平，无法判定 mod 声明", idx + 1),
+                    None => panic!("第 {} 行 `{line}` 的 pub 可见性括号不配平，无法判定 mod 声明", idx + 1),
                 },
                 None => rest.trim_start(),
             },

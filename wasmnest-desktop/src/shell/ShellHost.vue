@@ -54,6 +54,7 @@
          两者均自监听、无请求时不渲染，放在全局覆层里与具体面无关。 -->
     <FsAuthDialog />
     <NetworkAuthDialog />
+    <NetworkAuthBatchDialog />
 
     <!-- ============ 悬浮导航（设置开启后常驻；主屏 / 系统页 / 应用面都可见） ============
          Liquid Glass 胶囊（回主屏 / 多任务），与移动端 ShellFloatingNav 同构。挂在
@@ -61,6 +62,12 @@
          归应用，与工具栏 / 状态栏同口径）。z-40 在工具栏 / 状态栏之上、宿主弹层
          之下；状态栏可见时让出其条带，默认落位在其正上方。 -->
     <ShellFloatingNav v-if="!isBareWindow" :bottom-reserve="floatNavBottomReserve" />
+
+    <!-- ============ 全局浮层（应用声明 contributes.globalOverlay 后常驻） ============
+         任意壳面可见（主屏 / 系统页 / 应用面）；bareWindow 独立窗口不渲染。壳只
+         负责声明解析、激活与装载，浮层外观与交互归应用；z-40 与悬浮导航同层、
+         低于多任务 / 面板 / 弹窗，打开覆层时会被自然盖住。 -->
+    <ShellOverlayHost v-if="!isBareWindow" />
 
     <!-- 全局 Toast（vue-sonner，richColors 区分等级） -->
     <Toaster
@@ -141,7 +148,9 @@ import ShellContextMenu from './components/ShellContextMenu.vue'
 import ShellDialogLayer from './components/ShellDialogLayer.vue'
 import FsAuthDialog from '@/shell/auth/FsAuthDialog.vue'
 import NetworkAuthDialog from '@/shell/auth/NetworkAuthDialog.vue'
+import NetworkAuthBatchDialog from '@/shell/auth/NetworkAuthBatchDialog.vue'
 import ShellFloatingNav from '@/shell/components/ShellFloatingNav.vue'
+import ShellOverlayHost from '@/shell/components/ShellOverlayHost.vue'
 import { useHomeSearch } from './composables/useHomeSearch'
 import { useShellShortcuts } from './composables/useShellShortcuts'
 

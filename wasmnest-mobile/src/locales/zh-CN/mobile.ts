@@ -50,8 +50,8 @@ export default {
       fsAuthRemember: '记住此路径，下次自动放行',
       fsAuthAllow: '允许',
       fsAuthDeny: '拒绝',
-      // desc 字段当前无渲染面（应用详情 2026-11-05 按布局自解释退役）；
-      // 保留供权限审批 / 总览面复用，不参与任何判定。
+      // desc 在应用详情权限清单逐条渲染（2026-12-03 用户要求与桌面端审批展示
+      // 同口径）；未知权限无 desc 时隐藏描述行，不参与任何判定。
       perm: {
         unknown: '未知权限',
         storage: { title: '本地存储', desc: '读写插件专属键值存储与数据库' },
@@ -80,6 +80,8 @@ export default {
         uiRoute: { title: '页面路由', desc: '注册并跳转插件自有页面' },
         uiDialog: { title: '弹窗', desc: '使用宿主统一弹窗与遮罩' },
         uiBack: { title: '返回键接管', desc: '接管 Android 系统返回键' },
+        appsControl: { title: '应用调用桥', desc: '可代表你调用其他应用已声明给助手的命令（列应用 / 调声明工具 / 打开应用）；目标应用须已声明并授权，宿主逐次审计。' },
+        uiGlobalEntry: { title: '全局入口', desc: '在本机壳的全局入口区登记一个快捷入口，点击直接打开本应用；入口可随时关闭。' },
       },
       dialog: {
         confirm: '确定',

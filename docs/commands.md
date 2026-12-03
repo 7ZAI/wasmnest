@@ -19,7 +19,7 @@
 | 命令 | 说明 |
 | --- | --- |
 | `pnpm install` | 根依赖（eslint / prettier / husky） |
-| `pnpm run test:run` | 根脚本自测（`node --test "scripts/*.test.mjs"`：adaptive-run / build-profile） |
+| `pnpm run test:run` | 根脚本自测（`node --test "scripts/*.test.mjs"`：adaptive-run / build-profile / build-fingerprint） |
 | `pnpm run check:wit` | WIT 拼装漂移锁（== husky 判据；改了契约真源后必跑） |
 | `node scripts/compose-wit.mjs --all` | 双端重拼 WIT 生成物（bump / 改真源后） |
 | `pnpm run check:manifest` | `release-manifest.json` 一致性（判据见 docs/contracts.md §1；含 `hostRuntime` 段） |
@@ -38,9 +38,9 @@
 | 命令 | 说明 |
 | --- | --- |
 | `pnpm install` | 本端依赖（独立 workspace，`packages/*`） |
-| `pnpm run tauri:dev` | 宿主 dev（`scripts/dev-run.js`）：端口预检 → **删旧产物 + 全量重建全部插件**（`plugin-precheck --fresh` → `plugins:build` 同一条链，2026-11-11 起为默认）→ `tauri dev`。**插件前端 watch（热加载）默认关闭**——产物启动后不再变动，宿主不被打断；需要会话内热改前端加 `--watch`，只想快速起窗口加 `--reuse`（退回 mtime 陈旧补齐）。宿主启动的 file watch 覆盖整个 `src-tauri/`——**别在宿主冷构建期间手工往 `src-tauri/` 拷产物**，会触发重启风暴（机制见 `scripts/dev-run.js` 头注释） |
-| 裸 `tauri dev` | 等价地保证插件产物最新：`tauri.conf.json` 的 `beforeDevCommand` 串入 `node scripts/plugin-precheck.mjs`（与 dev-run 共用同一预检模块），**默认也是删旧产物 + 全量重建**（dev-run 路径下该预检经 env 得知已重建，只做陈旧补齐，不重复构建）；`node scripts/plugin-precheck.mjs --reuse` 可退回陈旧补齐 |
-| `pnpm run tauri:build` | 生产构建（`scripts/tauri-build.js` 解析 updater 签名；无密钥时自动关闭更新包产物；成功后把安装包重命名为 `<name>-<version>-release-<arch>[-setup].exe/.deb` —— **本地与 CI 同名**，命名规则在脚本头注释固定） |
+| `pnpm run tauri:dev` | 宿主 dev（`scripts/dev-run.js`）：端口预检 → **按内容指纹增量更新插件产物**（逐应用比对前端 / 后端输入指纹，只重建有变化的应用 / 半面；2026-12-01 起为默认）→ `tauri dev`。**插件前端 watch（热加载）默认关闭**——产物启动后不再变动，宿主不被打断；需要会话内热改前端加 `--watch`；`--fresh` 强制删旧产物 + 全量重建，`--reuse` 退回 mtime 陈旧补齐。宿主启动的 file watch 覆盖整个 `src-tauri/`——**别在宿主冷构建期间手工往 `src-tauri/` 拷产物**，会触发重启风暴（机制见 `scripts/dev-run.js` 头注释） |
+| 裸 `tauri dev` | 等价地保证插件产物最新：`tauri.conf.json` 的 `beforeDevCommand` 串入 `node scripts/plugin-precheck.mjs`（与 dev-run 共用同一预检模块），**默认也按内容指纹增量构建**（dev-run 路径下该预检经 env 得知已更新，只做幂等增量复核）；`node scripts/plugin-precheck.mjs --fresh` 强制全量、`--reuse` 退回 mtime 陈旧补齐 |
+| `pnpm run tauri:build` | 生产构建（`scripts/tauri-build.js` 解析 updater 签名；无密钥时自动关闭更新包产物；成功后把安装包重命名为 `<name>-<version>-release-<arch>[-setup].exe/.deb` —— **本地与 CI 同名**，命名规则在脚本头注释固定）。**插件来源**：本地构建前按内容指纹增量更新 app / server 产物（`plugin-precheck`）；GitHub Actions 发布构建使用 vendor 阶段铺入的已发布成品（`WASMNEST_BUILD_PLUGIN_SOURCE=published`），不跑本地预检 |
 | `pnpm run host:pack` | 产出「可直接运行的宿主产物**目录**」（`scripts/package-host.mjs`；产物契约 = 应用仓 `.scratch/2026-10-21-host-runtime-distribution/CONTRACT.md` §1）。默认写 `dist-host/host-desktop/`（**不在 `dist/` 下**，避免被 `vite build` 清空）；`host-version.json` 的版本事实来自 `release-manifest.json` 的 `hostRuntime`。**不再产出 tar.gz / sha256**（2026-10-28 裁决：平台仓不发布任何压缩包，分发走安装包）。`--skip-build` 复用 `src-tauri/target/debug/<bin>` 重铺产物；`--out` 覆盖落点；`--via-cargo` 绕开 tauri CLI 版本一致性检查。应用侧以 env `WASMNEST_PLUGINS_DIR` 指定 plugins 目录 |
 | `pnpm run plugins:build` | 全量应用构建（`scripts/plugin-build.js --all`，注册表 = 5 个应用名单单一真源，见 §5.1） |
 | `pnpm run plugins:dev` | 单插件 dev 构建（`scripts/plugin-dev.js`，见 §5.2） |
@@ -63,7 +63,7 @@
 | 壳同步 / 漂移锁 | `node scripts/sync-shell-dist.mjs` / `node scripts/sync-shell-dist.mjs --check`（源 `dist/` 缺失时 fail-visible） |
 | 发布门禁 | `node scripts/check-runtime-crate.mjs`（`cargo package --list` 必备条目 + crate 身份 + `cargo metadata --no-deps` + 壳漂移） |
 | 本地安装 | `cargo install --path wasmnest-desktop/src-tauri --root <dir>` |
-| 发布安装 | `cargo install wasmnest-desktop-runtime --version =0.0.2 --root <dir>`（SDK `wasmnest-plugin-api =0.0.2` 必须已上 crates.io） |
+| 发布安装 | `cargo install wasmnest-desktop-runtime --version =0.0.3 --root <dir>`（SDK `wasmnest-plugin-api =0.0.3` 必须已上 crates.io） |
 
 **安装通道偏离 CONTRACT §5.4（owner 裁决留档）**：CONTRACT 默认写「git tag 安装」，
 但平台仓**刻意没有根 workspace**（30+ 独立 Cargo.toml / 8 个 target 落点，见根
@@ -98,9 +98,10 @@ crates.io 精确版本；同场开发由平台仓根 `.cargo/config.toml` 的
 | 命令 | 说明 |
 | --- | --- |
 | `pnpm install` | 本端依赖（独立工程 workspace） |
-| `pnpm run tauri:android:dev` | Android dev（`scripts/dev-run.js`）：adb 定位 / **删旧产物 + 全量重建移动插件**（`plugin-build --fresh`，默认）→ `tauri android dev`；**插件前端 watch（热加载）默认关闭**，需要会话内热重建加 `--watch`，跳过重建加 `--reuse`。**插件改动进应用后需手动重新激活生效** |
-| 裸 `tauri dev` / `tauri android dev` | `beforeDevCommand` 串入 `node scripts/plugin-precheck.mjs`：默认删旧产物 + 全量重建移动插件（dev-run 路径下经 env 跳过重复构建）；`WASMNEST_PLUGIN_PRECHECK_REUSE=1` 可跳过 |
-| `pnpm run tauri:android:build` | Android 构建（`--target aarch64`；另有 `:build:emulator`（x86_64 debug）/ `:build:fast` / `:build:all`） |
+| `pnpm run tauri:android:dev` | Android dev（`scripts/dev-run.js`）：adb 定位 / **按内容指纹增量更新移动插件**（逐应用比对前端 / 后端输入，只重建有变化的应用 / 半面；2026-12-01 起为默认）→ `tauri android dev`；**插件前端 watch（热加载）默认关闭**，需要会话内热重建加 `--watch`；`--fresh` 强制全量，`--reuse` 退回 mtime 补建。**插件改动进应用后需手动重新激活生效**。启动前另跑 `android-precheck` 检查 Kotlin / Android 配置，变化时清理 Gradle 构建产物强制重编 |
+| 裸 `tauri dev` / `tauri android dev` | `beforeDevCommand` 串入 `node scripts/android-precheck.mjs && node scripts/plugin-precheck.mjs`：先按内容指纹检查 Kotlin / Android 配置（变化时清理 Gradle 构建产物），再按内容指纹增量构建移动插件（dev-run 路径下经 env 跳过重复插件构建）；`node scripts/plugin-precheck.mjs --fresh` 强制全量；`WASMNEST_PLUGIN_PRECHECK_REUSE=1` 可跳过插件构建 |
+| `pnpm run tauri:android:build` | Android 构建（`--target aarch64`；另有 `:build:emulator`（x86_64 debug）/ `:build:fast` / `:build:all`）。构建前经 `build:all` 先跑 `android-precheck` 检查 Kotlin / Android 配置，变化时清理 Gradle 构建产物 |
+| `node scripts/android-precheck.mjs [--dry-run]` | Kotlin / Android 构建输入预检：按内容指纹检测 Kotlin / Manifest / Gradle / `tauri.conf.json` / `capabilities` 变化，变化时清理 `app/build`、`build`、`buildSrc/build` 并写缓存（`--dry-run` 只检查） |
 | `pnpm run plugins:build` | 扫描 `../wasmnest-apps/apps/*/mobile` 全量构建（无宿主侧注册表） |
 | `pnpm run test:run` | vitest（宿主 `src/__tests__`；不含 SDK） |
 | `cd packages/plugin-sdk-mobile && pnpm run test:run` | 移动 SDK 契约测试（独立 vitest 配置） |
@@ -161,21 +162,22 @@ crates.io 精确版本；同场开发由平台仓根 `.cargo/config.toml` 的
 
 ### 5.1 构建注册表与工具链
 
-- **桌面**：应用名单单一真源 = `scripts/plugin-build.js` 的 `PLUGINS`（4 个：ai-chatbox / bedcode / file-transfer / monitor）；`pnpm run plugins:build`（= `--all`，CI/release 走这条）遍历它。
-- **移动**：无宿主侧注册表，`scripts/plugin-build.js` 自动扫描 `apps/*/mobile`。
-- 桌面一般应用走 `wasm32-wasip3`（cdylib 直出 Component）；**file-transfer 例外**：双端单产物，走 `wasm32-unknown-unknown` + 桌面 SDK 的 `tools/componentize`（随 npm 包发布；产物落应用仓共享 target `<appsRoot>/target/wasm-apps/…`）。
+- **桌面**：应用名单单一真源 = `scripts/plugin-build.js` 的 `PLUGINS`（随包 9 个：bedcode / file-transfer / news / monitor / speech / auth-center / net-config / assistant / lanbitou；另含 `com.wasmnest.ai-chatbox`，标记 `bundled: false` 作为 apps 开发范例）；`pnpm run plugins:build`（= `--all`，CI/release 走这条）只遍历随包名单。显式 `node scripts/plugin-build.js --plugin com.wasmnest.ai-chatbox` 可构建范例，产物保留到下一次全量构建 / dev precheck 清理，不会默认进入安装包。
+- **移动**：无宿主侧注册表，`scripts/plugin-build.js` 自动扫描 `apps/*/mobile` + `servers/*/mobile`；`EXCLUDED_PLUGINS` 让默认全量构建跳过 ai-chatbox，但显式 `--plugin` 仍可构建（产物保留供本地验证，下一次全量构建清理）。
+- 桌面一般应用走 `wasm32-wasip3`（cdylib 直出 Component）；**file-transfer / news / assistant 例外**：双端单产物，走 `wasm32-unknown-unknown` + 桌面 SDK 的 `tools/componentize`（随 npm 包发布；产物落共享 target `target/wasm-apps/…`）。
 
 ### 5.2 单应用（单插件）调试命令
 
 | 命令（在 `wasmnest-desktop/` 或 `wasmnest-mobile/` 跑） | 说明 |
 | --- | --- |
-| `pnpm run plugins:dev -- --plugin <id>` | 单插件 dev 构建（桌面 `scripts/plugin-dev.js`；可用 id 见 §5.1 PLUGINS 键，如 `com.wasmnest.ai-chatbox`） |
+| `pnpm run plugins:dev -- --plugin <id>` | 单插件 dev 构建（桌面 `scripts/plugin-dev.js`；可用 id 见 §5.1 PLUGINS 键，如 `com.wasmnest.assistant`） |
 | `node scripts/plugin-build.js --plugin <id>` | 单插件全量（前端 + rust）构建 |
+| `node scripts/plugin-build.js --plugin com.wasmnest.ai-chatbox` | 构建 apps 开发范例（桌面 / 移动均可；不随包，产物保留到下一次全量构建） |
 | `node scripts/plugin-build.js` | 无参数默认构建 `com.wasmnest.bedcode`（bedcode） |
-| `pnpm run plugins:build:frontend` / `plugins:build:rust` | 桌面便捷转发（ai-chatbox 单 app，走 `app-script.mjs`） |
+| `pnpm run plugins:build:frontend` / `plugins:build:rust` | 桌面便捷转发（assistant 单 app，走 `app-script.mjs`） |
 | `node ../scripts/app-script.mjs <slug> <desktop\|mobile> <script>` | 转发应用仓单 app 脚本（见 §5.3） |
 
-**bedcode 前端 dev 口径**：默认 `tauri:dev` 不做会话内热加载（全量重建一次后产物固定，含 bedcode）；需要会话内热改前端时加 `--watch`，但 bedcode 仍不在 watch 名单里（整包构建最重且每次写入都触发宿主重启）——改它的 UI 请单独重建：`pnpm run plugins:build` 或应用目录 `node scripts/build.js --frontend-only`。
+**bedcode 前端 dev 口径**：默认 `tauri:dev` 不做会话内热加载；`skipWatch` 只表示不注册运行期 watch，**启动前仍参与内容指纹增量预检**——前端源码或应用级 `shared/` 有变化时，宿主起来前会用 `--frontend-only` 重建一次（整包约 20s），无需手动命令。需要会话内热改其他应用前端时加 `--watch`（bedcode 仍不在 watch 名单）。
 
 ### 5.3 app-script 转发（`scripts/app-script.mjs`）
 
@@ -184,8 +186,8 @@ crates.io 精确版本；同场开发由平台仓根 `.cargo/config.toml` 的
 ### 5.4 产物落点与排查
 
 - 产物目录：`<end>/src-tauri/resources/plugins/<end>/<id>/`（`resources/plugins/**` **不入库**，只由构建 / watch 脚本写入，勿手工拷）。
-- **dev 产物保新闭环（默认 fresh，2026-11-11）**：每次 dev 启动先删旧产物再全量重建——桌面 `scripts/plugin-precheck.mjs`（`cleanPluginArtifacts` → `plugin-build.js --all` → 陈旧补齐 → 退役清理）、移动 `scripts/plugin-precheck.mjs`（→ `plugin-build.js --fresh`）。重建一律 `--out` **直写 resources**：apps 仓 `build.js` 默认只写仓内 `.build/plugins`（G2 设计），不经 `--out` 时 resources 不更新。`--reuse` / env `WASMNEST_PLUGIN_PRECHECK_REUSE=1` 退回旧的 mtime 陈旧补齐（快，但要求产物本来就新）。
-- 桌面 dev 运行时的资源副本在 `target/debug/resources/plugins/desktop/`——源目录删除后副本**不会**自动同步（幽灵目录只在那里活着）；fresh 清场会连它一起删（`tauri dev` 启动时重新复制）。排查「改了没生效」先查这条，再看 `scripts/{dev-run,plugin-build,plugin-precheck}.js`、`packages/plugin-sdk-desktop/bin/plugin-watch.js` 与根 `scripts/app-paths.mjs`。
+- **dev 产物保新闭环（默认内容指纹增量，2026-12-01）**：每次 dev 启动按应用工程的前端 / 后端构建输入指纹与 `.wasmnest-build-cache.json` 比对，只重建有变化的应用 / 半面；产物缺失或无缓存基线时保守重建一次。前端指纹覆盖应用工程根与应用级 `shared/`（如 assistant 的共享会话核）；桌面 `skipWatch` 只关闭运行期 watch，不跳过启动前预检（bedcode 前端有变化同样按需重建）。后端需构建且 `dist/` 缺失时回退一次全量（与旧 WASM 补建一致）。桌面 `scripts/plugin-precheck.mjs` → `ensurePluginBuilds`（按需 `--frontend-only` / `--rust-only` / 全量），移动 `scripts/plugin-build.js`（共用根 `scripts/build-fingerprint.mjs`）。`--fresh` 强制删旧产物 + 全量重建；`--reuse` / env `WASMNEST_PLUGIN_PRECHECK_REUSE=1` 退回旧的 mtime 陈旧补齐。重建一律 `--out` **直写 resources**：apps 仓 `build.js` 默认只写仓内 `.build/plugins`（G2 设计），不经 `--out` 时 resources 不更新。
+- 桌面 dev 运行时的资源副本在 `target/debug/resources/plugins/desktop/`——源目录删除后副本**不会**自动同步（幽灵目录只在那里活着）；增量构建会删除被重建插件的旧运行时副本（`tauri dev` 启动时重新复制），`--fresh` 清场会连它一起删。排查「改了没生效」先查这条，再看 `scripts/{dev-run,plugin-build,plugin-precheck}.js`、根 `scripts/build-fingerprint.mjs`、`packages/plugin-sdk-desktop/bin/plugin-watch.js` 与根 `scripts/app-paths.mjs`。
 - 会话内热加载（显式 `--watch`）闭环：改 app 源码 → vite rebuild → 复制进 resources → 宿主 `PluginDevWatcher` emit `plugin:dev-reload` → 前端 reloadPlugin 重载。默认关闭的理由见 `scripts/dev-run.js` 头注释「热加载开关」。
 
 ## 6. 构建资源与 target 治理

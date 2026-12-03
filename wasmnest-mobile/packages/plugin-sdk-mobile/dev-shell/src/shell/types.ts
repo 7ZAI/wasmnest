@@ -70,6 +70,8 @@ export interface ShellAppContributions {
 export interface ShellApp {
   id: string
   name: string
+  /** 本地化展示名原文（manifest `nameI18n`；语言切换重解析用） */
+  nameI18n?: Record<string, string>
   version: string
   description?: string
   author?: string

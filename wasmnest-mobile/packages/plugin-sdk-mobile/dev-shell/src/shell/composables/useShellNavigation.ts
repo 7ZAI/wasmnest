@@ -21,13 +21,15 @@ export type ShellScreenId =
   | 'home'
   /** 应用管理 */
   | 'apps'
+  /** 服务管理（与宿主同集合） */
+  | 'services'
   /** 应用详情与权限 */
   | 'app-detail'
   /** 应用运行面 */
   | 'app-run'
   /** 多任务（运行中应用） */
   | 'switcher'
-  /** 权限总览（按权限看应用） */
+  /** 权限总览（按应用看权限） */
   | 'permissions'
   /** 我的 / 平台设置 */
   | 'settings'

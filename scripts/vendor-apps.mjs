@@ -20,6 +20,10 @@
  * 版本级联由 `compat.witPackages` 逐包表达，能力仓非 WIT 改动 / 未 import 的包改动
  * 不再强制重发 app。
  *
+ * 随包范围 = 清单 `apps` 段；`unbundledApps` 是显式「不随宿主安装包分发」名单
+ * （当前 ai-chatbox 作为 apps 开发范例保留、默认不自动构建），与 apps 段交叉即
+ * 报错，绝不猜测。
+ *
  * ## 三道校验（缺一条就 fail-visible，绝不产出空壳 / 坏壳安装包）
  *
  * | 校验 | 理由 |
@@ -72,6 +76,22 @@ export function planVendorApps(manifest, options = {}) {
   const apps = manifest?.apps
   if (!apps || typeof apps !== 'object' || Array.isArray(apps)) {
     throw new Error('[vendor-apps] release-manifest.json 缺 apps 段')
+  }
+
+  // 不随宿主安装包分发的应用（当前 ai-chatbox，apps 开发范例）不得与 apps 段交叉：
+  // apps 段就是 vendor 的下载清单，交集意味着「一边声明不随包、一边仍会被铺进安装包」——
+  // 清单自相矛盾时拒绝猜（check-release-manifest 同样会红）。
+  const unbundled = manifest?.unbundledApps
+  if (unbundled !== undefined) {
+    if (!Array.isArray(unbundled) || unbundled.some((id) => typeof id !== 'string' || id === '')) {
+      throw new Error('[vendor-apps] unbundledApps 必须是 plugin id 字符串数组')
+    }
+    const overlap = unbundled.filter((id) => apps[id])
+    if (overlap.length > 0) {
+      throw new Error(
+        `[vendor-apps] ${overlap.join(', ')} 同时出现在 apps 与 unbundledApps（清单自相矛盾，拒绝猜）`,
+      )
+    }
   }
 
   const plan = []

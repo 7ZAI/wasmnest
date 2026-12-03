@@ -417,6 +417,7 @@
   .row-sw {
     display: flex;
     align-items: center;
+    justify-content: flex-end;
     gap: 12px;
     padding: 9px 2px;
   }

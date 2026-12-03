@@ -14,6 +14,8 @@
 
 pub mod app;
 pub mod auth;
+/// 浏览器渲染（共享域契约 `host-browser`）：宿主隔离进程导航后回取正文文本
+pub mod browser;
 pub mod bus;
 /// 系统剪贴板读写（共享域契约 `host-clipboard`；ADR-0006）
 pub mod clipboard;
@@ -43,6 +45,9 @@ pub mod ws;
 
 pub use app::HostApp;
 pub use auth::HostAuth;
+pub use browser::{
+    BrowserPageSpec, BrowserRenderRequest, BrowserRenderResponse, BrowserWaitUntil, HostBrowser,
+};
 pub use bus::{
     owned_topic, topic_owner, HostBus, API_TOPIC_PREFIX, REPLY_TOPIC_PREFIX, TOPIC_NS_SEP,
 };
@@ -66,7 +71,10 @@ pub use storage::HostStorage;
 pub use task::{HostTask, TaskPlan, TaskProgress, TaskUnit};
 pub use timer::HostTimer;
 pub use tunnel::{HostTunnel, TunnelConfig, TunnelExposeConfig};
-pub use ws::{ws_event_topic, HostWebsocket, WS_CLIENT_CONNECT, WS_CLIENT_DISCONNECT, WS_CLOSE, WS_ERROR, WS_OPEN};
+pub use ws::{
+    ws_event_topic, HostWebsocket, WS_CLIENT_CONNECT, WS_CLIENT_DISCONNECT, WS_CLOSE, WS_ERROR,
+    WS_OPEN,
+};
 
 /// 宿主调用错误
 ///
@@ -190,6 +198,7 @@ pub trait HostApi:
     + HostWebsocket
     + HostMetrics
     + HostTunnel
+    + HostBrowser
 {
 }
 
@@ -213,5 +222,6 @@ impl<T> HostApi for T where
         + HostWebsocket
         + HostMetrics
         + HostTunnel
+        + HostBrowser
 {
 }

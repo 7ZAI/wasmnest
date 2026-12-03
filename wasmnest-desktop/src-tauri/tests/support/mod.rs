@@ -15,6 +15,12 @@
 //! 底座：`setup_host` / `make_plugin` / `setup_wasm_plugin` 对所有迁出的真实产物
 //! 测试二进制可见。
 
+// 本模块按测试二进制**逐份编译**（各测试文件 `mod support;` 独立并入所在 target），
+// 每个 target 只用其中子集——子集之外的项在该 target 视角是死代码 / 未用导入，
+// 属共享脚手架的固有形态，不是真死代码；target 侧不逐一摘除，统一在此豁免。
+#![allow(dead_code)]
+#![allow(unused_imports)]
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

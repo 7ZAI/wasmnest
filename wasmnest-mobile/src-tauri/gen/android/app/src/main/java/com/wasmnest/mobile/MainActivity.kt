@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
+import androidx.core.content.ContextCompat
 
 class MainActivity : TauriActivity() {
     companion object {
@@ -24,6 +25,20 @@ class MainActivity : TauriActivity() {
         // 冷启动直达 action（通知 action 点击时进程已死）：处理意图后继续正常启动
         routeTransferBatchAction(intent)
         routeIntentAction(intent)
+    }
+
+    /**
+     * WebView 创建回调：WryActivity.setWebView() 在 loadUrl 之前触发。
+     *
+     * 启动期 WebView 底色必须挂在这里：`onCreate` 阶段 Wry 尚未创建 WebView
+     * （创建经 MainPipe 异步投递），此时反射读 mWebView 恒为 null，之前放在
+     * onCreate 里的 setBackgroundColor 实际从未生效。WebView 默认白底会在
+     * 深色设备 / 深色主题下先闪白一下；wasmnest_launch_bg 由 values-night
+     * 跟随系统深浅色，与 windowBackground / launch.css 同源。
+     */
+    override fun onWebViewCreate(webView: WebView) {
+        super.onWebViewCreate(webView)
+        webView.setBackgroundColor(ContextCompat.getColor(this, R.color.wasmnest_launch_bg))
     }
 
     // ==================== v2 批量传输请求通知 action 路由 ====================

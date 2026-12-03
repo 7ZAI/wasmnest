@@ -42,8 +42,19 @@ export const zhCNShell = {
       emptyAppsHint: '在「应用管理」里安装或启用后，入口会出现在这里',
       sysTitle: '系统',
       sysApps: '应用管理',
+      sysServices: '服务管理',
       sysPermissions: '权限管理',
       sysSettings: '设置'
+    },
+    services: {
+      title: '服务管理',
+      subtitle: '系统服务 · 点卡片进入运行入口',
+      systemServices: '系统服务',
+      statTotal: '个服务',
+      open: '打开 {name}',
+      openHint: '点击进入服务',
+      detail: '管理 {name}',
+      empty: '暂无系统服务'
     },
     apps: {
       title: 'WASM 应用',
@@ -178,7 +189,7 @@ export const zhCNShell = {
       appearance: '外观',
       appearanceHint: '主题与色板',
       permissions: '权限总览',
-      permissionsHint: '按权限看应用',
+      permissionsHint: '按应用查看权限',
       about: '关于 WasmApp',
       runtime: 'WasmApp Mobile {version}',
       devShellHint: '浏览器调试环境 · WASM 后端不在此运行',
@@ -196,16 +207,10 @@ export const zhCNShell = {
       pendingBody: '{count} 项权限待批准',
       approveStart: '批准并启动',
       approveFailed: '批准失败，请查看应用详情',
-      viewSwitch: '权限总览视图',
-      viewApps: '按应用',
-      viewGroups: '按权限',
       appSection: '应用权限',
       appSummary: '{granted} 项已授予',
       appSummaryLocked: '{granted} 项已授予 · {locked} 项默认',
-      appNone: '未申请权限',
-      granted: '已授予',
-      locked: '默认授予',
-      ungranted: '未授予'
+      appNone: '未申请权限'
     },
     capsule: {
       title: '应用',

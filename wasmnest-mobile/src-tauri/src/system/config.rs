@@ -35,7 +35,12 @@ pub struct AppConfig {
 }
 
 /// 网络配置
+///
+/// `#[serde(default)]`：旧版本 config.json 没有心跳字段，缺失时必须回落到
+/// [`NetworkConfig::default`]，否则 `get_app_settings` 整体反序列化失败、
+/// 前端只能退回默认设置（主题 / 语言等用户偏好全部丢失）。
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct NetworkConfig {
     /// WebSocket 服务器端口
     pub port: u16,
@@ -303,5 +308,41 @@ impl AppConfig {
     pub fn global() -> &'static AppConfig {
         static DEFAULT: std::sync::LazyLock<AppConfig> = std::sync::LazyLock::new(AppConfig::default);
         CONFIG_INSTANCE.get().unwrap_or(&DEFAULT)
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 旧版本 config.json 没有心跳字段：字段缺失必须回落到默认值而不是让
+    /// 整个配置反序列化失败（否则启动时用户主题 / 语言等偏好全部丢失）。
+    #[test]
+    fn network_config_defaults_missing_heartbeat_fields() {
+        let raw = r#"{
+            "network": { "port": 9000 },
+            "session": { "default_environment": "windows", "session_timeout": 3600 },
+            "ui": {
+                "theme": "dark",
+                "terminal_font_size": 12,
+                "terminal_font_family": "Consolas",
+                "show_preview": true
+            }
+        }"#;
+
+        let config: AppConfig = serde_json::from_str(raw).expect("旧配置必须可反序列化");
+        assert_eq!(config.network.port, 9000);
+        assert_eq!(config.network.heartbeat_interval_secs, 30);
+        assert_eq!(config.network.heartbeat_timeout_secs, 90);
+        assert_eq!(config.ui.theme, "dark");
+        assert_eq!(config.ui.language, "zh-CN");
+    }
+
+    #[test]
+    fn config_round_trips_through_json() {
+        let config = AppConfig::default();
+        let raw = serde_json::to_string(&config).expect("默认配置必须可序列化");
+        let parsed: AppConfig = serde_json::from_str(&raw).expect("序列化结果必须可反序列化");
+        assert_eq!(parsed.network.heartbeat_interval_secs, 30);
+        assert_eq!(parsed.ui.language, "zh-CN");
     }
 }

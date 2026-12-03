@@ -46,10 +46,16 @@ wasmnest/                                   # 平台仓根（本文件所在）
 
 | slug（应用仓目录） | 插件 id | 端 | 前端形态 |
 | --- | --- | --- | --- |
-| ai-chatbox | `com.wasmnest.ai-chatbox` | desktop + mobile | 挂载包 / 壳运行面 |
 | bedcode（显示名 BedCode） | `com.wasmnest.bedcode` | desktop + mobile | 挂载包 / 壳运行面 |
 | file-transfer | `com.wasmnest.file-transfer` | desktop + mobile | 双端单产物（移动经 `desktop-compat` 桩） |
+| news | `com.wasmnest.news` | desktop + mobile | 双端单产物（应用级共享 rust） |
 | monitor | `com.wasmnest.monitor` | desktop + mobile | 挂载包 / 壳运行面（只读运行指标） |
+| lanbitou | `com.wasmnest.lanbitou` | desktop | 挂载包 |
+| speech | `com.wasmnest.speech` | desktop + mobile | 挂载包 / 壳运行面（语音识别服务） |
+| assistant | `com.wasmnest.assistant` | desktop + mobile | 挂载包 / 壳运行面（Nest 助手） |
+| auth-center | `com.wasmnest.auth-center` | desktop | 挂载包（认证中心服务） |
+| net-config | `com.wasmnest.net-config` | desktop | 挂载包（网络配置中心服务） |
+| ai-chatbox | `com.wasmnest.ai-chatbox` | — | **不随包**：apps 开发范例（worker / 多语言 wasm 测试；默认不自动构建，显式 `--plugin` 可构建；`release-manifest.unbundledApps`）。长期路线见应用仓 `docs/adr/0012-ai-chatbox-multilanguage-backends-and-worker-reference.md` |
 
 **产物流向**（应用源码住应用仓，产物落本仓宿主资源目录；`resources/plugins/**` 不入库）：
 
@@ -98,7 +104,7 @@ wasmnest-mobile/src-tauri/resources/plugins/mobile/<id>/     { 同上 }
 | `first_party_dirs.rs` | 第一方免弹窗归属清单 |
 | `mdns.rs` · `server/` | mDNS 发现 / 服务器实现 |
 | `system/logging.rs` | tracing 装配（reload filter / 前端落盘） |
-| `tests/` | 集成测试 + 大量锁：`capabilities_lock.rs`（CSP 三层封锁，见 docs/frontend.md §2.2）、`capability_crates_no_product_ids.rs`（宿主零业务类型）、`capability_crates_unit_tests_only.rs`、`hot_path_logging_lock.rs`、`component_e2e.rs`、`domain_contract_structure_locks.rs`、`empty_dir_lock.rs`、`a03_probe_products.rs` 等（头注释各自点名锁什么） |
+| `tests/` | 集成测试 + 大量锁：`capabilities_lock.rs`（CSP 三层封锁，见 docs/frontend.md §2.2）、`capability_crates_no_product_ids.rs`（宿主零业务类型）、`capability_crates_unit_tests_only.rs`、`hot_path_logging_lock.rs`、`component_e2e.rs`、`domain_contract_structure_locks.rs`、`empty_dir_lock.rs`、`production_artifacts_probe.rs` 等（头注释各自点名锁什么） |
 
 ### 2.3 桌面端测试夹具包（`packages/`）
 
@@ -111,7 +117,7 @@ wasmnest-mobile/src-tauri/resources/plugins/mobile/<id>/     { 同上 }
 
 ### 2.4 桌面脚本（`scripts/`）
 
-`dev-run.js`（宿主 dev：端口预检 → 默认删旧产物 + 全量重建插件（`plugin-precheck --fresh`）→ tauri dev；插件前端 watch 默认关闭，`--watch` 开启、`--reuse` 退回 mtime 补齐；bedcode 前端不参与 watch）、`plugin-build.js`（`PLUGINS` 注册表 = 5 个应用名单单一真源）、`plugin-dev.js`（单插件 dev）、`tauri-build.js`（updater 签名 + 安装包重命名，本地/CI 同名）、`package-host.mjs`（`host:pack` 宿主产物分发，见 docs/commands.md §3）、`check-target-size.js`（target 治理）、`generate-*.js`（图标生成）、`install-tauri-deps.sh`。**每个脚本头注释自解释。**插件前端 watch 闭环（`plugin-watch.js`）已随桌面 SDK 发布（`packages/plugin-sdk-desktop/bin/`），`dev-run.js` 反向引 SDK 内同一份实现。
+`dev-run.js`（宿主 dev：端口预检 → 默认按内容指纹增量更新插件产物（`plugin-precheck` → `ensurePluginBuilds`，只重建有变化的前端 / 后端）→ tauri dev；插件前端 watch 默认关闭，`--watch` 开启、`--fresh` 强制全量、`--reuse` 退回 mtime 补齐；bedcode 前端不参与 watch（`skipWatch` 只关闭运行期热加载），但启动前仍按前端指纹参与增量预检）、`plugin-build.js`（`PLUGINS` 注册表 = 5 个应用名单单一真源）、`plugin-dev.js`（单插件 dev）、`tauri-build.js`（updater 签名 + 安装包重命名，本地/CI 同名；本地构建前跑 `plugin-precheck` 增量更新插件产物，CI 发布使用 vendor 成品）、`package-host.mjs`（`host:pack` 宿主产物分发，见 docs/commands.md §3）、`check-target-size.js`（target 治理）、`generate-*.js`（图标生成）、`install-tauri-deps.sh`。**每个脚本头注释自解释。**插件前端 watch 闭环（`plugin-watch.js`）已随桌面 SDK 发布（`packages/plugin-sdk-desktop/bin/`），`dev-run.js` 反向引 SDK 内同一份实现。
 
 ## 3. 移动端导览（`wasmnest-mobile/`）
 
@@ -135,19 +141,19 @@ wasmnest-mobile/src-tauri/resources/plugins/mobile/<id>/     { 同上 }
 
 | 路径 | 职责（头注释为准） |
 | --- | --- |
-| `plugin/` | 插件系统：`loader.rs` / `manager.rs` / `registry.rs` / `bindings.rs` / `commands.rs` / `approval.rs`（**内容 SHA-256 钉扎审批**）/ `desktop_compat.rs`（file-transfer 双端单产物的 fail-visible 桩）/ `terminal_stream.rs` / `saf_io.rs` / `saf_path.rs` / `fs_mobile.rs` / `downloader.rs` / `host_ports.rs` / `peer_ports.rs` / `android_plugins.rs` / `types.rs` 等 |
+| `plugin/` | 插件系统：`loader.rs` / `manager.rs` / `registry.rs` / `bindings.rs` / `commands.rs` / `approval.rs`（**内容 SHA-256 钉扎审批**）/ `desktop_compat.rs`（双端共享产物的桌面独有 import fail-visible 桩）/ `terminal_stream.rs` / `saf_io.rs` / `saf_path.rs` / `fs_mobile.rs` / `downloader.rs` / `host_ports.rs` / `peer_ports.rs` / `android_plugins.rs` / `types.rs` 等 |
 | `auth/` · `connection/` · `peer/` | 认证 / 连接 / 配对面 |
 | `file_service/` | SAF 文件服务 |
 | `router.rs` · `handler.rs` · `commands.rs` | 路由 / 处理 / 命令注册（`command_registration_completeness_lock` 钉住） |
 | `egress.rs` | 出站判定（三层，fail-closed） |
 | `system.rs` · `mdns.rs` · `enums.rs` · `model.rs` · `state.rs` | 系统面 / 枚举 / 模型 / 状态 |
-| `gen/android/` | **混装面**：`app/src/main/java/com/wasmnest/mobile/` 下手写 Kotlin（`MainActivity.kt` + 各 `*Plugin.kt`：SafPicker / FileDelete / AllFilesAccess / BiometricKey / DownloadsDir / DeviceInfo / TaskNotification / StatusBarStyle / ForegroundService / PluginAssetExtractor 等）——`tauri android init` 重建后需手工恢复；改 Kotlin 必须 gradlew 验证 |
+| `gen/android/` | **混装面**：`app/src/main/java/com/wasmnest/mobile/` 下手写 Kotlin（`MainActivity.kt` + 各 `*Plugin.kt`：SafPicker / FileDelete / AllFilesAccess / BiometricKey / DownloadsDir / DeviceInfo / TaskNotification / StatusBarStyle / ForegroundService / PluginAssetExtractor 等）——`tauri android init` 重建后需手工恢复；改 Kotlin 后由 `android-precheck` 检测变化并清理 Gradle 构建产物，再 gradlew 验证 |
 
 > 移动宿主业务代码分桶盘点与薄壳例外表（B1–B6 判据 / 处置方向与票号 / Q2 截止条件，Rust 与旧前端五目录）→ `docs/host-exceptions.md`。
 
 ### 3.3 移动脚本（`scripts/`）
 
-`dev-run.js`（Android dev：adb 定位 / 默认删旧产物 + 全量重建移动插件（`plugin-build --fresh`）→ tauri android dev；插件前端 watch 默认关闭，`--watch` 开启；插件改动进应用后需**手动重新激活**生效）、`plugin-build.js`（扫描 `../wasmnest-apps/apps/*/mobile` 全量构建，无宿主侧注册表）、`android-dev-log.js`、`build-terminal-font.mjs`、`check-target-size.js`、`adb-fd0-shim.sh`、`lib/`。
+`dev-run.js`（Android dev：adb 定位 / 默认按内容指纹增量更新移动插件（`plugin-build`，只重建有变化的前端 / 后端）→ tauri android dev；插件前端 watch 默认关闭，`--watch` 开启，`--fresh` 强制全量；插件改动进应用后需**手动重新激活**生效）、`plugin-build.js`（扫描 `../wasmnest-apps/apps/*/mobile`，默认全量、`--incremental` 供 dev 增量，无宿主侧注册表；共用根 `scripts/build-fingerprint.mjs`）、`android-precheck.mjs`（Kotlin / Android 配置内容指纹预检，变化时清理 Gradle 构建产物强制重编）、`android-dev-log.js`、`build-terminal-font.mjs`、`check-target-size.js`、`adb-fd0-shim.sh`、`lib/`。
 
 ## 4. 根工具（`scripts/` 与 `tools/`）
 
@@ -157,6 +163,7 @@ wasmnest-mobile/src-tauri/resources/plugins/mobile/<id>/     { 同上 }
 | `check-release-manifest.mjs` | `release-manifest.json` 一致性校验（`--print-hash` 打印 WIT 指纹，更新 manifest 用） |
 | `app-paths.mjs` | **应用仓路径 resolver 唯一入口**（`WASMNEST_APPS_ROOT` / R1 兄弟布局，缺仓显性抛错） |
 | `lib-paths.mjs` | **能力仓路径 resolver 唯一入口**（`WASMNEST_LIB_ROOT` / R1 兄弟目录 `../wasmnest-lib`，缺仓显性抛错） |
+| `build-fingerprint.mjs` | 插件构建输入内容指纹 + `.wasmnest-build-cache.json` 增量缓存（双端 dev 共用；前端 / 后端分开判定） |
 | `app-script.mjs` | 转发到应用仓单 app 脚本（如 `build:frontend`） |
 | `adaptive-run.mjs` | 自适应构建包装（档位 / 逃生阀） |
 | `build-profile.mjs` | 构建档位采样（`adaptive-run` 底层） |
@@ -221,7 +228,7 @@ wasmnest-mobile/src-tauri/resources/plugins/mobile/<id>/     { 同上 }
 | `shell/composables/shortcutsModel.test.ts` · `useShellShortcuts.test.ts` | `wasmnest-desktop/src/__tests__/shell/composables/` | 快捷键（ADR 0060）：**出厂键位自洽**（九动作默认绑定必须全部通过标准策略——含 Ctrl/Alt、互不冲突、不踩保留键，改默认表即红）、`e.code` 组合键规范化 / sparse 合并 / 应用卡轮换；capture 抢占边界（命中才拦截、未注册组合放行、总闸与 IME 让位、teardown、覆盖生效与清空归还应用） |
 | `shell/shellFloatingNav.test.ts` · `shell/composables/useShellSettingsFloatingNav.test.ts` | `wasmnest-desktop/src/__tests__/shell/` | 悬浮导航：开关默认关不渲染、返回 / 回主屏 / 多任务动作接线（返回与工具栏同用 `canGoBack`，无可退时置灰）、拖拽阈值与归一化位置落盘、拖拽余波 click 吞没（断言 preventDefault——happy-dom 13.10.1 捕获期 stopPropagation 失效，升级后可恢复 spy 口径）、键盘替代路径（WCAG 2.2）、bottomReserve 状态栏让位、ShellHost 装配与 bareWindow 豁免、双语 key 在场；偏好读取默认值 / 单轴 clamp / 写穿 |
 | `style/themePresetCoverage.test.ts`（双端各一）· `shell/composables/useShellTheme.test.ts` | `wasmnest-{desktop,mobile}/src/__tests__/` | 主题目录 ↔ 主题样式表一一对应、决策面不变量（授权/弹窗永不用玻璃、`--bg-card` 不变半透明）、玻璃主题核心表面覆盖（chrome / 卡片 / 控件 / 浮层，防止退化成只改圆角）、动效主题真有 keyframes 且 reduced-motion 守卫在位；主题落到 `<html data-theme>`、切回默认移除属性、扩展主题内联变量被摘除 |
-| `pluginWatchCopy.test.ts` · `pluginPrecheck.test.ts` | `wasmnest-desktop/src/__tests__/scripts/` | 插件 watch 复制闭环（`copyIfChanged` / `copyManifestIfChanged` / `copyWatchArtifacts` 三组临时目录行为锁，#23 将复制链提为可注入依赖的导出）；**dev 预检四步行为锁**（`scripts/plugin-precheck.mjs` 陈旧判定 / `--out` 直写 resources / `--rust-only` 快路径 / fail-fast / WASM→前端→清单→退役清理四步顺序，可注入依赖不触发真实构建）+ **fresh 默认通道锁**（`cleanPluginArtifacts` 删旧产物含幽灵目录 + 删不掉 fail-fast / `rebuildAllPluginArtifacts` 走 `plugin-build --all` / `runPluginPrecheck({ fresh })` 顺序）+ 接线锁：`startPluginWatch` 调用共享复制链、`dev-run.js` 的 `runPluginPrecheck({ fresh })` 先于宿主启动点、默认「不 watch + fresh」开关值（issue #12 / #23，内部函数名不再逐个点名）；bedcode `--frontend-only` 由沙箱 fixture 驱动真实 build.js |
+| `pluginWatchCopy.test.ts` · `pluginPrecheck.test.ts` | `wasmnest-desktop/src/__tests__/scripts/` | 插件 watch 复制闭环（`copyIfChanged` / `copyManifestIfChanged` / `copyWatchArtifacts` 三组临时目录行为锁，#23 将复制链提为可注入依赖的导出）；**dev 预检行为锁**：旧 mtime 补齐（陈旧判定 / `--out` 直写 resources / `--rust-only` 快路径 / fail-fast / WASM→前端→清单→退役清理）+ **内容指纹增量**（`ensurePluginBuilds` 前后端指纹分离 / 无缓存保守重建 / 只重建变化半面 / 产物缺失补建 / 构建失败不更新缓存 / `skipWatch` 仅跳过运行期 watch、前端仍参与启动前预检 / 应用级 `shared/` 计入前端指纹）+ `refreshBuildCache`；**fresh 显式全量通道锁**（`cleanPluginArtifacts` 删旧产物含幽灵目录 + 删不掉 fail-fast / `rebuildAllPluginArtifacts` 走 `plugin-build --all`）+ 接线锁：`startPluginWatch` 调用共享复制链、`dev-run.js` 的 `runPluginPrecheck` 先于宿主启动点、默认「不 watch + 指纹增量」（issue #12 / #23，内部函数名不再逐个点名）；bedcode `--frontend-only` 由沙箱 fixture 驱动真实 build.js |
 | 移动壳系列锁：`shellConstraintLocks`（含 **L7 壳内自足**）、`retiredHostUIRetirementLocks`、`shellRegistry` / `shellPermissions` / `shellMechanisms` / `shellHostEvents` / `shellAppSurface` / `shellAppRunScreen` / `appSurfaceKeepAlive` / `useAppSurfaces` / `shellHomeScreen` 等 20+ | `wasmnest-mobile/src/__tests__/shell/` | 壳内自足（不依赖旧界面目录）、退役路由 / 符号不回接、壳迁移面不得缩水、注册表 / 权限 / 机制行为；**运行面保活**（每应用独立 Vue 应用：注册表按「打开过 ∩ 运行中 ∩ 有运行面」对账建实例、停用即 dispose、切走只 detach） |
 | `crate-structure-lock.test.mjs` | 根 `scripts/`（`pnpm run test:run`） | 契约 crate 常量保持 node 正则可解析的字面量形状；能力仓（`../wasmnest-lib`）无逃出 crate 目录的 `include!` / `include_str!` / `bindgen!` 路径；双端 `compose.json` 声明的 WIT 路径存在 |
 | `check-markdown-links.mjs` | 根 `scripts/`（`pnpm run check:links`；husky pre-commit 暂存含 .md 时自动跑，issue #14） | 仓内跟踪 markdown 的**相对链接**（含图片）目标必须存在；外链 URL 与纯锚点不探测（跳过即明说，不做假绿）。挪动 / 改名 .md 或其链接目标时同一提交内过此锁 |
@@ -260,7 +267,7 @@ wasmnest-mobile/src-tauri/resources/plugins/mobile/<id>/     { 同上 }
 | `components/SplashLoading.test.ts`（桌面） | 绘画动画行为 + 品牌位尺寸与描边偏移公式（纯函数真源）+ CSS 动画回退退役扫描 | 挂载行为 + 纯函数 + 退役面 1 条 | 已改造（#23，2026-10-24） | clamp 档位与 offset 公式提纯到 splashTiming.ts（`SPLASH_LOGO_SIZE` / `splashStrokeOffset`，组件内联绑定消费，happy-dom CSSOM 丢 clamp 值 → 组件面以哨兵值注入证明绑定）；rAF 内联样式字符串断言已删（行为由逐帧驱动用例承载）；CSS animation 回退退役禁令 1 条保留（WebKitGTK 退化静态事故，行为测不出「曾经会动」） |
 | `components/SplashLoadingTheme.test.ts`（桌面） | 开屏双主题四条不变量（SFC + 静态首屏 css + index.html 接线） | 源码文本（样式裁决） | 保留 | happy-dom 不解析 scoped CSS 变量；静态首屏在 JS 挂载前，只有文本可断言 |
 | `shell/SplashLoading.test.ts`（移动） | 启动面真源线框与 icon.svg 逐字同源（120 条 / 双色 / 品牌 token）+ rAF 绘画行为 + 测量失败与 reduced-motion 降级 + 尺寸 / 偏移纯函数 | 挂载行为 + 纯函数 + 退役面 1 条 | 新增（2026-10-24） | 与桌面同组件、移动端只做前端展示（Android 原生开屏不动）；壳内禁硬编码色，品牌色走 `shell.css` 的 `:root` token（SplashLoading teleport 到 body，token 由 `main.ts` 提前加载） |
-| `scripts/pluginWatchCopy.test.ts`（桌面） | copyIfChanged / copyManifestIfChanged / copyWatchArtifacts 行为（临时目录 fixture）+ 接线组：watch 1 条、dev-run 1 条、bedcode build.js（fixture 驱动真实脚本） | 行为测试 + 接线锁 | 已改造（#23，2026-10-24） | watch 复制链提为可注入依赖的导出 `copyWatchArtifacts`（plugin-watch.js 最小 diff，命令形态不变）并临时目录行为锁定（幂等 / 摘要感知 / fail-visible 记账）；接线剩 2 条轻量（startPluginWatch 调用共享复制链、dev-run 的 `runPluginPrecheck({ fresh })` 先于宿主启动点——后者理由成立保留）；bedcode `--frontend-only` 由源码正则改为沙箱 fixture 驱动真实 build.js（假 vite / cargo 记账，不触发真实构建） |
+| `scripts/pluginWatchCopy.test.ts`（桌面） | copyIfChanged / copyManifestIfChanged / copyWatchArtifacts 行为（临时目录 fixture）+ 接线组：watch 1 条、dev-run 1 条、bedcode build.js（fixture 驱动真实脚本） | 行为测试 + 接线锁 | 已改造（#23，2026-10-24） | watch 复制链提为可注入依赖的导出 `copyWatchArtifacts`（plugin-watch.js 最小 diff，命令形态不变）并临时目录行为锁定（幂等 / 摘要感知 / fail-visible 记账）；接线剩 2 条轻量（startPluginWatch 调用共享复制链、dev-run 的 `runPluginPrecheck(...)` 先于宿主启动点——后者理由成立保留）；bedcode `--frontend-only` 由源码正则改为沙箱 fixture 驱动真实 build.js（假 vite / cargo 记账，不触发真实构建） |
 | `scripts/runtimeCrateGate.test.ts`（桌面） | runtime crate 打包门禁纯函数行为 + Cargo.toml crate 身份（包名 / 二进制名 / git tag 依赖） | 边界契约（发布面） | 保留（tag 升级同批更新） | crate 身份就是 Cargo.toml 文本事实，`cargo package` / install 契约无行为替身 |
 | `package-contents.test.ts`（桌面 SDK） | SDK 发布内容自足（files / exports / bin / 工具落点） | 边界契约（发布面） | 保留 | 「npm 包里必须有什么」本身就是包清单文本契约 |
 | `composables/useLinkEncryption.test.ts`（移动） | 配置持久化 / 子开关行为 + WS 加密退役零残留扫描 | 边界契约（退役面） | 保留退役面 | 退役面 fail-visible：残留以任何形式回接即违规，只能扫描源码面 |
@@ -299,6 +306,7 @@ wasmnest-mobile/src-tauri/resources/plugins/mobile/<id>/     { 同上 }
 | 对外品牌文案（主标 / 副标句 / 技术意象句 / 备选池 / 落地位置） | `docs/brand.md` |
 | Rust 规范与注释命名 | `docs/backend.md` |
 | 安全与日志红线 | `docs/security.md` |
+| 宿主受控登录窗口（browser-login）跨仓 spec | `docs/design/host-credential-login.md` |
 | 决策记录（ADR 索引；0055–0057 出处登记 / 0058 前端信任边界威胁模型） | `docs/adr/README.md` |
 | 单元测试 / 完成定义与验证 | `docs/testing.md` |
 | 构建资源与 target 清理（四仓落点 / 三级阶梯 / 验证） | `docs/target-governance.md` |

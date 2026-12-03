@@ -17,8 +17,8 @@
 #   verify   校验工具链与 target 已就绪，打印版本
 #   fixture  构建 packages/plugin-wasip3-test 并以 \0asm+0d000100 magic 校验
 #            （cdylib 直出 Component，免 componentize 步骤）
-#   health   存量桌面插件（file-transfer/ai-chatbox/agent-hub/session）
-#            wasip3 target 零代码改动编译基线（产物验证仅编译链；实例化需
+#   health   随包桌面应用（bedcode/file-transfer/news/lanbitou）wasip3 target
+#            零代码改动编译基线（产物验证仅编译链；实例化需
 #            async 宿主，见票 02，不得替换 resources/plugins/ 现行产物）
 #
 # 环境变量覆盖：
@@ -113,10 +113,10 @@ cmd_fixture() {
 cmd_health() {
   cmd_verify
   local plugins=(
+    bedcode
     file-transfer
-    ai-chatbox
-    agent-hub
-    session
+    news
+    lanbitou
   )
   # 应用仓根（三仓拆分 §5-E7）：app 源码住独立应用仓；默认 R1 兄弟布局
   #   （${WASMNESTX}/wasmnest-apps），CI / 非常规布局可用 WASMNEST_APPS_ROOT 覆盖。

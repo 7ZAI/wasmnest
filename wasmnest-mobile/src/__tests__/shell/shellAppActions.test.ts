@@ -40,14 +40,19 @@ import type { ShellApp, ShellAppSource } from '@/shell/types'
 
 const SOURCE_ID = 'app-actions-source'
 
-vi.mock('@/locales', () => ({
-  default: {
-    global: {
-      t: (key: string, params?: Record<string, unknown>) =>
-        params ? `${key}:${JSON.stringify(params)}` : key,
+vi.mock('@/locales', async () => {
+  const { ref } = await import('vue')
+  return {
+    default: {
+      global: {
+        locale: ref('zh-CN'),
+        fallbackLocale: 'zh-CN',
+        t: (key: string, params?: Record<string, unknown>) =>
+          params ? `${key}:${JSON.stringify(params)}` : key,
+      },
     },
-  },
-}))
+  }
+})
 
 const shell = getShellRegistry()
 const notifications = useShellNotifications()

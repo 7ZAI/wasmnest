@@ -33,7 +33,8 @@
               {{ t('shell.notify.count', { count: totalCount }) }}
             </p>
           </div>
-          <!-- 清除全部：面板右上角的扫除图标（2026-11-01 用户裁决，底部整行文字按钮退役）。
+          <!-- 清除全部：面板右上角的垃圾桶线稿图标（2026-11-01 用户裁决落位，
+               2026-12-02 用户裁决图标形状：不用 emoji 形态，用标准线稿图标）。
                图标按钮无可见文字，可访问名走 aria-label；没有可清条目时不渲染。 -->
           <button
             v-if="hasClearable"
@@ -44,11 +45,11 @@
             @click="clearAllCascade"
           >
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M20.5 3.5 13 11" />
-              <path d="M10.9 8.9 15.1 13.1" />
-              <path d="M10.8 9.6 5.6 15.4" />
-              <path d="M12.4 11.2 8.2 17.4" />
-              <path d="M14 12.8 11 18.8" />
+              <path d="M3 6h18" />
+              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+              <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+              <path d="M10 11v6" />
+              <path d="M14 11v6" />
             </svg>
           </button>
           <button
@@ -245,7 +246,7 @@
  * -----------------------------------------------------------------------------
  * 打开入口在状态条与主屏铃铛（见 ShellStatusbar / ShellHomeScreen），本组件只负责
  * 面板本身：待处理（审批派生）+ 通知（壳动作 / 宿主引擎事件）；「清除全部」是面板
- * 右上角的扫除图标按钮（2026-11-01 用户裁决），不再占一条底部动作栏。
+ * 右上角的垃圾桶线稿图标按钮（2026-11-01 用户裁决），不再占一条底部动作栏。
  *
  * 为什么不接管「顶部边缘下拉」手势：Android 上从屏幕最顶端下拉属于**系统**手势
  * （拉出系统通知栏），应用层再实现一次会与之冲突（ui-ux-pro-max `--domain ux`

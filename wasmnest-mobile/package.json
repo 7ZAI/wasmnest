@@ -1,6 +1,6 @@
 {
   "name": "wasmnest-mobile",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -16,6 +16,7 @@
     "test:run": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:ui": "vitest --ui",
+    "typecheck:dev-shell": "vue-tsc -p packages/plugin-sdk-mobile/dev-shell/tsconfig.json --noEmit",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
     "tauri:android:init": "tauri android init",
@@ -28,7 +29,7 @@
     "target:size": "node scripts/check-target-size.js",
     "target:clean": "cd src-tauri && cargo clean",
     "plugins:build": "node scripts/plugin-build.js",
-    "build:all": "pnpm run plugins:build && pnpm run build",
+    "build:all": "node scripts/android-precheck.mjs && pnpm run plugins:build && pnpm run build",
     "prebuild": "node scripts/check-target-size.js"
   },
   "dependencies": {

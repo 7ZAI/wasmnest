@@ -20,13 +20,20 @@
  *   主屏 / 搜索隐藏入口；不触发启停、不停止已运行实例——宿主 lifecycle.rs 头注释）
  * - 自启 = set_autostart（只改持久化偏好，boot 装配生效，与启用解耦）
  */
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { invoke } from '@/utils/invoke'
 import { logger } from '@/utils/frontendLogger'
 import { ensureHostCredential, invalidateChannelToken } from '@/utils/appCommands'
 import { HOST_INTERNAL_CODE, parseInvokeError, showUserError } from '@/utils/userError'
 import { toneOf, type AppTone } from './state'
+import { invalidateManifestFacets } from './manifestFacets'
+import {
+  currentHostLocale,
+  hostFallbackLocale,
+  resolveLocalizedName,
+} from './appDisplayName'
 import type { AppDisplayState } from '../types'
+import type { GlobalEntryContribution } from '@binblink/wasmnest-plugin-sdk-desktop'
 
 /**
  * 宿主 `plugin_list_loaded` 返回的插件信息形状（与 wasm-core `HostPluginInfo`
@@ -35,6 +42,8 @@ import type { AppDisplayState } from '../types'
 export interface HostPluginInfo {
   id: string
   name: string
+  /** 本地化展示名（manifest `nameI18n`；缺省 = 未声明） */
+  nameI18n?: Record<string, string>
   version: string
   description: string
   author: string
@@ -83,8 +92,10 @@ export interface ShellAppEntry {
   id: string
   /** 宿主装配的应用 id（manifest 真源） */
   pluginId: string
-  /** 显示名（manifest.name） */
+  /** 显示名（按当前语言解析 `nameI18n`，回退 manifest.name） */
   name: string
+  /** 本地化展示名原文（manifest `nameI18n`；语言切换重解析用） */
+  nameI18n?: Record<string, string>
   version: string
   description?: string
   /**
@@ -118,15 +129,20 @@ export interface ShellAppEntry {
   autostart: boolean
   /** 宿主挂载运行面的落地路由（有前端界面的应用在 SURFACE_ROUTES 登记；无界面应用缺省 = 无挂载面） */
   route?: string
+  /** 全局入口声明（contributes.globalEntries；仅 ui:globalEntry 权限门控的应用渲染） */
+  globalEntries?: GlobalEntryContribution[]
 }
 
 /**
  * 宿主挂载运行面路由表（桌面 UI 宿主修正 2026-10-17）：应用前端由壳经挂载槽承载
  * 其独立构建的前端整包（机制 B，非贡献面）。每个有前端界面的挂载包都在此登记
- * （现状 6 个：bedcode / ai-chatbox / file-transfer / monitor /
- * auth-center / net-config；agent-hub 已并入 bedcode 的 Agent 管理域）；`auth-center` 与
- * `net-config` 住应用仓 `servers/` 分组（服务型 wasm）；
- * 无前端界面的应用无挂载路由。registerSurface 契约为多应用扩展预留（防回接锁保持）。
+ * （随包 9 个：bedcode / file-transfer / monitor / auth-center / net-config /
+ * lanbitou / news / speech / assistant；另保留 ai-chatbox 的 /chat——该应用不随
+ * 宿主安装包分发，保留为 apps 开发范例，但用户已安装 / 手动构建的包仍需可运行；
+ * agent-hub 已并入
+ * bedcode 的 Agent 管理域）；`auth-center` / `net-config` / `monitor` / `speech` /
+ * `assistant` 住应用仓 `servers/` 分组（服务型 wasm）；无前端界面的应用无挂载路由。
+ * registerSurface 契约为多应用扩展预留（防回接锁保持）。
  *
  * 插件 id 家族随 ADR 0056 全改 `com.wasmnest`（bedcode 应用豁免仅显示名 / rust
  * lib 名 / 目录 slug 三件，id 不在豁免内）——此处用改名后的终态 id；产物目录
@@ -134,6 +150,8 @@ export interface ShellAppEntry {
  */
 export const TERMINAL_PLUGIN_ID = 'com.wasmnest.bedcode'
 export const AI_CHATBOX_PLUGIN_ID = 'com.wasmnest.ai-chatbox'
+/** 延迟基准（应用仓开发范例 / 测量仪器，不随宿主安装包分发；ai-chatbox 同款保留面） */
+export const LATENCY_BENCH_PLUGIN_ID = 'com.wasmnest.latency-bench'
 export const FILE_TRANSFER_PLUGIN_ID = 'com.wasmnest.file-transfer'
 export const MONITOR_PLUGIN_ID = 'com.wasmnest.monitor'
 /** 认证中心（服务型 wasm：L1 基础服务 / L2 内部业务，随宿主分发；应用仓 `servers/auth-center`） */
@@ -142,6 +160,12 @@ export const AUTH_CENTER_PLUGIN_ID = 'com.wasmnest.auth-center'
 export const NET_CONFIG_PLUGIN_ID = 'com.wasmnest.net-config'
 /** 烂笔头（Markdown 记事本；应用仓 `apps/lanbitou`） */
 export const LANBITOU_PLUGIN_ID = 'com.wasmnest.lanbitou'
+/** 新闻聚合（今日 / 圈子 / 实时；应用仓 `apps/news`） */
+export const NEWS_PLUGIN_ID = 'com.wasmnest.news'
+/** 语音识别服务（服务型 wasm：L2 内部业务；应用仓 `servers/speech`，本地 host-stt 与远端供应商调度） */
+export const SPEECH_PLUGIN_ID = 'com.wasmnest.speech'
+/** Nest 助手（服务型 wasm：L2 内部业务；应用仓 `servers/assistant`，对话 / 记忆 / 应用调度） */
+export const ASSISTANT_PLUGIN_ID = 'com.wasmnest.assistant'
 
 /**
  * 宿主挂载运行面路由表（桌面 UI 宿主修正 2026-10-17）：每个有前端界面的 wasm
@@ -158,11 +182,15 @@ export const LANBITOU_PLUGIN_ID = 'com.wasmnest.lanbitou'
 export const SURFACE_ROUTES: Readonly<Record<string, string>> = {
   [TERMINAL_PLUGIN_ID]: '/sessions',
   [AI_CHATBOX_PLUGIN_ID]: '/chat',
+  [LATENCY_BENCH_PLUGIN_ID]: '/bench',
   [FILE_TRANSFER_PLUGIN_ID]: '/transfer',
   [MONITOR_PLUGIN_ID]: '/monitor',
   [AUTH_CENTER_PLUGIN_ID]: '/auth',
   [NET_CONFIG_PLUGIN_ID]: '/network',
   [LANBITOU_PLUGIN_ID]: '/notes',
+  [NEWS_PLUGIN_ID]: '/news',
+  [SPEECH_PLUGIN_ID]: '/speech',
+  [ASSISTANT_PLUGIN_ID]: '/nest',
 }
 
 /** 每 app 的路由前缀集（pluginIdOfAppRoute 反向映射用） */
@@ -180,11 +208,15 @@ const APP_ROUTE_PREFIXES: Readonly<Record<string, string[]>> = {
     '/orchestrations',
   ],
   [AI_CHATBOX_PLUGIN_ID]: ['/chat'],
+  [LATENCY_BENCH_PLUGIN_ID]: ['/bench'],
   [FILE_TRANSFER_PLUGIN_ID]: ['/transfer'],
   [MONITOR_PLUGIN_ID]: ['/monitor'],
   [AUTH_CENTER_PLUGIN_ID]: ['/auth'],
   [NET_CONFIG_PLUGIN_ID]: ['/network'],
   [LANBITOU_PLUGIN_ID]: ['/notes'],
+  [NEWS_PLUGIN_ID]: ['/news'],
+  [SPEECH_PLUGIN_ID]: ['/speech'],
+  [ASSISTANT_PLUGIN_ID]: ['/nest'],
 }
 
 /** 应用 id（= pluginId）→ 挂载路由（landing）；无运行面的应用返回 undefined */
@@ -235,12 +267,29 @@ function shellIconForApp(pluginId: string): string {
   return SET[h % SET.length]
 }
 
+/** 解析 contributes.globalEntries（防御性：contributes 可能不是对象） */
+function parseGlobalEntries(contributes: unknown): GlobalEntryContribution[] {
+  if (!contributes || typeof contributes !== 'object') return []
+  const entries = (contributes as { globalEntries?: unknown }).globalEntries
+  if (!Array.isArray(entries)) return []
+  return entries.filter(
+    (e): e is GlobalEntryContribution =>
+      e !== null && typeof e === 'object' && typeof (e as GlobalEntryContribution).id === 'string',
+  )
+}
+
 /** 注册表投影：HostShellPluginInfo → ShellAppEntry（偏好随清单同位返回） */
 function toEntry(info: HostPluginInfo, enabled: boolean, autostart: boolean): ShellAppEntry {
   return {
     id: info.id,
     pluginId: info.id,
-    name: info.name,
+    name: resolveLocalizedName(
+      info.nameI18n,
+      info.name,
+      currentHostLocale(),
+      hostFallbackLocale(),
+    ),
+    nameI18n: info.nameI18n,
     version: info.version,
     description: info.description || undefined,
     icon: shellIconForApp(info.id),
@@ -257,10 +306,26 @@ function toEntry(info: HostPluginInfo, enabled: boolean, autostart: boolean): Sh
     enabled,
     autostart,
     route: routeOfApp(info.id),
+    globalEntries: parseGlobalEntries(info.contributes),
   }
 }
 
 const plugins = ref<ShellAppEntry[]>([])
+/** 最近一次清单原文：语言切换只需重投影，不再走 IPC */
+let rawInfos: HostShellPluginInfo[] = []
+
+/** 清单原文 → 壳投影（展示名按当前语言解析） */
+function project(): void {
+  plugins.value = rawInfos.map((info) =>
+    toEntry(info, info.enabled !== false, info.autostart === true),
+  )
+}
+
+// 语言切换：应用清单原文不变，仅重新解析展示名（低频动作，不重拉 IPC）
+watch(currentHostLocale, () => {
+  if (rawInfos.length > 0) project()
+})
+
 const loading = ref(false)
 /** 是否已首次拉取落地（false = 还在拉，UI 出加载态而非空态） */
 const listReady = ref(false)
@@ -289,10 +354,8 @@ async function refresh(): Promise<void> {
     // 清单与偏好一次取齐（宿主 `plugin_list_with_prefs`；偏好缺省取向仍归后端：
     // enabled 缺省可见 / autostart 按装配角色）。字段缺失按各 key 的保守取向容错
     // （enabled 可见 / autostart 关），不影响清单投影。
-    const infos = (await invoke('plugin_list_with_prefs')) as HostShellPluginInfo[]
-    plugins.value = infos.map((info) =>
-      toEntry(info, info.enabled !== false, info.autostart === true),
-    )
+    rawInfos = (await invoke('plugin_list_with_prefs')) as HostShellPluginInfo[]
+    project()
     // 刷新不清 lastError：动作的成功路径在调用 refresh 之前已清空错误；
     // 若刷新本身失败（清单拉取断链），由下方 catch 写入——不互相覆盖
   } catch (e) {
@@ -419,6 +482,7 @@ async function uninstall(appId: string, keepData = false): Promise<boolean> {
     await invoke('plugin_uninstall', { pluginId: appId, credential, keepData })
     // 卸载同样回收通道令牌：清前端缓存，防残留死令牌
     invalidateChannelToken(appId)
+    invalidateManifestFacets(appId)
   })
 }
 
@@ -440,20 +504,14 @@ async function installFromZip(
   installing.value = true
   try {
     const credential = await ensureHostCredential()
-    const installedId = await invoke<string>('plugin_install_from_file', {
+    await invoke<string>('plugin_install_from_file', {
       path,
       credential,
       upgrade,
       restoreData,
     })
-    // 重装 / 恢复内置应用：清掉「已卸载」覆盖，避免下次 boot 又把它摘掉。
-    // 清除失败不把安装判失败（包已落地），但必须留痕。
-    try {
-      await invoke('plugin_clear_uninstalled', { pluginId: installedId, credential })
-    } catch (e) {
-      logger.warn(`[Shell] clear uninstall override failed: appId=${installedId}`, e)
-    }
     lastError.value = null
+    invalidateManifestFacets()
     await refresh()
     return true
   } catch (e) {
