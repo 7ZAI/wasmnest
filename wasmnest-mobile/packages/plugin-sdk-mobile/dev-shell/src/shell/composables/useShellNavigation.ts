@@ -29,7 +29,7 @@ export type ShellScreenId =
   | 'app-run'
   /** 多任务（运行中应用） */
   | 'switcher'
-  /** 权限总览（按权限看应用） */
+  /** 权限总览（按应用看权限） */
   | 'permissions'
   /** 我的 / 平台设置 */
   | 'settings'

@@ -218,7 +218,7 @@ export default {
       appearance: 'Appearance',
       appearanceHint: 'Theme and palette',
       permissions: 'Permission overview',
-      permissionsHint: 'Group apps by permission',
+      permissionsHint: 'View permissions by app',
       // 2026-10-14: Connection / authentication entries were removed from platform
       // settings — they are not host-owned (connections and credentials belong to each
       // app). 2026-10-15: the egress policy entry was removed too (user request; legacy
@@ -239,17 +239,10 @@ export default {
       pendingBody: '{count} permissions awaiting approval',
       approveStart: 'Approve and start',
       approveFailed: 'Approval failed; check the app details',
-      // Dual views: by app (default, one app per row — no cross-group repeats) / by permission (reverse lookup)
-      viewSwitch: 'Permission overview view',
-      viewApps: 'By app',
-      viewGroups: 'By permission',
       appSection: 'App permissions',
       appSummary: '{granted} granted',
       appSummaryLocked: '{granted} granted · {locked} default',
       appNone: 'No permissions',
-      granted: 'Granted',
-      locked: 'Default',
-      ungranted: 'Not granted',
     },
     capsule: {
       title: 'App',

@@ -217,7 +217,7 @@ export default {
       appearance: '外观',
       appearanceHint: '主题与色板',
       permissions: '权限总览',
-      permissionsHint: '按权限看应用',
+      permissionsHint: '按应用查看权限',
       // 2026-10-14：连接 / 认证两项从平台设置删除——它们不是宿主面（连接与凭据归
       // 各应用自持）；2026-10-15：出站策略入口一并移除（用户指令，旧实现页与路由暂留，
       // 见 revision-2.md R11）。
@@ -237,17 +237,10 @@ export default {
       pendingBody: '{count} 项权限待批准',
       approveStart: '批准并启动',
       approveFailed: '批准失败，请查看应用详情',
-      // 双视图：按应用（默认，一行一应用不跨组重复）/ 按权限（反查：哪些应用持有某权限）
-      viewSwitch: '权限总览视图',
-      viewApps: '按应用',
-      viewGroups: '按权限',
       appSection: '应用权限',
       appSummary: '{granted} 项已授予',
       appSummaryLocked: '{granted} 项已授予 · {locked} 项默认',
       appNone: '未申请权限',
-      granted: '已授予',
-      locked: '默认授予',
-      ungranted: '未授予',
     },
     capsule: {
       title: '应用',

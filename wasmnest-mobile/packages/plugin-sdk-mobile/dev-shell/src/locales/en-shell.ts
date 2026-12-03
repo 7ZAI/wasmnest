@@ -190,7 +190,7 @@ export const enShell = {
       appearance: 'Appearance',
       appearanceHint: 'Theme and palette',
       permissions: 'Permission overview',
-      permissionsHint: 'Group apps by permission',
+      permissionsHint: 'View permissions by app',
       about: 'About WasmApp',
       runtime: 'WasmApp Mobile {version}',
       devShellHint: 'Browser debug environment · WASM backend does not run here',
@@ -208,16 +208,10 @@ export const enShell = {
       pendingBody: '{count} permissions awaiting approval',
       approveStart: 'Approve and start',
       approveFailed: 'Approval failed; check the app details',
-      viewSwitch: 'Permission overview view',
-      viewApps: 'By app',
-      viewGroups: 'By permission',
       appSection: 'App permissions',
       appSummary: '{granted} granted',
       appSummaryLocked: '{granted} granted · {locked} default',
-      appNone: 'No permissions',
-      granted: 'Granted',
-      locked: 'Default',
-      ungranted: 'Not granted'
+      appNone: 'No permissions'
     },
     capsule: {
       title: 'App',
