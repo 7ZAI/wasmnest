@@ -13,7 +13,9 @@
 //!   `host-platform-desktop`（reveal-in-dir 等桌面平台事实）；
 //! - news：`host-clipboard`（复制链接）+ `host-timer`（15 分钟刷新）——
 //!   移动分支经 `host-platform.platform()` 探测后不调用它们（复制走前端
-//!   `navigator.clipboard`、刷新由前台事件驱动）。
+//!   `navigator.clipboard`、刷新由前台事件驱动）；
+//! - assistant：`host-fs-desktop`（附件读取前的文件大小预检）——预检失败被
+//!   附件读取路径容忍（跳过大小门禁），内容仍经共享 `host-fs.read` 读取。
 //!
 //! 故本模块为这些 interface 提供 **fail-visible 桩**：全部函数显性
 //! `Err("unsupported on mobile: …")`。桩的存在只是为了 import 闭合，**不是
@@ -37,8 +39,9 @@ use wasmtime::component::bindgen;
 
 bindgen!({
     // 桌面 wit 生成物目录（相对本 crate 根 `wasmnest-mobile/src-tauri`）；
-    // `desktop-compat` world = api-call / platform-desktop / clipboard / timer 四个
-    // 桌面独有 import（定义见桌面 wit-src plugin-face.wit，compose 后进生成物）。
+    // `desktop-compat` world = api-call / platform-desktop / clipboard / timer /
+    // fs-desktop 五个桌面独有 import（定义见桌面 wit-src plugin-face.wit，
+    // compose 后进生成物）。
     path: "../../wasmnest-desktop/packages/plugin-sdk-desktop/rust/wit",
     world: "desktop-compat",
 });
@@ -99,6 +102,24 @@ impl wasmnest::timer::host_timer::Host for WasmPluginState {
     }
 }
 
+impl wasmnest::fs_desktop::host_fs_desktop::Host for WasmPluginState {
+    /// 目录直读：桌面文件浏览域，移动不提供
+    fn read_dir(&mut self, _path: String) -> Result<String, String> {
+        Err(unsupported("host-fs-desktop.read-dir"))
+    }
+
+    /// canonicalize 绝对路径：桌面文件浏览域，移动不提供
+    fn canonicalize(&mut self, _path: String) -> Result<Option<String>, String> {
+        Err(unsupported("host-fs-desktop.canonicalize"))
+    }
+
+    /// 文件元数据：桌面预检用；assistant 容忍预检失败后仍经共享
+    /// `host-fs.read` 读取附件内容
+    fn stat(&mut self, _path: String) -> Result<Option<String>, String> {
+        Err(unsupported("host-fs-desktop.stat"))
+    }
+}
+
 // ==================== 能力模块自报 ====================
 
 /// 能力模块名（白名单键 = 装载期日志与错误文案里的模块名）
@@ -110,6 +131,7 @@ pub const MODULE_INTERFACES: &[&str] = &[
     "wasmnest:platform-desktop@0.0.1/host-platform-desktop",
     "wasmnest:clipboard@0.0.1/host-clipboard",
     "wasmnest:timer@0.0.1/host-timer",
+    "wasmnest:fs-desktop@0.0.1/host-fs-desktop",
 ];
 
 /// 本模块读写的权限位：**空**——桩不放行任何能力，调用即拒
@@ -145,6 +167,7 @@ impl HostModule for MobileDesktopCompatModule {
         wasmnest::platform_desktop::host_platform_desktop::add_to_linker::<WasmPluginState, D>(linker, |s| s)?;
         wasmnest::clipboard::host_clipboard::add_to_linker::<WasmPluginState, D>(linker, |s| s)?;
         wasmnest::timer::host_timer::add_to_linker::<WasmPluginState, D>(linker, |s| s)?;
+        wasmnest::fs_desktop::host_fs_desktop::add_to_linker::<WasmPluginState, D>(linker, |s| s)?;
         Ok(())
     }
 }

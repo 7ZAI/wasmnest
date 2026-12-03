@@ -353,10 +353,13 @@ world plugin-system {
 /// 成员 = 共享产物实际引用过的桌面独有域，按产物逐个登记：
 /// - `host-api-call` / `host-platform-desktop`：file-transfer 单产物；
 /// - `host-clipboard` / `host-timer`：news 单产物（移动分支不调用：复制走前端
-///   `navigator.clipboard`、刷新由前台事件驱动）。
+///   `navigator.clipboard`、刷新由前台事件驱动）；
+/// - `host-fs-desktop`：assistant 单产物（附件读取前的文件大小预检；预检失败被
+///   调用方容忍，内容仍经共享 `host-fs.read` 读取）。
 world desktop-compat {
     import wasmnest:api-call/host-api-call@0.0.1;
     import wasmnest:platform-desktop/host-platform-desktop@0.0.1;
     import wasmnest:clipboard/host-clipboard@0.0.1;
     import wasmnest:timer/host-timer@0.0.1;
+    import wasmnest:fs-desktop/host-fs-desktop@0.0.1;
 }
