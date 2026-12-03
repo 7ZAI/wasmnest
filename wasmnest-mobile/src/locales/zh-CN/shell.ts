@@ -30,6 +30,7 @@ export default {
       appsTitle: '应用',
       appAria: '{name}，{state}',
       emptyApps: '尚未安装 WASM 应用',
+      loadingApps: '正在加载应用…',
       emptyAppsHint: '在「应用管理」里安装或启用后，入口会出现在这里',
       sysTitle: '系统',
       sysApps: '应用管理',

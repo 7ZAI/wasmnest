@@ -26,11 +26,13 @@ import type { ShellAppSource } from '@/shell/types'
 
 const SOURCE_ID = 'list-ready-source'
 
-/** useShellApps 的返回形状（本文件只用到这三项） */
+/** useShellApps 的返回形状（本文件只用到这几项） */
 interface FreshCtx {
   listReady: { value: boolean }
+  startupScanPending: { value: boolean }
   refresh: () => Promise<void>
   apps: { value: unknown[] }
+  markStartupScanDone: () => void
 }
 
 /** 取一份全新的模块图（注册表 + composable 同源），并注册一个可控数据源 */
@@ -124,5 +126,23 @@ describe('C-L4 refresh 失败', () => {
 
     // 拉取失败必须让位给空态，否则用户永远只看到转圈、看不到任何原因
     expect(listReady.value).toBe(true)
+  })
+})
+describe('C-L6 启动扫描占位', () => {
+  it('should_clearScanPending_when_firstNonEmptyListLands', async () => {
+    const { startupScanPending, refresh } = await fresh(async () => [ONE_APP])
+    expect(startupScanPending.value).toBe(true)
+    await refresh()
+    expect(startupScanPending.value).toBe(false)
+  })
+
+  it('should_keepScanPending_when_listEmpty_and_clearOnTimeout', async () => {
+    // 空清单不能立刻判「未安装」：后端扫描还没完成时首页应继续显示加载态；
+    // 扫描窗口超时由 ShellView 调 markStartupScanDone 收口。
+    const { startupScanPending, refresh, markStartupScanDone } = await fresh(async () => [])
+    await refresh()
+    expect(startupScanPending.value).toBe(true)
+    markStartupScanDone()
+    expect(startupScanPending.value).toBe(false)
   })
 })

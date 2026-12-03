@@ -31,6 +31,7 @@ import type { ShellApp } from '@/shell/types'
 // ==================== 替身 ====================
 
 const apps = ref<ShellApp[]>([])
+const startupScanPending = ref(false)
 const mockOpen = vi.fn(async () => true)
 const mockToggleShade = vi.fn()
 const mockNavigate = vi.fn()
@@ -52,6 +53,7 @@ vi.mock('@/shell/composables/useShellApps', () => ({
       [...apps.value].sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN')),
     ),
     stats: computed(() => ({ installed: apps.value.length, running: 0, totalBytes: 0 })),
+    startupScanPending: computed(() => startupScanPending.value),
   }),
 }))
 vi.mock('@/shell/composables/useShellOpen', () => ({
@@ -90,6 +92,7 @@ beforeEach(() => {
   clearRecent()
   localStorage.clear()
   apps.value = []
+  startupScanPending.value = false
   mockOpen.mockClear()
   mockToggleShade.mockClear()
   mockNavigate.mockClear()
@@ -379,6 +382,16 @@ describe('C-H6 空态', () => {
     // 多任务是平台入口，空态也在场；头部不出现运行应用图标
     expect(wrapper.find('button[aria-label="shell.switcher.title"]').exists()).toBe(true)
     expect(wrapper.findAll('header button[aria-label^="shell.home.switchTo"]')).toHaveLength(0)
+  })
+
+  it('should_showLoadingInsteadOfEmptyHint_when_startupScanPending', () => {
+    // 开屏不再等满后端扫描（避免 8s 卡开屏），扫描期间首页必须出加载态，
+    // 不能把「还没扫完」误报成「尚未安装」。
+    startupScanPending.value = true
+    const wrapper = mount(ShellHomeScreen)
+
+    expect(wrapper.text()).toContain('shell.home.loadingApps')
+    expect(wrapper.text()).not.toContain('shell.home.emptyAppsHint')
   })
 })
 

@@ -31,6 +31,7 @@ export default {
       appsTitle: 'Apps',
       appAria: '{name}, {state}',
       emptyApps: 'No WASM app installed',
+      loadingApps: 'Loading apps…',
       emptyAppsHint: 'Install or enable an app in "App manager" and its entry shows up here',
       sysTitle: 'System',
       sysApps: 'App manager',

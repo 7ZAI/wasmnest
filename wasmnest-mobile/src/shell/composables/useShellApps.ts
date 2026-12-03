@@ -98,6 +98,15 @@ const loading: Ref<boolean> = ref(false)
  * 不清记录，见其 onUnmounted 注释），重挂的壳不必等一次完整拉取才允许判空。
  */
 const listReady: Ref<boolean> = ref(false)
+/**
+ * 启动扫描是否仍在等第一份非空清单（模块级，跨壳挂载保留）。
+ *
+ * 与 listReady 的区别：listReady 表示「首次拉取已落地」（空清单也算落地，运行屏
+ * 据此判「应用不存在」）；本状态只服务首页——后端插件扫描未完成时首页应显示
+ * 「正在加载应用」，不能把 0 应用误报成「尚未安装」。首个非空清单自动清；
+ * 扫描窗口超时由 ShellView 调 markStartupScanDone() 收口。
+ */
+const startupScanPending: Ref<boolean> = ref(true)
 /** 最近一次动作的错误原因（供 UI 展示；成功清空） */
 const lastError: Ref<string | null> = ref(null)
 
@@ -138,6 +147,11 @@ function getApp(appId: string): ShellApp | undefined {
   return registry.getApp(appId)
 }
 
+/** 结束「启动扫描中」占位（扫描窗口超时 / 数据源缺失时由 ShellView 调） */
+function markStartupScanDone(): void {
+  startupScanPending.value = false
+}
+
 /** 从所有数据源重拉应用清单 */
 async function refresh(): Promise<void> {
   loading.value = true
@@ -145,6 +159,8 @@ async function refresh(): Promise<void> {
     const sources = registry.listSources()
     if (sources.length === 0) {
       logger.warn('[Shell] no app source registered; app list stays empty')
+      // 没有数据源 = 永远不会扫出应用，不能让首页一直停在加载态
+      startupScanPending.value = false
       return
     }
     // 各数据源独立失败不影响其它源：一个源挂掉不该让整个首页空白
@@ -163,6 +179,8 @@ async function refresh(): Promise<void> {
     loading.value = false
     // 无论成功失败都算「已尝试过」：否则拉取持续失败时运行屏会永远停在加载态
     listReady.value = true
+    // 首个非空清单 = 后端扫描完成（或至少已产出可显示的应用）
+    if (apps.value.length > 0) startupScanPending.value = false
   }
   // 模块级兜底对账（销毁不依赖 ShellHost 是否挂载）：清单刷新后，
   // 「打开过 ∩ 运行中 ∩ 有运行面」之外的应用实例就地销毁并清打开记录。
@@ -454,8 +472,11 @@ export interface ShellApps {
   loading: ComputedRef<boolean>
   /** 清单是否已首次拉取落地（false = 还在拉，UI 应出加载态而非空态；见模块内 listReady 注释） */
   listReady: ComputedRef<boolean>
+  /** 启动扫描是否仍在等第一份非空清单（首页据此区分加载态与真空态） */
+  startupScanPending: ComputedRef<boolean>
   lastError: ComputedRef<string | null>
   getApp: typeof getApp
+  markStartupScanDone: typeof markStartupScanDone
   refresh: typeof refresh
   launch: typeof launch
   stop: typeof stop
@@ -483,8 +504,10 @@ export function useShellApps(): ShellApps {
     stats,
     loading: computed(() => loading.value),
     listReady: computed(() => listReady.value),
+    startupScanPending: computed(() => startupScanPending.value),
     lastError: computed(() => lastError.value),
     getApp,
+    markStartupScanDone,
     refresh,
     launch,
     stop,

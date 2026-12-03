@@ -109,6 +109,15 @@
         <div v-if="businessApps.length > 0" class="grid grid-cols-4 gap-4" :class="{ 'shell-reveal': reveal }" role="list" :style="{ animationDelay: '200ms' }">
           <ShellAppCell v-for="app in businessApps" :key="app.id" :app="app" @open="open" />
         </div>
+        <!-- 启动扫描中：后端解压 + WASM 编译可能持续数秒，先出加载态，
+             不能把「还没扫完」误报成「尚未安装」 -->
+        <p
+          v-else-if="startupScanPending"
+          class="rounded-[12px] border border-dashed border-[var(--mobile-border-hover)] px-3 py-5 text-center shell-type-caption text-[var(--mobile-text-secondary)]"
+          aria-live="polite"
+        >
+          {{ t('shell.home.loadingApps') }}
+        </p>
         <!-- 空态给出下一步（安装入口在应用管理页），而不是只留一句「暂无应用」 -->
         <p
           v-else
@@ -212,7 +221,7 @@ homeRevealed = true
 
 const { t } = useI18n()
 const nav = useShellNavigation()
-const { apps, sortedApps } = useShellApps()
+const { apps, sortedApps, startupScanPending } = useShellApps()
 const { open } = useShellOpen()
 const overlays = useShellOverlays()
 const { notificationCount } = useShellNotifications()

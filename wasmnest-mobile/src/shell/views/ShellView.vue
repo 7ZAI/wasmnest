@@ -38,7 +38,7 @@ import '../styles/shell.css'
 import '@/styles/wallpaper.css'
 
 const registry = getShellRegistry()
-const { refresh, apps } = useShellApps()
+const { refresh, apps, markStartupScanDone } = useShellApps()
 
 /**
  * App.vue 注入的宿主环境信息（缺省值用于单测 / 桌面预览：无安全区、非移动形态）。
@@ -85,6 +85,8 @@ const LIST_RETRY_TIMEOUT_MS = 20_000
 function scheduleListRetry(startedAt: number, intervalMs = LIST_RETRY_POLL_MS): void {
   if (Date.now() - startedAt > LIST_RETRY_TIMEOUT_MS) {
     logger.warn('[ShellView] app list still empty after startup timeout')
+    // 扫描窗口结束仍未拿到清单：首页从「正在加载应用」切到真实空态
+    markStartupScanDone()
     return
   }
   listRetryTimer = setTimeout(async () => {
