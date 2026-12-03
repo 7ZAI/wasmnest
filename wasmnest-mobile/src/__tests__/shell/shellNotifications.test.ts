@@ -3,7 +3,7 @@
  *
  * 被测：
  *   · `src/shell/composables/useShellNotifications.ts`（平台通知的存储与生命周期）
- *   · `src/shell/components/ShellNotificationShade.vue`（独立通知面：待处理 + 通知 + 头部扫除图标清除）
+ *   · `src/shell/components/ShellNotificationShade.vue`（独立通知面：待处理 + 通知 + 头部清除图标）
  *
  * | 契约 | 来源 | 规则 | 预期 |
  * |---|---|---|---|
@@ -18,7 +18,7 @@
  * | C-N9 | 通知栏动作 | 单条关闭 / 清除全部 / 去审批 / 打开应用 | 分别落到 dismiss / clear / openDetail / openShellApp |
  * | C-N10 | 滑动删除 | 水平滑超阈值删除（带滑出动画）；短滑回弹；垂直滚动让位；驻留项豁免 | 超阈值→移除；短/垂直/sticky→保留 |
  * | C-N11 | 滑动指示层 | 卡片滑开露出的删除层不用破坏色实心大块（太抢眼），底色由 token 混色派生 | 层挂 .notify-swipe-reveal；shell.css 里该类用 color-mix + --mobile-error |
- * | C-N12 | 清除全部入口 | 面板右上角扫除图标（无可见文字 / aria-label 可访问）；只剩驻留项不渲染 | 无底部动作栏；图标落在 header；sticky-only 无入口 |
+ * | C-N12 | 清除全部入口 | 面板右上角清除图标（无可见文字 / aria-label 可访问）；只剩驻留项不渲染 | 无底部动作栏；图标落在 header；sticky-only 无入口 |
  * | C-N13 | 删除图标互斥 | 静止只显示 X；横向滑动中只显示露出的垃圾桶；回弹恢复 X | 任何时刻不同时出现两个删除图标 |
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
@@ -287,7 +287,7 @@ describe('C-N9 通知栏动作', () => {
     shadeOpen.value = true
     const wrapper = mountShade()
 
-    // 2026-11-01 用户裁决：底部整行「清除全部」按钮退役，改为面板右上角的扫除图标。
+    // 2026-11-01 用户裁决：底部整行「清除全部」按钮退役，改为面板右上角的清除图标。
     // 图标按钮没有可见文字，按 aria-label 找（可访问名保留原 key）。
     const clearBtn = wrapper
       .findAll('button')
