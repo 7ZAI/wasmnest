@@ -54,6 +54,7 @@
     }
 
     updateMenuLabel();
+    updateThemeButtonLabel();
     root.classList.remove('i18n-pending');
   }
 
@@ -73,6 +74,81 @@
       applyLanguage(next, true);
     });
   });
+
+  /* ---------- theme（auto → light → dark 循环；启动态由 <head> 内联脚本先行设置） ---------- */
+
+  var themeStorageKey = 'wasmnest.site.theme';
+  var themeModes = ['auto', 'light', 'dark'];
+  var themeButton = document.getElementById('themeBtn');
+  var schemeQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+
+  function currentThemeMode() {
+    var mode = root.dataset.themeMode;
+    return themeModes.indexOf(mode) !== -1 ? mode : 'auto';
+  }
+
+  function resolvedTheme(mode) {
+    if (mode === 'light' || mode === 'dark') return mode;
+    return schemeQuery && schemeQuery.matches ? 'dark' : 'light';
+  }
+
+  function themeLabel(mode) {
+    return t('theme.label') + (currentLang === 'en' ? ': ' : '：') + t('theme.' + mode);
+  }
+
+  function updateThemeButtonLabel() {
+    if (!themeButton) return;
+    var label = themeLabel(currentThemeMode());
+    themeButton.setAttribute('aria-label', label);
+    themeButton.setAttribute('title', label);
+  }
+
+  function applyTheme(mode, persist) {
+    var theme = resolvedTheme(mode);
+    root.dataset.themeMode = mode;
+    root.dataset.theme = theme;
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', theme === 'dark' ? '#16130e' : '#f7f3ea');
+    updateThemeButtonLabel();
+    if (persist) {
+      try {
+        if (mode === 'auto') localStorage.removeItem(themeStorageKey);
+        else localStorage.setItem(themeStorageKey, mode);
+      } catch (error) {}
+    }
+  }
+
+  applyTheme(currentThemeMode(), false);
+
+  if (schemeQuery) {
+    var onSchemeChange = function () {
+      if (currentThemeMode() === 'auto') applyTheme('auto', false);
+    };
+    if (schemeQuery.addEventListener) schemeQuery.addEventListener('change', onSchemeChange);
+    else if (schemeQuery.addListener) schemeQuery.addListener(onSchemeChange);
+  }
+
+  if (themeButton) {
+    themeButton.addEventListener('click', function () {
+      var mode = currentThemeMode();
+      var next = themeModes[(themeModes.indexOf(mode) + 1) % themeModes.length];
+      /* 同步推进 mode 态：View Transition 回调异步执行，连续快速点击不得读到旧值 */
+      root.dataset.themeMode = next;
+      var commit = function () {
+        applyTheme(next, true);
+        announce(themeLabel(next));
+      };
+      var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (document.startViewTransition && !reduce) {
+        var transition = document.startViewTransition(commit);
+        /* 连续点击会跳过进行中的过渡（旧 ready 以 AbortError 拒绝），显式吞掉避免 unhandledrejection */
+        if (transition) {
+          if (transition.ready) transition.ready.catch(function () {});
+          if (transition.finished) transition.finished.catch(function () {});
+        }
+      } else commit();
+    });
+  }
 
   var header = document.getElementById('siteHeader');
   var menuButton = document.getElementById('menuBtn');

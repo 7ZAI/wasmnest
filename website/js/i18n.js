@@ -19,6 +19,11 @@
       'nav.menuLabel': '打开菜单',
       'nav.menuCloseLabel': '关闭菜单',
 
+      'theme.label': '主题',
+      'theme.auto': '跟随系统',
+      'theme.light': '浅色',
+      'theme.dark': '深色',
+
       'hero.eyebrow': '0.0.3 Alpha · 四仓开源 · MIT',
       'hero.title': '你的应用，<br><em>由你构建。</em>',
       'hero.lede': '双端 Wasm 应用宿主 —— 能力即权限，宿主保持极简。',
@@ -219,6 +224,10 @@
       'nav.cta': 'Download',
       'nav.mobileCta': 'Download WasmNest',
       'nav.menuLabel': 'Open menu',
+      'theme.label': 'Theme',
+      'theme.auto': 'System',
+      'theme.light': 'Light',
+      'theme.dark': 'Dark',
       'nav.menuCloseLabel': 'Close menu',
 
       'hero.eyebrow': '0.0.3 Alpha · Four open-source repos · MIT',
