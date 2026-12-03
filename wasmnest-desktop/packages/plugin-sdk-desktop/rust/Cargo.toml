@@ -1,6 +1,6 @@
 [package]
 name = "wasmnest-plugin-api"
-version = "0.0.2"
+version = "0.0.3"
 description = "WasmNest Plugin API — trait definitions and shared types for WasmNest plugins"
 authors = ["binblink"]
 license = "MIT"
@@ -32,4 +32,4 @@ inventory = "0.3"
 wit-bindgen = { version = "=0.60.0", features = ["macros"], optional = true }
 
 # #[plugin_api] 属性宏（插件互调 IDL：trait → JSON-RPC 分派 + client + 防漂移比对）
-wasmnest-plugin-api-macros = { path = "../rust-macros", version = "0.0.2", optional = true }
+wasmnest-plugin-api-macros = { path = "../rust-macros", version = "0.0.3", optional = true }

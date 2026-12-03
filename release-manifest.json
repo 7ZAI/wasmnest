@@ -50,7 +50,7 @@
     "sourceCommit": "21c84dd57fd4900257db9ecb3a2e7ec8968225bb",
     "libTag": "lib-v0.1.0",
     "witVersion": "0.1.0",
-    "sdkVersion": "0.0.2",
+    "sdkVersion": "0.0.3",
     "mountContract": "1"
   },
   "unbundledApps": [
