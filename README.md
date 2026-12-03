@@ -6,7 +6,6 @@
 
 <p align="center">
   <strong>你的应用，由你构建。</strong><br>
-  双端 Wasm 应用宿主 —— 能力即权限，宿主保持极简。
 </p>
 
 <p align="center">
