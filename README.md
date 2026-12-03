@@ -39,7 +39,7 @@ WasmNest 是一个基于 [WebAssembly Component Model](https://component-model.b
 
 所有产品能力都是这类 wasm 应用：终端会话（BedCode）、AI 对话（AI Chatbox）、文件传输（File Transfer）、记事（烂笔头）、运行监控（Monitor）、认证中心（Auth Center）等。它们基于能力仓 `wasmnest-lib` 的引擎、在应用仓 `wasmnest-apps` 开发，按双端共享的 WIT 契约写一次，即可在桌面与移动两端装载。
 
-> 项目处于研发起步期（`0.0.2`）：暂无真实用户，也没有对外 ABI 兼容义务，接口与形态可能直接调整。稳定的是设计边界，不是版本号。
+> 项目处于研发起步期（`0.0.3`）：暂无真实用户，也没有对外 ABI 兼容义务，接口与形态可能直接调整。稳定的是设计边界，不是版本号。
 
 ## 界面
 
@@ -259,7 +259,7 @@ WasmNest 由四个平级仓库组成，默认按同场（sibling）布局摆放�
 
 ## 项目状态
 
-- 版本线 `0.0.2`，研发起步期，接口可能发生破坏性变更。
+- 版本线 `0.0.3`，研发起步期，接口可能发生破坏性变更。
 - 平台仓 tag 形如 `vX.Y.Z`；能力仓 `lib-vX.Y.Z`，应用仓 `apps-vX.Y.Z`，测试仓 `test-vX.Y.Z`。
 - 只有发布时才 bump 版本号和打 tag；日常开发不 bump。
 - 路线图与任务清单通过 GitHub Issues 维护。

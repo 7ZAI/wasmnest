@@ -23,7 +23,8 @@
  *     默认不自动构建；产品默认 AI 助手由 Nest 助手承担）——
  *     apps 段与 unbundledApps 必须覆盖应用仓全部端、互斥，且不得指向不存在的应用
  *     （新增应用漏登记 / 退役应用残留都红，不静默漏包）；
- *  6. `repos.apps.tag` == 应用仓 HEAD 的精确 tag（应用仓不是 git 仓时打印显式 skip，
+ *  6. `repos.apps.tag` ∈ 应用仓 HEAD 的精确 tag 集合（一次发布同一提交会打聚合
+ *     `apps-v*` + 各单应用 tag，多 tag 属正常形态；应用仓不是 git 仓时打印显式 skip，
  *     计 warning 但不失败——本地快照布局用；发布装配必须是 git checkout）；
  *  7. `hostRuntime` 段（CONTRACT §2.3）：必填字段齐全、version 为 semver、sourceCommit 为
  *     40 位 hex；libTag / witVersion / sdkVersion / mountContract 与各自真源一致。
@@ -483,16 +484,22 @@ export function runManifestCheck({ root = ROOT } = {}) {
   }
 
   // ==================== 6. repos.apps.tag == 应用仓 HEAD tag ====================
+  // 应用仓一次发布会在同一提交上打多个 tag（聚合 `apps-v*` + 各单应用 `<slug>-v*`），
+  // `git describe --exact-match` 只返回其中一个（选择不确定）——按 tag 集合判定：
+  // HEAD 的精确 tag 集合必须包含清单钉的 `repos.apps.tag`。
   try {
     const appsDir = appsRoot()
     if (existsSync(join(appsDir, '.git'))) {
-      const tag = execFileSync('git', ['-C', appsDir, 'describe', '--tags', '--exact-match'], {
+      const tags = execFileSync('git', ['-C', appsDir, 'tag', '--points-at', 'HEAD'], {
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'pipe'],
-      }).trim()
+      })
+        .split(/\r?\n/)
+        .map((t) => t.trim())
+        .filter(Boolean)
       requireField(
-        tag === manifest.repos.apps.tag,
-        `应用仓 HEAD tag=${tag} 与 repos.apps.tag=${manifest.repos.apps.tag} 不一致`,
+        tags.includes(manifest.repos.apps.tag),
+        `应用仓 HEAD 的精确 tag 集合=[${tags.join(', ')}] 不含 repos.apps.tag=${manifest.repos.apps.tag}`,
       )
     } else {
       warn(`[skip] 应用仓 ${appsDir} 不是 git 仓（本地快照布局），无法核对 repos.apps.tag——发布装配必须 git checkout`)
