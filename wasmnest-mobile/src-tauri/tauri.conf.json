@@ -19,8 +19,7 @@
         "fullscreen": false,
         "center": true,
         "visible": true,
-        "decorations": false,
-        "backgroundColor": "#F5F4F0"
+        "decorations": false
       }
     ],
     "security": {

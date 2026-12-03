@@ -40,3 +40,23 @@ body {
     background-color: #15130f;
   }
 }
+/* 静态首帧品牌底座：WebView 在 JS 执行前只显示 WebView 背景色（真机 debug
+   冷启动约 3s），这里用纯 HTML/CSS 先放与 SplashLoading 底板同色同尺寸的圆角
+   方块填充空窗；不需要 JS，不受 Tauri CSP nonce 影响。App.vue 在组件底板
+   淡入完成（SPLASH_BASE_FADE_MS）后移除，避免交接出现空白帧。 */
+#launch-static {
+  position: fixed;
+  inset: 0;
+  z-index: 101;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.launch-static-logo {
+  width: clamp(144px, 24vmin, 200px);
+  height: clamp(144px, 24vmin, 200px);
+  border-radius: 22.5%;
+  background: linear-gradient(135deg, #151b23 0%, #050608 100%);
+}

@@ -17,13 +17,12 @@
     <!-- iOS 状态栏样式 -->
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>WasmNest</title>
-    <!-- WebView 首帧底色：color-scheme 声明页面支持明暗双模式，WebView 在 CSS
-         解析前就按系统偏好选 canvas 底色（而非默认白底）；theme-color 给 WebView
-         显式背景色，media query 跟随系统深浅色。色值与 launch.css / Android
-         原生开屏（values/ = #F5F4F0, values-night/ = #15130F）逐字同源。
-         两者必须放在 <link rel="stylesheet"> 之前——WebView 解析 meta 后才画
-         首帧，晚于样式表就失去意义（tauri-plugin-system-theme 宿主契约第 2 条）。 -->
-    <meta name="color-scheme" content="light dark" />
+    <!-- WebView 首帧底色由 Android MainActivity.onWebViewCreate 按系统深浅设置，
+         不能依赖 meta：theme-color 只作用于浏览器 UI，不改变 WebView 页面 canvas；
+         **不要加 <meta name="color-scheme">**——声明后 WebView 会在 CSS 解析前用
+         UA 纯白 / 纯黑 canvas 绘制（覆盖 wasmnest_launch_bg），浅色系统反而闪纯白，
+         与 launch.css 的 #F5F4F0 / #15130F 不一致。页面明暗仍由 launch.css 的
+         prefers-color-scheme 跟随系统，无需该 meta。 -->
     <meta name="theme-color" content="#F5F4F0" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#15130F" media="(prefers-color-scheme: dark)" />
     <!-- 启动期预渲染底色走外部文件（public/launch.css，dev/prod 一致）。
@@ -35,6 +34,11 @@
     <link rel="stylesheet" href="/launch.css" />
   </head>
   <body>
+    <!-- 静态首帧品牌底座：WebView 在 JS 执行前先显示这块（样式见 public/launch.css），
+         App.vue 在 SplashLoading 底板淡入完成时移除，避免启动空窗。 -->
+    <div id="launch-static" aria-hidden="true">
+      <div class="launch-static-logo"></div>
+    </div>
     <div id="app">
       <!-- 静态首屏:Vue 挂载前可见(挂载后由 SplashScreen 组件无缝接管)
            颜色与前端开屏(SplashScreen.vue)首帧同源:深色为默认,
