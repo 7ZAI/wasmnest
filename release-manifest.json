@@ -3,7 +3,7 @@
   "product": "0.0.2",
   "repos": {
     "lib": {
-      "tag": "lib-v0.1.0"
+      "tag": "lib-v0.1.1"
     },
     "apps": {
       "tag": "apps-v0.0.2"
@@ -12,7 +12,7 @@
   "contract": {
     "package": "wasmnest:plugin",
     "version": "0.1.0",
-    "witSha256": "031b88875748ca8b4c3af9b4b75dad7cce1e422848bd2ec13d3affd1e0f0399b",
+    "witSha256": "ea753c7b062afbfc20f2793fed1925cbfc8d4003badbcfd4aa4a833dd592348c",
     "packages": {
       "wasmnest:plugin": "0.1.0",
       "wasmnest:pty": "0.0.1",
@@ -48,7 +48,7 @@
   "hostRuntime": {
     "version": "0.0.2",
     "sourceCommit": "21c84dd57fd4900257db9ecb3a2e7ec8968225bb",
-    "libTag": "lib-v0.1.0",
+    "libTag": "lib-v0.1.1",
     "witVersion": "0.1.0",
     "sdkVersion": "0.0.3",
     "mountContract": "1"
