@@ -172,7 +172,9 @@ export function createPluginContext(
         return await pluginCmds.pluginInvoke(
           info.id,
           id,
-          args.length === 1 ? args[0] : args,
+          // Rust 侧 args 是必填 JSON 值：无参命令必须显式传 null，
+          // 传 undefined 会被 Tauri 从 IPC 载荷中省略，宿主报 invalid args。
+          args.length === 0 ? null : args.length === 1 ? (args[0] ?? null) : args,
           await channelToken(),
         )
       } catch (e) {
