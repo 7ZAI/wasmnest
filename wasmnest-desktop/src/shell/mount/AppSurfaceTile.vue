@@ -60,6 +60,12 @@ const props = defineProps<{
    */
   thumbWidth?: number
   thumbHeight?: number
+  /**
+   * 卡片即将切走（点卡切换到别的应用）：目标实例马上会被挂载槽搬走，
+   * 缩略区先切回品牌卡占位，避免层淡出期间露出一只空盒。
+   * 只影响视觉，不 detach / unmount 实例——生命周期仍由挂载槽接管。
+   */
+  leaving?: boolean
 }>()
 
 /** 缩略区品牌渐变底：tone 档 → 语义色 token（与 shell.css 的 tone-* 同源） */
@@ -102,28 +108,81 @@ function fit(): void {
 /** 卡片尺寸随窗口 / 卡片数变化：容器尺寸变了就重算缩放（实例布局尺寸不变） */
 let observer: ResizeObserver | null = null
 
-onMounted(() => {
+function observeSurface(): void {
   const box = surfaceEl.value
-  if (!box) return
-  if (!presentAppSurfaceInPreview(props.appId, box, solvedBox() ?? undefined)) return
-  phase.value = 'live'
-  if (typeof ResizeObserver === 'undefined') return
+  if (!box || typeof ResizeObserver === 'undefined') return
   // 解算尺寸只保证**首帧**：它来自卡片带的测量结果，而卡片盒子的真实尺寸还会因
   // 窗口缩放 / 卡片增减 / 字号档位（信息条高度）变化。观察器必须常驻，并用 DOM
   // 实测值重算（fit() 走解算值，观察器走实测值）——否则首帧算错一次就永久错下去。
   observer = new ResizeObserver(() => fitAppSurfacePreview(props.appId))
   observer.observe(box)
+}
+
+/** 解算尺寸已就绪再搬实例：品牌卡先占位，避免先按兜底尺寸缩一次再跳 */
+function presentWithSolvedBox(): boolean {
+  const box = surfaceEl.value
+  const solved = solvedBox()
+  if (!box || !solved) return false
+  if (!presentAppSurfaceInPreview(props.appId, box, solved)) return false
+  phase.value = 'live'
+  observeSurface()
+  return true
+}
+
+/** 兜底：卡片带量不到解算尺寸时，让注册表按容器 DOM 实测 */
+function presentWithMeasuredBox(): boolean {
+  const box = surfaceEl.value
+  if (!box || phase.value === 'live') return phase.value === 'live'
+  if (!presentAppSurfaceInPreview(props.appId, box)) return false
+  phase.value = 'live'
+  observeSurface()
+  return true
+}
+
+/**
+ * 打开多任务时卡片带会先量一次尺寸，`thumbWidth/Height` 在同一轮渲染里随后写回。
+ * 首帧若直接按兜底尺寸搬实例，等解算值到达还要再缩一次，缩略内容会跟着跳。
+ * 因此解算值没到之前只显示品牌卡，下一帧再兜底量容器。
+ */
+let fallbackRaf = 0
+
+onMounted(() => {
+  if (!surfaceEl.value || presentWithSolvedBox()) return
+  fallbackRaf = requestAnimationFrame(() => {
+    fallbackRaf = 0
+    if (phase.value === 'live') return
+    if (!presentWithSolvedBox()) presentWithMeasuredBox()
+  })
 })
 
 // 卡片数 / 窗口尺寸变化 → 解算结果变化 → 重算缩放（不必等 ResizeObserver）
 watch(
   () => [props.thumbWidth, props.thumbHeight] as const,
   () => {
-    if (phase.value === 'live') fit()
+    if (phase.value === 'live') {
+      fit()
+      return
+    }
+    if (presentWithSolvedBox() && fallbackRaf !== 0) {
+      cancelAnimationFrame(fallbackRaf)
+      fallbackRaf = 0
+    }
+  },
+)
+
+// 切换卡片：实例交给挂载槽，卡片视觉先退回品牌卡（与层的淡出同时结束）。
+watch(
+  () => props.leaving,
+  (leaving) => {
+    if (leaving && phase.value === 'live') phase.value = 'fallback'
   },
 )
 
 onBeforeUnmount(() => {
+  if (fallbackRaf !== 0) {
+    cancelAnimationFrame(fallbackRaf)
+    fallbackRaf = 0
+  }
   observer?.disconnect()
   observer = null
   // 卡片卸载 = 实例回后台（保留实例，不销毁）；已切到挂载槽 / 已停用时是 no-op

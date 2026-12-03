@@ -171,8 +171,9 @@ const TILE_STUB = {
     '<span class="tile-stub" :data-plugin-id="pluginId ?? \'\'" :data-icon-file="iconFile ?? \'\'"></span>',
 }
 const PREVIEW_STUB = {
-  props: ['appId', 'icon', 'iconFile', 'tone'],
-  template: '<div class="surface-stub" :data-app-id="appId"></div>',
+  props: ['appId', 'icon', 'iconFile', 'tone', 'leaving'],
+  template:
+    '<div class="surface-stub" :data-app-id="appId" :data-leaving="leaving ? \'true\' : \'false\'"></div>',
 }
 
 function mountHome() {
@@ -394,6 +395,26 @@ describe('全屏层卡片装配（挂载 DOM 断言）', () => {
     // 打开按钮必须是自闭合空按钮：视觉层（预览面 / 信息条 / 缩略区）都不得嵌进去
     expect(openBtn!.childElementCount).toBe(0)
     expect(openBtn!.querySelector('.surface-stub, .ts-thumb, .ts-meta')).toBeNull()
+  })
+
+  it('点卡切到别的应用：目标卡先退回品牌卡占位，缩略区不在层淡出时变空', async () => {
+    mocks.state.recentsOpen.value = true
+    mocks.state.cards.value = ['app:a', 'app:b']
+    mocks.state.activeCard.value = 'app:a'
+    mocks.appsStore.appOf = vi.fn((id: string) =>
+      entry({ id, pluginId: id, name: id, icon: 'grid' }),
+    )
+    mountSwitcher()
+
+    const mains = document.body.querySelectorAll<HTMLButtonElement>('.ts-card-main')
+    expect(mains).toHaveLength(2)
+    mains[1]!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await nextTick()
+
+    const surfaces = document.body.querySelectorAll('.surface-stub')
+    expect(surfaces[0]!.getAttribute('data-leaving'), '当前前台卡不退回品牌卡').toBe('false')
+    expect(surfaces[1]!.getAttribute('data-leaving'), '被切走的目标卡先占位').toBe('true')
+    expect(mocks.state.activateCard).toHaveBeenCalledWith('app:b')
   })
 
   it('「运行中」不再用 chip 重复（后台卡默认就是在跑）；异常态仍提示', async () => {

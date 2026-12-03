@@ -47,7 +47,7 @@ export const SYS_SUB_PAGES: Readonly<
   'settings/appearance': {
     nameKey: 'shell.sys.appearance.name',
     descKey: 'shell.sys.appearance.desc',
-    icon: 'theme',
+    icon: 'shirt',
   },
   'settings/shortcuts': {
     nameKey: 'shell.sys.shortcuts.name',

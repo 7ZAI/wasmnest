@@ -123,7 +123,8 @@ describe('高度优先解算：卡高上下限 + 行高比例三重交集（2026
       rowHeight,
     )
     const target = rowHeight * RECENTS_CARD_MAX_HEIGHT_RATIO
-    const height = upper < lower ? Math.round(upper) : Math.round(Math.min(upper, Math.max(lower, target)))
+    const height =
+      upper < lower ? Math.round(upper) : Math.round(Math.min(upper, Math.max(lower, target)))
     const thumbWidth = Math.floor((height - CHROME) * ASPECT)
     const columnWidth = Math.max(0, (band.width - band.gap * (cols - 1)) / cols - INSET)
     if (thumbWidth <= columnWidth) return height
@@ -158,9 +159,7 @@ describe('高度优先解算：卡高上下限 + 行高比例三重交集（2026
     expect(recentsCardSize(2, BAND_WINDOWED).height).toBeGreaterThan(
       recentsCardSize(3, BAND_WINDOWED).height,
     )
-    expect(recentsCardSize(3, BAND_WINDOWED).height).toBeGreaterThanOrEqual(
-      RECENTS_CARD_MIN_HEIGHT,
-    )
+    expect(recentsCardSize(3, BAND_WINDOWED).height).toBeGreaterThanOrEqual(RECENTS_CARD_MIN_HEIGHT)
   })
 
   it('卡高永不超过像素上限（大窗口下单卡不会涨成整屏大图）', () => {
@@ -251,8 +250,9 @@ describe('铺满：缩略区比例 == 应用区比例（内容零留边的充要
     expect(vue).toContain(':thumb-width="thumbSize.width"')
     expect(vue).toContain(':thumb-height="thumbSize.height"')
     const tile = readFileSync('src/shell/mount/AppSurfaceTile.vue', 'utf-8')
+    expect(tile, '首帧必须用解算尺寸').toContain('const solved = solvedBox()')
     expect(tile, '解算尺寸必须透传给表面注册表的缩放接口').toContain(
-      'presentAppSurfaceInPreview(props.appId, box, solvedBox()',
+      'presentAppSurfaceInPreview(props.appId, box, solved)',
     )
     expect(tile).toContain('fitAppSurfacePreview(props.appId, box)')
   })
@@ -374,7 +374,9 @@ describe('几何：解算结果在带内不溢宽，两行放得下、三行必�
 describe('与组件样式同源', () => {
   it('.ts-card 的 aspect-ratio 兜底必须与实测尺寸同源（`--ts-card-ratio`）', () => {
     const src = readFileSync('src/shell/components/ShellTaskSwitcher.vue', 'utf-8')
-    const rule = src.match(/\.ts-card\s*\{[^}]*aspect-ratio:\s*var\(--ts-card-ratio,\s*([\d.]+)\s*\/\s*([\d.]+)\)/)
+    const rule = src.match(
+      /\.ts-card\s*\{[^}]*aspect-ratio:\s*var\(--ts-card-ratio,\s*([\d.]+)\s*\/\s*([\d.]+)\)/,
+    )
     expect(rule, '.ts-card 必须声明 aspect-ratio 兜底（var(--ts-card-ratio, …)）').not.toBeNull()
     // 兜底比例 ≈ aspect（卡片与缩略区同比例，2026-11-07 外框收缩退役）
     const ratio = Number(rule?.[1]) / Number(rule?.[2])

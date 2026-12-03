@@ -20,7 +20,7 @@ interface OverlayHarness {
 }
 
 interface AppHarness {
-  app: { state: 'running' | 'degraded' | 'stopped' }
+  app: { state: 'running' | 'degraded' | 'dormant' | 'stopped' }
   appOf: ReturnType<typeof vi.fn>
   activate: ReturnType<typeof vi.fn>
   lastError: Ref<string | null>
@@ -94,7 +94,9 @@ vi.mock('@/shell/composables/useShellOverlays', async () => {
 })
 vi.mock('@/shell/composables/useShellApps', async () => {
   const { reactive, ref } = await import('vue')
-  const app = reactive({ state: 'running' as 'running' | 'degraded' | 'stopped' })
+  const app = reactive({
+    state: 'running' as 'running' | 'degraded' | 'dormant' | 'stopped',
+  })
   h.apps = {
     app,
     appOf: vi.fn(() => app),
@@ -137,6 +139,7 @@ beforeEach(() => {
   h.mountOverlayBundle.mockReset()
   h.mountAppSettings.mockReset()
   h.ensureChannelToken.mockClear()
+  h.apps.activate.mockClear()
   h.overlays.activeEntry.value = {
     appId: 'com.wasmnest.assistant',
     prefKey: 'assistant-overlay',
@@ -153,6 +156,50 @@ afterEach(() => {
 })
 
 describe('扩展挂载宿主的并发装载', () => {
+  it('插件清单条目重建但浮层键未变时，不重装、也不把已停止的服务重新激活', async () => {
+    h.mountOverlayBundle.mockResolvedValue(overlayHandle())
+    const wrapper = mount(ShellOverlayHost)
+    await flushPromises()
+    expect(h.mountOverlayBundle).toHaveBeenCalledTimes(1)
+
+    h.apps.app.state = 'dormant'
+    await flushPromises()
+    expect(h.apps.activate).not.toHaveBeenCalled()
+
+    // 插件清单 refresh 会重建条目对象；prefKey 未变不得触发浮层重装。
+    h.overlays.activeEntry.value = {
+      appId: 'com.wasmnest.assistant',
+      prefKey: 'assistant-overlay',
+      declaration: { ballSize: 52 },
+    }
+    await flushPromises()
+    expect(h.mountOverlayBundle).toHaveBeenCalledTimes(1)
+    expect(h.apps.activate).not.toHaveBeenCalled()
+    wrapper.unmount()
+    await flushPromises()
+  })
+
+  it('服务停止后撤离浮层；重新运行服务后再补装（不靠自动激活）', async () => {
+    const initial = overlayHandle()
+    h.mountOverlayBundle.mockResolvedValue(initial)
+    const wrapper = mount(ShellOverlayHost)
+    await flushPromises()
+    expect(h.mountOverlayBundle).toHaveBeenCalledTimes(1)
+
+    h.apps.app.state = 'dormant'
+    await flushPromises()
+    expect(initial.unmount).toHaveBeenCalledTimes(1)
+    expect(h.apps.activate).not.toHaveBeenCalled()
+
+    h.mountOverlayBundle.mockResolvedValue(overlayHandle())
+    h.apps.app.state = 'running'
+    await flushPromises()
+    expect(h.mountOverlayBundle).toHaveBeenCalledTimes(2)
+    expect(h.apps.activate).not.toHaveBeenCalled()
+    wrapper.unmount()
+    await flushPromises()
+  })
+
   it('旧浮层卸载完成前发起的新装载不会被旧调用反向覆盖', async () => {
     const initial = overlayHandle()
     const oldUnmount = deferred<undefined>()

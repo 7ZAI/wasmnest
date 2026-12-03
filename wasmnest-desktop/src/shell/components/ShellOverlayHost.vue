@@ -12,7 +12,7 @@
  * 动态装载应用包的 mountOverlay，并在开关 / 路由 / 主题变化时驱动句柄。
  * 浮层外观、开合、问答内容全部由应用决定。
  */
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { logger } from '@/utils/frontendLogger'
 import {
@@ -144,9 +144,9 @@ async function load(): Promise<void> {
           void shellState.openApp(entry.appId)
         },
       },
-      appInvoke: <T = unknown>(command: string, ...args: unknown[]) =>
+      appInvoke: <T = unknown,>(command: string, ...args: unknown[]) =>
         appInvoke<T>(entry.appId, command, ...args),
-      appStorageGet: <T = unknown>(key: string) => appStorageGet<T>(entry.appId, key),
+      appStorageGet: <T = unknown,>(key: string) => appStorageGet<T>(entry.appId, key),
       appStorageSet: (key, value) => appStorageSet(entry.appId, key, value),
       appStorageDelete: (key) => appStorageDelete(entry.appId, key),
       locale: settingsStore.settings.ui.language ?? 'zh-CN',
@@ -168,15 +168,43 @@ async function load(): Promise<void> {
     if (seq !== generation || disposed) return
     logger.error(`[ShellOverlay] mount failed: ${entry.appId}`, e)
     await unloadCurrent()
-    if (seq === generation && !disposed) overlays.setPhase('failed', e instanceof Error ? e.message : String(e))
+    if (seq === generation && !disposed)
+      overlays.setPhase('failed', e instanceof Error ? e.message : String(e))
   }
 }
 
-watch(
-  () => [overlays.activeEntry.value?.prefKey, overlays.enabled.value, overlays.reloadToken.value] as const,
-  () => void load(),
-  { immediate: true },
-)
+/**
+ * 浮层装载键：只认「换浮层 / 开关 / 手动重试」三种真实变化。
+ *
+ * 不能把 activeEntry 对象本身放进 watch 源——插件清单每次刷新都会重建条目对象，
+ * 而对象身份变化会让浮层重新走 ensureRunning，把用户刚停用的服务又激活回来
+ *（表现为「停止服务」按钮无效）。这里收敛成字符串键，避免清单刷新误触发装载。
+ */
+const overlayLoadKey = computed(() => {
+  const entry = overlays.activeEntry.value
+  return `${entry?.prefKey ?? ''}|${overlays.enabled.value ? '1' : '0'}|${overlays.reloadToken.value}`
+})
+
+/** 浮层属主应用的运行态；停用 / 重启需要撤离或补装浮层，但不得由清单刷新触发。 */
+const overlayAppState = computed(() => {
+  const entry = overlays.activeEntry.value
+  if (!entry) return null
+  return appsStore.appOf(entry.appId)?.state ?? 'missing'
+})
+
+watch(overlayLoadKey, () => void load(), { immediate: true })
+
+watch(overlayAppState, (state, previous) => {
+  // 首次解析（含清单刚加载完）不按运行态做“撤离”动作；是否装载由 overlayLoadKey 决定。
+  if (state === null || previous === null || previous === undefined) return
+  if (state === 'running' || state === 'degraded') {
+    if (!handle && overlays.enabled.value && overlays.phase.value !== 'loading') void load()
+    return
+  }
+  // 应用被用户停止：浮层实例必须一起撤离，且绝不能反向再激活它。
+  void unload()
+  overlays.setPhase('idle')
+})
 
 watch(
   () => route.path,

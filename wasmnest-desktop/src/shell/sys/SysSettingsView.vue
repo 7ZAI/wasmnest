@@ -3,31 +3,25 @@
        背景与所有样式调整项（明暗模式 / 语言 / 字号 / 动画 / 壁纸 / 主题预设）收进
        「外观」二级页（SysAppearanceView，/sys/settings/appearance，同一张系统页卡
        内切子路由），本页只留入口卡与功能分组。 -->
-  <ShellCard :title="t('shell.settings.appearanceEntry.title')" icon="theme">
-    <div class="row-sw">
-      <div class="lb">
-        <b>{{ t('shell.settings.appearanceEntry.desc') }}</b>
-      </div>
+  <ShellCard :title="t('shell.settings.appearanceEntry.title')" icon="shirt">
+    <template #action>
       <button class="shell-mini" @click="state.openSys('settings', 'appearance')">
-        <ShellIcon name="theme" :size="12" />
+        <ShellIcon name="shirt" :size="12" />
         {{ t('shell.settings.appearanceEntry.open') }}
       </button>
-    </div>
+    </template>
   </ShellCard>
 
   <!-- ==================== 快捷键入口（2026-10-28） ====================
        壳层键盘快捷键的查看 / 录制 / 恢复默认在二级页（/sys/settings/shortcuts，
        同一张系统页卡内切子路由），与外观入口同构。 -->
   <ShellCard :title="t('shell.settings.shortcutsEntry.title')" icon="bolt">
-    <div class="row-sw">
-      <div class="lb">
-        <b>{{ t('shell.settings.shortcutsEntry.desc') }}</b>
-      </div>
+    <template #action>
       <button class="shell-mini" @click="state.openSys('settings', 'shortcuts')">
         <ShellIcon name="bolt" :size="12" />
         {{ t('shell.settings.shortcutsEntry.open') }}
       </button>
-    </div>
+    </template>
   </ShellCard>
 
   <!-- ==================== 导航（悬浮导航开关，与移动端「导航」分组同构） ====================
@@ -35,9 +29,6 @@
        落地渲染由 ShellHost 的 ShellFloatingNav 承担。 -->
   <ShellCard :title="t('shell.settings.nav.title')" icon="recents">
     <div class="row-sw">
-      <div class="lb">
-        <b>{{ t('shell.settings.nav.label') }}</b>
-      </div>
       <label class="shell-sw">
         <input
           type="checkbox"
@@ -69,14 +60,11 @@
 
   <!-- 授权管理入口（一级系统页互切，spec-c §3） -->
   <ShellCard :title="t('shell.settings.permsEntry.title')" icon="shield">
-    <div class="row-sw">
-      <div class="lb">
-        <b>{{ t('shell.settings.permsEntry.desc') }}</b>
-      </div>
+    <template #action>
       <button class="shell-mini" @click="state.openSys('perms')">
         <ShellIcon name="shield" :size="12" /> {{ t('shell.settings.permsEntry.open') }}
       </button>
-    </div>
+    </template>
   </ShellCard>
 
   <!-- 恢复初始设置（破坏性操作：清授权记录 + 还原默认配置，弹窗确认） -->
