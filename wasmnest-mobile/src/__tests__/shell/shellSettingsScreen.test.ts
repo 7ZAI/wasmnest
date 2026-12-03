@@ -3,7 +3,8 @@
  * （票 2026-10-09 阶段 B 前置：壳必须覆盖旧宿主设置的全部门类，否则退役旧宿主=功能回归；
  *  2026-10-14 二改：连接 / 认证入口删除、危险区迁「关于」、背景支持自定义壁纸
  *  2026-10-15 三改：出站策略入口删除、背景（壁纸）整体迁外观设置页（契约随迁）
- *  2026-10-25 四改：应用设置贡献面整面退役（registerSettingsEntry）——壳设置页只陈列平台项
+ *  2026-10-25 四改：旧的应用设置注册面整面退役（registerSettingsEntry）——壳设置页
+ *      只陈列平台项；2026-12-02：声明式 contributes.settingsPanel 入口回归
  *  2026-10-27 五改：顶部「本机 · 平台 / 版本」标识卡删除（用户裁决：无信息量））
  *
  * 被测：`src/shell/components/screens/ShellSettingsScreen.vue`
@@ -33,7 +34,7 @@ const appSettingsPanels = ref<
   Array<{
     appId: string
     appName: string
-    declaration: { id: string; title?: string; description?: string }
+    declaration: { id: string; title?: string; description?: string; order?: number }
   }>
 >([])
 
@@ -210,6 +211,34 @@ describe('C-ST8 应用设置入口', () => {
   it('should_notRenderAppSettingsArea_when_noPanelDeclared', () => {
     const wrapper = mount(ShellSettingsScreen)
     expect(wrapper.find('[data-testid="settings-app-panel-open"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('should_renderAppPanelBeforeAbout_when_panelDeclared', () => {
+    appSettingsPanels.value = [
+      {
+        appId: 'com.wasmnest.assistant',
+        appName: 'Nest AI 助手',
+        declaration: {
+          id: 'nest',
+          title: 'Nest AI 助手',
+          description: '模型供应商与对话设置',
+          order: 100,
+        },
+      },
+    ]
+    const wrapper = mount(ShellSettingsScreen)
+
+    const buttons = wrapper.findAll('button')
+    const panelIndex = buttons.findIndex(
+      (b) => b.attributes('data-testid') === 'settings-app-panel-open',
+    )
+    const aboutIndex = buttons.findIndex((b) =>
+      b.text().includes('shell.settings.about'),
+    )
+    expect(panelIndex, '应用设置入口应在场').toBeGreaterThan(-1)
+    expect(aboutIndex, '关于入口应在场').toBeGreaterThan(-1)
+    expect(panelIndex, '应用设置入口应排在关于之前').toBeLessThan(aboutIndex)
     wrapper.unmount()
   })
 })

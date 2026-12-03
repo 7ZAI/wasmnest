@@ -109,6 +109,11 @@ export interface MobilePluginContributes {
   /** 自定义监控面板声明（monitor 统一壳消费；实现住提供方应用工程） */
   monitorPanels?: MonitorPanelContribution[]
   /**
+   * 应用设置面板声明：应用在宿主「设置 → 应用设置」模块区域登记一块设置面板。
+   * 壳只提供入口与装载环境，面板内容由应用包可选导出 `mountSettings` 提供。
+   */
+  settingsPanel?: SettingsPanelContribution
+  /**
    * 助手能力描述符（通用应用调用桥，票 01 / spec §4.2）：本应用声明「可被系统助手
    * 调用」的命令。宿主据此在 `AppControlAPI.list()` 暴露给持有 `apps:control` 的应用，
    * 并在 `invoke()` 做白名单校验。描述符不含任何 AI / 人格 / 会话 / 模型字段。
@@ -128,6 +133,17 @@ export interface MonitorPanelContribution {
   title: string
   /** 排序权重（小者靠前；缺省 100） */
   order?: number
+}
+
+/** 应用设置面板声明（只登记元数据） */
+export interface SettingsPanelContribution {
+  id: string
+  /** 入口标题（缺省用应用显示名） */
+  title?: string
+  /** 排序权重（小者靠前；缺省 100） */
+  order?: number
+  /** 面板摘要（设置入口副标题） */
+  description?: string
 }
 
 /** 助手能力风险等级（应用声明；助手策略只能升不能降，spec §5.6） */
@@ -712,6 +728,33 @@ export type MountMonitorPanel = (
   env: MonitorPanelEnv,
 ) => Promise<MonitorPanelHandle>
 
+/** 应用设置面板装载环境（业务语义归应用，宿主只提供容器与能力面） */
+export interface MountSettingsEnv {
+  appId: string
+  /** 本应用插件面命令（与主界面同一权限） */
+  appInvoke: <T = any>(command: string, ...args: any[]) => Promise<T>
+  /** 本应用插件 KV 读写（应用界面偏好 / 本地设置） */
+  appStorageGet: <T = any>(key: string) => Promise<T | undefined>
+  appStorageSet: (key: string, value: any) => Promise<void>
+  appStorageDelete: (key: string) => Promise<void>
+  locale: string
+  theme: string
+  platform?: string
+}
+
+/** 应用设置面板句柄 */
+export interface MountSettingsHandle {
+  unmount(): Promise<void>
+  setTheme?(theme: string): void
+  setLocale?(locale: string): void
+}
+
+/** 应用设置面板实现（应用包可选导出；未导出 = 声明了面板但实现缺失，装载显性失败） */
+export type MountSettings = (
+  root: HTMLElement,
+  env: MountSettingsEnv,
+) => Promise<MountSettingsHandle>
+
 /**
  * UI 注册表
  *
@@ -905,6 +948,11 @@ export interface PluginModule {
    * 只在面板装载时调用，不要求 activate 先执行；面板自行处理后端未运行的情况。
    */
   mountMonitorPanel?: MountMonitorPanel
+  /**
+   * 可选：应用设置面板实现（由宿主设置页经 loader 装载）。
+   * 只在设置面板打开时调用，要求应用已激活（面板命令与主界面同一权限）。
+   */
+  mountSettings?: MountSettings
   /** dev-shell 领域数据（见 PluginDevMock）；真实宿主忽略 */
   devMock?: PluginDevMock
 }

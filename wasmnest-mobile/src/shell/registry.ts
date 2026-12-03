@@ -17,6 +17,8 @@ import type {
   ShellApp,
   ShellAppSource,
   ShellCapsuleItem,
+  ShellGlobalEntry,
+  ShellSettingsPanel,
   ShellSlotContribution,
   ShellSurfaceContribution,
 } from './types'
@@ -27,6 +29,8 @@ interface ContributionStore {
   slots: Map<string, ShellSlotContribution>
   capsuleItems: Map<string, ShellCapsuleItem>
   surface?: ShellSurfaceContribution
+  globalEntries: ShellGlobalEntry[]
+  settingsPanel?: ShellSettingsPanel
 }
 
 /** 应用记录归属：哪个数据源写入的，清理时按源整体回收 */
@@ -36,7 +40,7 @@ interface AppRecord {
 }
 
 function emptyContributions(): ContributionStore {
-  return { slots: new Map(), capsuleItems: new Map() }
+  return { slots: new Map(), capsuleItems: new Map(), globalEntries: [] }
 }
 
 /** 宿主壳注册表 */
@@ -188,6 +192,8 @@ class ShellRegistryClass {
     if (c.surface) {
       store.surface = { ...c.surface, component: markRaw(c.surface.component) }
     }
+    if (c.globalEntries) store.globalEntries = [...c.globalEntries]
+    store.settingsPanel = c.settingsPanel
   }
 
   private drop(map: Map<string, unknown>, key: string): void {
@@ -209,6 +215,8 @@ class ShellRegistryClass {
         slots: [...store.slots.values()].sort(byOrder),
         surface: store.surface,
         capsuleItems: [...store.capsuleItems.values()].sort(byOrder),
+        globalEntries: [...store.globalEntries].sort(byOrder),
+        settingsPanel: store.settingsPanel,
       },
     }
   }

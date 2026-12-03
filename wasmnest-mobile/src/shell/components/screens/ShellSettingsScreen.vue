@@ -42,47 +42,33 @@
               @update:model-value="setFloatingNav"
             />
           </div>
-          <!-- 平台设置入口 -->
+          <!-- 平台设置入口与应用设置入口统一按 order 排序；「关于」固定在收尾。
+               应用面板由 manifest `contributes.settingsPanel` 声明，本体在二级页
+               装载，首设置页只放入口。 -->
           <button
-            v-for="entry in platformEntries"
-            :key="entry.id"
+            v-for="row in settingsRows"
+            :key="row.id"
             type="button"
             class="flex items-center gap-3 w-full px-3 py-3 text-left transition-colors duration-200 active:bg-[var(--mobile-group-row-active)] min-h-[var(--mobile-touch-target-min)]"
-            @click="entry.onSelect()"
-          >
-            <svg class="flex-shrink-0" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" :style="{ color: 'var(--mobile-text-secondary)' }">
-              <path :d="entry.icon" />
-            </svg>
-            <span class="flex-1 min-w-0 shell-type-label text-[var(--mobile-text-primary)] truncate">
-              {{ entry.label }}
-            </span>
-            <span v-if="entry.hint" class="flex-shrink-0 shell-type-caption text-[var(--mobile-text-secondary)] truncate">
-              {{ entry.hint }}
-            </span>
-          </button>
-          <!-- 应用设置入口：声明 contributes.settingsPanel 的应用在此登记；
-               面板本体在二级页装载，首设置页只放入口。 -->
-          <button
-            v-for="panel in appSettingsPanels"
-            :key="panel.appId"
-            type="button"
-            class="flex items-center gap-3 w-full px-3 py-3 text-left transition-colors duration-200 active:bg-[var(--mobile-group-row-active)] min-h-[var(--mobile-touch-target-min)]"
-            data-testid="settings-app-panel-open"
-            :data-app-id="panel.appId"
-            @click="openAppSettings(panel.appId)"
+            :data-testid="row.testId"
+            :data-app-id="row.appId"
+            @click="row.onSelect()"
           >
             <svg class="flex-shrink-0" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" :style="{ color: 'var(--mobile-text-secondary)' }" aria-hidden="true">
-              <path d="M12 3l8 3v6c0 4.5-3.2 7.6-8 9-4.8-1.4-8-4.5-8-9V6l8-3z M9 12l2 2 4-4" />
+              <path :d="row.icon" />
             </svg>
             <span class="flex flex-col flex-1 min-w-0">
               <span class="shell-type-label text-[var(--mobile-text-primary)] truncate">
-                {{ panel.declaration.title || panel.appName }}
+                {{ row.label }}
               </span>
-              <span v-if="panel.declaration.description" class="shell-type-caption text-[var(--mobile-text-secondary)] truncate">
-                {{ panel.declaration.description }}
+              <span v-if="row.description" class="shell-type-caption text-[var(--mobile-text-secondary)] truncate">
+                {{ row.description }}
               </span>
             </span>
-            <svg class="flex-shrink-0" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" :style="{ color: 'var(--mobile-text-secondary)' }" aria-hidden="true">
+            <span v-if="row.hint" class="flex-shrink-0 shell-type-caption text-[var(--mobile-text-secondary)] truncate">
+              {{ row.hint }}
+            </span>
+            <svg v-if="row.trailingChevron" class="flex-shrink-0" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" :style="{ color: 'var(--mobile-text-secondary)' }" aria-hidden="true">
               <path d="m9 6 6 6-6 6" />
             </svg>
           </button>
@@ -127,6 +113,22 @@ interface PlatformEntry {
   label: string
   hint?: string
   icon: string
+  /** 行内排序权重（小者靠前；「关于」用 Infinity 固定收尾） */
+  order: number
+  onSelect: () => void
+}
+
+/** 设置页的一行入口（平台项与应用设置入口统一形态，按 order 混排） */
+interface SettingsRow {
+  id: string
+  label: string
+  description?: string
+  hint?: string
+  icon: string
+  order: number
+  trailingChevron: boolean
+  testId?: string
+  appId?: string
   onSelect: () => void
 }
 
@@ -145,12 +147,17 @@ function openAppSettings(appId: string): void {
 /** 版本号来自构建期注入（与关于页同源，不另立真源） */
 const appVersion = __APP_VERSION__
 
+/** 应用设置入口的统一图标（应用自有品牌图标留在详情页，设置入口只表达「设置」） */
+const APP_PANEL_ICON =
+  'M12 3l8 3v6c0 4.5-3.2 7.6-8 9-4.8-1.4-8-4.5-8-9V6l8-3z M9 12l2 2 4-4'
+
 const platformEntries = computed<PlatformEntry[]>(() => [
   {
     id: 'appearance',
     label: t('shell.settings.appearance'),
     hint: t('shell.settings.appearanceHint'),
     icon: 'M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6l1.4 1.4m10 10l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4 M12 8a4 4 0 100 8 4 4 0 000-8z',
+    order: 10,
     // 外观沿用既有设置页：壳不与既有实现重复造一套主题配置
     onSelect: () => router.push({ name: 'mobile-settings-appearance' }),
   },
@@ -159,6 +166,7 @@ const platformEntries = computed<PlatformEntry[]>(() => [
     label: t('shell.settings.permissions'),
     hint: t('shell.settings.permissionsHint'),
     icon: 'M12 3l8 3v6c0 4.5-3.2 7.6-8 9-4.8-1.4-8-4.5-8-9V6l8-3z M9 12l2 2 4-4',
+    order: 20,
     onSelect: () => nav.openPermissions(),
   },
   {
@@ -166,7 +174,34 @@ const platformEntries = computed<PlatformEntry[]>(() => [
     label: t('shell.settings.about'),
     hint: `v${appVersion}`,
     icon: 'M12 21a9 9 0 100-18 9 9 0 000 18z M12 8h.01 M12 11v5',
+    // 关于是只读收尾项，固定排在所有可操作入口之后
+    order: Number.POSITIVE_INFINITY,
     onSelect: () => router.push({ name: 'mobile-settings-about' }),
   },
 ])
+
+/** 平台项 + 应用设置入口按 order 混排（同权时保持平台项在前） */
+const settingsRows = computed<SettingsRow[]>(() => {
+  const platformRows: SettingsRow[] = platformEntries.value.map((entry) => ({
+    id: `platform:${entry.id}`,
+    label: entry.label,
+    hint: entry.hint,
+    icon: entry.icon,
+    order: entry.order,
+    trailingChevron: false,
+    onSelect: entry.onSelect,
+  }))
+  const panelRows: SettingsRow[] = appSettingsPanels.value.map((panel) => ({
+    id: `panel:${panel.appId}`,
+    label: panel.declaration.title || panel.appName,
+    description: panel.declaration.description,
+    icon: APP_PANEL_ICON,
+    order: panel.declaration.order ?? 100,
+    trailingChevron: true,
+    testId: 'settings-app-panel-open',
+    appId: panel.appId,
+    onSelect: () => openAppSettings(panel.appId),
+  }))
+  return [...platformRows, ...panelRows].sort((a, b) => a.order - b.order)
+})
 </script>

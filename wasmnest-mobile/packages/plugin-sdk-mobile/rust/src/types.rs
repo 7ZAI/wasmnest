@@ -302,6 +302,9 @@ pub struct PluginContributes {
     /// 自定义监控面板声明（monitor 统一壳消费）
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub monitor_panels: Vec<MonitorPanelContribution>,
+    /// 应用设置面板声明（宿主「设置 → 应用设置」模块区域；实现住提供方应用工程）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings_panel: Option<SettingsPanelContribution>,
     /// 助手能力描述符（通用应用调用桥，票 01 / spec §4.2）：本应用声明「可被系统助手
     /// 调用」的命令。宿主据此在 `AppControlAPI.list()` 暴露给持有 `apps:control` 的应用，
     /// 并在 `invoke()` 做白名单校验。描述符不含任何 AI / 人格 / 会话 / 模型字段。
@@ -327,6 +330,22 @@ pub struct MonitorPanelContribution {
 
 fn default_monitor_panel_order() -> i32 {
     100
+}
+
+/// 应用设置面板声明（只登记元数据；实现住提供方应用工程）
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsPanelContribution {
+    pub id: String,
+    /// 入口标题（缺省用应用显示名）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// 排序权重（小者靠前；缺省 100）
+    #[serde(default = "default_monitor_panel_order")]
+    pub order: i32,
+    /// 面板摘要（设置入口副标题）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
 }
 
 /// 助手能力风险等级（应用声明；助手策略只能升不能降，spec §5.6）

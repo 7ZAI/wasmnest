@@ -55,6 +55,7 @@ export type {
   MobileHttpRequestOptions,
   MobileHostApi,
   MonitorPanelContribution,
+  SettingsPanelContribution,
   AssistantToolRisk,
   AssistantToolOutput,
   AssistantToolDescriptor,
@@ -65,6 +66,9 @@ export type {
   MonitorPanelEnv,
   MonitorPanelHandle,
   MountMonitorPanel,
+  MountSettingsEnv,
+  MountSettingsHandle,
+  MountSettings,
 } from './types'
 
 export {

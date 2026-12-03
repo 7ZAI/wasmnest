@@ -101,6 +101,17 @@ export interface ShellGlobalEntry {
   order?: number
 }
 
+/** 应用设置面板声明（`contributes.settingsPanel` 条目） */
+export interface ShellSettingsPanel {
+  id: string
+  /** 入口标题（缺省用应用显示名） */
+  title?: string
+  /** 排序权重（缺省 100；小者靠前） */
+  order?: number
+  /** 入口摘要 */
+  description?: string
+}
+
 /** 应用对宿主壳的全部贡献（可整体随清单下发，也可运行时逐项注册） */
 export interface ShellAppContributions {
   slots?: ShellSlotContribution[]
@@ -112,6 +123,11 @@ export interface ShellAppContributions {
    * 停用 / 卸载 / 未声明权限 / 用户关闭即消失。
    */
   globalEntries?: ShellGlobalEntry[]
+  /**
+   * 应用设置面板声明（`contributes.settingsPanel`）：宿主「设置 → 应用设置」
+   * 模块区域渲染入口，点击进入二级页装载应用导出的 `mountSettings`。
+   */
+  settingsPanel?: ShellSettingsPanel
 }
 
 /** 宿主壳中的应用模型 */
