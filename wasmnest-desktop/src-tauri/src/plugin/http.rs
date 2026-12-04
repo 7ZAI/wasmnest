@@ -203,10 +203,7 @@ fn install(host: Arc<dyn HostPorts>) {
     let ctx = downcast_host::<WasmHostContext>(host.as_ref());
     // 端口对象持一份引用（`ctx` 的向下转型借用仍在用 host，故不移动它）
     let ports: Arc<dyn HttpPorts> = Arc::new(HostHttpPorts { ctx: Arc::clone(&host) });
-    ctx.set_domain_ports(
-        wasmnest_server_http::plugin_binding::DOMAIN,
-        Arc::new(Arc::clone(&ports)) as Arc<dyn Any + Send + Sync>,
-    );
+    ctx.set_domain_ports(wasmnest_server_http::plugin_binding::PORTS_KEY, Arc::clone(&ports));
     wasmnest_server_http::plugin_binding::install_ports(ports);
 }
 
@@ -347,12 +344,15 @@ mod tests {
         // 进程级：取回端口即证明安装过（内部 panic 文案会点名「host must call install_ports」）
         let ports = wasmnest_server_http::plugin_binding::ports::ports();
         // 实例级：容器在场且能还原成域端口（缺了 ⇒ 单元执行器执行期显性报错）
-        let raw = ctx
-            .domain_ports(wasmnest_server_http::plugin_binding::DOMAIN)
-            .expect("宿主 adapter 必须在实例上下文上登记端口（HttpUnitExecutor 靠它取端口）");
+        // 强类型取用（issue #19）：key 的类型参数就是域端口 trait object，
+        // 装配 / 取用两侧由编译器对齐
+        let typed = wasmnest_host_kit::ports::domain_ports(
+            ctx.as_ref(),
+            wasmnest_server_http::plugin_binding::PORTS_KEY,
+        );
         assert!(
-            wasmnest_host_kit::ports::downcast_domain_ports::<Arc<dyn HttpPorts>>(raw).is_some(),
-            "实例级通道里装的必须是 `Arc<dyn HttpPorts>` 容器"
+            typed.is_some(),
+            "宿主 adapter 必须在实例上下文上登记端口（HttpUnitExecutor 靠它取端口）"
         );
         // 点位：权限门对未授权插件 fail-closed（复用宿主 check_permission 的 fail-safe 分支）
         assert!(

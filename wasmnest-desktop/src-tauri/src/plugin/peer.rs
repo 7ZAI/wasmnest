@@ -121,10 +121,7 @@ fn install(host: Arc<dyn HostPorts>) {
     let ctx = downcast_host::<WasmHostContext>(host.as_ref());
     // 端口对象持一份引用（`ctx` 的向下转型借用仍在用 host，故不移动它）
     let ports: Arc<dyn PeerPorts> = Arc::new(HostPeerPorts { ctx: Arc::clone(&host) });
-    ctx.set_domain_ports(
-        wasmnest_server_peer_net::plugin_binding::DOMAIN,
-        Arc::new(Arc::clone(&ports)) as Arc<dyn Any + Send + Sync>,
-    );
+    ctx.set_domain_ports(wasmnest_server_peer_net::plugin_binding::PORTS_KEY, Arc::clone(&ports));
     wasmnest_server_peer_net::plugin_binding::install_ports(ports);
 }
 

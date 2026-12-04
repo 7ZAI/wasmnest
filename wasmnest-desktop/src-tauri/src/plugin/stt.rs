@@ -7,7 +7,6 @@
 //! 无头上下文回落临时目录（只用于测试 / 无 AppHandle 的装配）。
 //! 下载源只来自能力 crate 的 catalog；`WASMNEST_STT_MIRROR` 可替换目录前缀。
 
-use std::any::Any;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -142,10 +141,7 @@ pub(crate) fn resolve_download_proxy() -> Option<String> {
 fn install(host: Arc<dyn HostPorts>) {
     let ctx = downcast_host::<WasmHostContext>(host.as_ref());
     let ports: Arc<dyn SttPorts> = Arc::new(HostSttPorts { ctx: Arc::clone(&host) });
-    ctx.set_domain_ports(
-        wasmnest_stt_engine::plugin_binding::DOMAIN,
-        Arc::new(Arc::clone(&ports)) as Arc<dyn Any + Send + Sync>,
-    );
+    ctx.set_domain_ports(wasmnest_stt_engine::plugin_binding::PORTS_KEY, Arc::clone(&ports));
     wasmnest_stt_engine::plugin_binding::install_ports(ports);
 
     let base = ctx

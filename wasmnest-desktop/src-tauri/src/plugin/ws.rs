@@ -105,10 +105,13 @@ impl WsPorts for HostWsPorts {
     }
 
     fn bus_port(&self) -> Arc<dyn BusPort> {
-        // 端点登记的总线端口：帧投递侧用**绑定到本总线**的窄端口（无权限管理器）
+        // 端点登记的总线端口：帧投递侧用**绑定到本总线**的窄出口（无权限管理器）。
+        // 内核只认中立 trait `EndpointFrameSink`（issue #17），本域把端口包装成它。
         Arc::new(HostBusPort::new(
             Arc::clone(&self.bus),
-            Arc::new(Self::from_bus(Arc::clone(&self.bus))),
+            wasmnest_server_websocket::plugin_binding::endpoint_frame_sink(Arc::new(
+                Self::from_bus(Arc::clone(&self.bus)),
+            )),
         ))
     }
 
@@ -174,10 +177,7 @@ fn install(host: Arc<dyn HostPorts>) {
     let ctx = downcast_host::<WasmHostContext>(host.as_ref());
     // 端口对象持一份引用（`ctx` 的向下转型借用仍在用 host，故不移动它）
     let ports: Arc<dyn WsPorts> = Arc::new(HostWsPorts::from_erased(Arc::clone(&host)));
-    ctx.set_domain_ports(
-        wasmnest_server_websocket::plugin_binding::DOMAIN,
-        Arc::new(Arc::clone(&ports)) as Arc<dyn Any + Send + Sync>,
-    );
+    ctx.set_domain_ports(wasmnest_server_websocket::plugin_binding::PORTS_KEY, Arc::clone(&ports));
     wasmnest_server_websocket::plugin_binding::install_ports(ports);
 }
 

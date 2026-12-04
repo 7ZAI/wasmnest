@@ -6,7 +6,6 @@
 //! 采集后端采用 cpal（Linux ALSA / Windows WASAPI / Apple CoreAudio / Android
 //! AAudio）。Linux 构建需要 `libasound2-dev`；宿主构建环境负责该原生依赖。
 
-use std::any::Any;
 use std::sync::Arc;
 
 use wasmnest_audio_engine::cpal_backend::CpalBackend;
@@ -40,10 +39,7 @@ impl AudioPorts for HostAudioPorts {
 fn install(host: Arc<dyn HostPorts>) {
     let ctx = downcast_host::<WasmHostContext>(host.as_ref());
     let ports: Arc<dyn AudioPorts> = Arc::new(HostAudioPorts { ctx: Arc::clone(&host) });
-    ctx.set_domain_ports(
-        wasmnest_audio_engine::plugin_binding::DOMAIN,
-        Arc::new(Arc::clone(&ports)) as Arc<dyn Any + Send + Sync>,
-    );
+    ctx.set_domain_ports(wasmnest_audio_engine::plugin_binding::PORTS_KEY, Arc::clone(&ports));
     wasmnest_audio_engine::plugin_binding::install_ports(ports);
     wasmnest_audio_engine::plugin_binding::install_hub(Arc::new(AudioHub::new(
         Arc::new(CpalBackend::new()),

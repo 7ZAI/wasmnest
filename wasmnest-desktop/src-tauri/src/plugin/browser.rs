@@ -10,7 +10,6 @@
 //! `render` 的授权复用既有站点授权记录库（与 `network:http` 同库）：同一 origin
 //! 已由用户允许过，则浏览器访问直接放行；不新造第二套授权。
 
-use std::any::Any;
 use std::sync::Arc;
 
 use wasmnest_host_kit::ports::{downcast_host, HostPorts};
@@ -158,10 +157,7 @@ fn install(host: Arc<dyn HostPorts>) {
         gate: Arc::new(HostGate { ctx: Arc::clone(&host) }),
         backend,
     });
-    ctx.set_domain_ports(
-        wasmnest_server_browser::MODULE_NAME,
-        Arc::new(Arc::clone(&ports)) as Arc<dyn Any + Send + Sync>,
-    );
+    ctx.set_domain_ports(wasmnest_server_browser::ports::PORTS_KEY, Arc::clone(&ports));
     wasmnest_server_browser::install_ports(ports);
 }
 
@@ -346,12 +342,14 @@ mod tests {
     fn submitted_installer_is_wired_into_the_boot_chain() {
         let (_, ctx) = wasmnest_wasm_core::test_support::setup_wasm_runtime();
         let ports = wasmnest_server_browser::ports::ports();
-        let raw = ctx
-            .domain_ports(wasmnest_server_browser::MODULE_NAME)
-            .expect("宿主 adapter 必须在实例上下文上登记端口");
+        // 强类型取用（issue #19）：key 的类型参数就是域端口 trait object
+        let typed = wasmnest_host_kit::ports::domain_ports(
+            ctx.as_ref(),
+            wasmnest_server_browser::ports::PORTS_KEY,
+        );
         assert!(
-            wasmnest_host_kit::ports::downcast_domain_ports::<Arc<dyn BrowserPorts>>(raw).is_some(),
-            "实例级通道里装的必须是 `Arc<dyn BrowserPorts>` 容器"
+            typed.is_some(),
+            "宿主 adapter 必须在实例上下文上登记端口"
         );
         assert!(
             !ports.check_permission("com.wasmnest.never-granted", "network:browser", "browser.test"),
