@@ -2,6 +2,26 @@
 
 use super::*;
 
+/// 宿主旧 ConfigItem 形状的黄金样本（自持）
+///
+/// wire 契约样本随测试走：不再反向依赖传输面 crate 的生产 DTO 类型——那会让
+/// 一组纯黄金样本无法整组门控（生产构建引用即编译失败才是锁）。
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GoldenConfigItem {
+    id: String,
+    name: String,
+    environment: String,
+    wsl_distro: Option<String>,
+    working_dir: String,
+    command: String,
+}
+
+#[derive(serde::Serialize)]
+struct GoldenConfigList {
+    configs: Vec<GoldenConfigItem>,
+}
+
 #[test]
 
 fn test_session_plugin_artifact_lifecycle() {
@@ -631,9 +651,10 @@ fn test_business_endpoints_dual_track_closed_loop() {
         }
 
         // --- GET configs：插件面 == 宿主旧 ConfigItem 形状 ---
+        // 黄金样本自持（wire 契约样本随测试走，不反向依赖传输面 crate 的生产类型）
         let configs = http(&session, "GET", "configs", serde_json::Value::Null).await;
-        let golden_configs = serde_json::to_value(wasmnest_server_http::dtos::config_dto::ConfigListResponseData {
-            configs: vec![wasmnest_server_http::dtos::config_dto::ConfigItem {
+        let golden_configs = serde_json::to_value(GoldenConfigList {
+            configs: vec![GoldenConfigItem {
                 id: seeded_config["id"].as_str().unwrap().to_string(),
                 name: "工作台".into(),
                 environment: "linux".into(),
