@@ -50,7 +50,8 @@
     });
 
     if (persist) {
-      try { localStorage.setItem(storageKey, currentLang); } catch (error) {}
+      // 存储不可用（隐私模式 / 配额满）时静默降级为「仅本次会话生效」；语言已在内存态生效
+      try { localStorage.setItem(storageKey, currentLang); } catch { /* 忽略写入失败 */ }
     }
 
     updateMenuLabel();
@@ -70,7 +71,7 @@
           url.searchParams.delete('lang');
           window.history.replaceState(null, '', url);
         }
-      } catch (error) {}
+      } catch { /* URL 解析失败（老浏览器 / 异常 location）时保留当前地址，只切语言 */ }
       applyLanguage(next, true);
     });
   });
@@ -114,7 +115,7 @@
       try {
         if (mode === 'auto') localStorage.removeItem(themeStorageKey);
         else localStorage.setItem(themeStorageKey, mode);
-      } catch (error) {}
+      } catch { /* 存储不可用时主题只在本次会话生效，不阻断切换 */ }
     }
   }
 
