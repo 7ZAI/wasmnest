@@ -60,7 +60,7 @@ describe('manifestPublishabilityIssues', () => {
   it('C-004 path 依赖回归 → 报错', () => {
     const text = RELEASE_MANIFEST_TEXT.replace(
       /^wasmnest-link-crypto\s*=.*$/m,
-      'wasmnest-link-crypto = { path = "../../../wasmnest-lib/link-crypto" }',
+      'wasmnest-link-crypto = { path = "../../../wasmnest-lib/wasmnest-link-crypto" }',
     )
     const issues = manifestPublishabilityIssues(text, { tag: LIB_TAG })
     assert.ok(issues.some((i) => i.includes('path')), `报错应点名 path：${issues.join(' | ')}`)

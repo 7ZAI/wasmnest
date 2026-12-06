@@ -163,7 +163,7 @@ sysinfo = "0.33"
 # 链路报文加密协议核心，与移动端 event WS 共同消费。
 # 节点身份与自签证书底座已并入 wasmnest-server-peer-net，不再单独声明依赖。
 # wasmnest-link-crypto = { version = "0.1.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1" }
-wasmnest-link-crypto = { path = "../../../wasmnest-lib/link-crypto" }
+wasmnest-link-crypto = { path = "../../../wasmnest-lib/wasmnest-link-crypto" }
 
 # 桌面 server 基础层（错误/常量/错误边界/系统信息/网络配置/连接身份/端口 traits）
 # 与加密引擎（算法实现 + 注册表）。

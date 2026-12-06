@@ -159,7 +159,7 @@ inventory = "0.3"
 
 # 链路报文加密协议核心（与桌面 server 共同消费的共享 crate）
 # wasmnest-link-crypto = { version = "0.1.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1" }
-wasmnest-link-crypto = { path = "../../../wasmnest-lib/link-crypto" }
+wasmnest-link-crypto = { path = "../../../wasmnest-lib/wasmnest-link-crypto" }
 p256 = { version = "0.13", features = ["ecdsa", "pkcs8"] }
 
 [dev-dependencies]

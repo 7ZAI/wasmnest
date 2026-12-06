@@ -22,7 +22,7 @@
       "package": "wasmnest:ws"
     },
     "notify": {
-      "file": "../wasmnest-lib/wasmnest-notify-engine/wit/notify.wit",
+      "file": "../wasmnest-lib/wasmnest-os-contract/wit/notify.wit",
       "package": "wasmnest:notify"
     },
     "notify-mobile": {

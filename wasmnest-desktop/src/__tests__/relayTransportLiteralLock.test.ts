@@ -37,7 +37,7 @@ const MAX_RELAY_ADDRS = 16
  * 测试文件（`__tests__/`）不参与扫描——它们只造 fixture。
  */
 const PRODUCTION_MARKER_FILES = [
-  appPath('bedcode', 'desktop', 'rust/src/tunnel.rs'),
+  appPath('bedcode', 'desktop', 'rust/src/domains/network/tunnel.rs'),
   appPath('bedcode', 'desktop', 'src/utils/pairingPayload.ts'),
   appPath('bedcode', 'mobile', 'rust/src/tunnel.rs'),
   appPath('file-transfer', 'desktop', 'src/composables/deviceState.ts'),
@@ -71,14 +71,14 @@ const MARKER_CONST_FILES = [
 
 /** 声明 relay 地址上限的文件（L2 取值一致） */
 const MAX_ADDR_FILES = [
-  appPath('bedcode', 'desktop', 'rust/src/tunnel.rs'),
+  appPath('bedcode', 'desktop', 'rust/src/domains/network/tunnel.rs'),
   projectPath('servers', 'net-config', 'desktop', 'rust/src/model.rs'),
   projectPath('servers', 'net-config', 'shared', 'relay', 'relayImport.ts'),
 ]
 
 /** relay 端点形状校验的两处实现（L2 判据同形） */
 const ENDPOINT_SHAPE_FILES = [
-  appPath('bedcode', 'desktop', 'rust/src/tunnel.rs'),
+  appPath('bedcode', 'desktop', 'rust/src/domains/network/tunnel.rs'),
   projectPath('servers', 'net-config', 'desktop', 'rust/src/model.rs'),
 ]
 

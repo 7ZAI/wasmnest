@@ -26,11 +26,11 @@
       "package": "wasmnest:ws"
     },
     "notify": {
-      "file": "../wasmnest-lib/wasmnest-notify-engine/wit/notify.wit",
+      "file": "../wasmnest-lib/wasmnest-os-contract/wit/notify.wit",
       "package": "wasmnest:notify"
     },
     "clipboard": {
-      "file": "../wasmnest-lib/wasmnest-clipboard-engine/wit/clipboard.wit",
+      "file": "../wasmnest-lib/wasmnest-os-contract/wit/clipboard.wit",
       "package": "wasmnest:clipboard"
     },
     "http-endpoint": {
