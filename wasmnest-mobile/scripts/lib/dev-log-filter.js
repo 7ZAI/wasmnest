@@ -68,6 +68,17 @@ function isKeepLogcatTag(tag) {
 /** 缩继续行（栈帧 \tat / gradle 详情等）：跟随上一行的丢弃结论 */
 export const isContinuation = (line) => /^\s+\S/.test(line)
 
+/**
+ * 构建进展行（保留）：cargo 的编译进展以空格缩进（`   Compiling syn v2.0.119`），
+ * 形态与「缩继续行」相同。若上一条是被过滤的 tauri CLI Debug 行，续行规则会把
+ * 整批 Compiling 行当成它的续行吞掉 —— cargo 全量编译期间控制台/落盘完全静默
+ * （实测 Android 全量编译 4 分钟无任何输出），用户误判为「卡死」。
+ * 编译进展是区分「在编译」与「卡死」的唯一依据，必须优先于续行规则保留。
+ */
+const BUILD_PROGRESS_PATTERNS = [
+  /^\s+(?:Compiling|Checking|Finished|Building|Downloading|Downloaded|Updating|Fresh|Locking|Running|Blocking)\b/,
+]
+
 // —— 行内容模式判定丢弃（覆盖 logcat 的 WasmNest tag 内部与主机侧输出）——
 const DROP_PATTERNS = [
   // wasmtime/cranelift JIT 编译内部（插件加载时洪水刷屏，实测单次 dev 日志占 ~9 成）
@@ -212,6 +223,8 @@ export function createNoiseFilter({ devUrl = null, noFilter = false } = {}) {
     isNoise(line) {
       let noise
       if (noFilter) {
+        noise = false
+      } else if (BUILD_PROGRESS_PATTERNS.some((re) => re.test(line))) {
         noise = false
       } else if (patterns.some((re) => re.test(line))) {
         noise = true

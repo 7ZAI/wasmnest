@@ -21,6 +21,8 @@
  *        产物体积行、MIUI 属性探测告警均丢弃；构建失败行与 libc 崩溃行必须保留
  *   C-10 libp2p-swarm poll 心跳 span 与 yamux RTT 探活行丢弃；同 crate 的拨号失败 /
  *        协议协商失败 / Connection established 等 debug 事件必须保留
+ *   C-11 cargo 编译进展行（缩进的 Compiling/Finished 等）必须保留，即使上一行被判噪音
+ *        （否则续行规则会把整批编译进展吞掉，全量编译期间控制台静默，误判为卡死）
  */
 import { describe, expect, it } from 'vitest'
 
@@ -219,6 +221,19 @@ describe('createNoiseFilter tag 白名单与续行', () => {
 
 describe('createNoiseFilter 补充构建与框架噪音', () => {
   const filter = () => createNoiseFilter({ devUrl: DEV_URL })
+
+  it('保留 cargo 编译进展行_即使上一条是被过滤的 tauri CLI Debug 行', () => {
+    // 回归：tauri CLI -v 的 Debug 行先被判噪音，紧接着 cargo 的缩进 Compiling 行
+    // 会命中续行规则被整批吞掉 —— Android 全量编译期间控制台静默，误判为卡死
+    const f = filter()
+    expect(f.isNoise('       Debug [tauri_cli::dev] watching files')).toBe(true)
+    expect(f.isNoise('   Compiling syn v2.0.119')).toBe(false)
+    expect(f.isNoise('   Compiling serde v1.0.229')).toBe(false)
+    expect(f.isNoise('    Finished `dev` profile [unoptimized + debuginfo] target(s)')).toBe(false)
+    // 编译进展后的真实 Gradle 续行详情仍按原规则丢（进展行不得污染后续判定）
+    expect(f.isNoise('> Task :app:assembleDebug')).toBe(true)
+    expect(f.isNoise('    at com.example.Foo.bar(Foo.java:1)')).toBe(true)
+  })
 
   it('丢弃 Gradle 缓存原因/transform/cargo-mobile2 进展行', () => {
     const f = filter()

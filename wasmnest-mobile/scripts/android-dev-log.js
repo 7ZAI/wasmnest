@@ -125,6 +125,24 @@ const noiseFilter = createNoiseFilter({ devUrl: DEV_URL, noFilter: NO_LOG_FILTER
 const filterStats = { total: 0, kept: 0, dropped: 0, droppedContinuation: 0 }
 
 const router = createLineRouter(['stdout', 'stderr'])
+
+// APK 安装被设备策略拒绝：tauri CLI 只透传 adb 原始错误，且发生在完整编译之后。
+// MIUI / 澎湃设备须在开发者选项开启「USB安装」才能 adb 安装；识别到即打印一次
+// 可操作指引（原文仍照常落盘，不改变退出码）。
+let installRestrictedNotified = false
+function warnInstallRestricted(row) {
+  if (installRestrictedNotified || !row.clean.includes('INSTALL_FAILED_USER_RESTRICTED')) return
+  installRestrictedNotified = true
+  console.error(
+    '[dev-log] ⚠ APK 被设备策略拒绝安装（INSTALL_FAILED_USER_RESTRICTED）：编译本身已成功',
+  )
+  console.error('[dev-log]   MIUI / 澎湃：设置 → 更多设置 → 开发者选项 → 开启「USB安装」')
+  console.error('[dev-log]   （部分机型要求登录小米账号并插入 SIM 卡）；开启后重新运行本命令。')
+  console.error(
+    '[dev-log]   手动验证：adb install -r src-tauri/gen/android/app/build/outputs/apk/arm64/debug/app-arm64-debug.apk',
+  )
+}
+
 function flushLine(row, fd) {
   // 剥色后为空的行仍要原样透传控制台：行内可能只有清屏 / 擦行序列（\x1b[2J、\x1b[2K），
   // 丢掉会让终端残留上一行内容；但不计过滤统计、不落盘。
@@ -141,6 +159,7 @@ function flushLine(row, fd) {
   }
   filterStats.kept += 1
   process[fd].write(row.raw + '\n') // 控制台（原文：保留颜色与 \r 覆盖）
+  warnInstallRestricted(row)
   stream.write(withYearPrefix(row.clean) + '\n') // 落盘（纯文本 + logcat 行补年份）
 }
 function flushPendingLines(fd) {
