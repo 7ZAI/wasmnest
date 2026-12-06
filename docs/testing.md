@@ -27,8 +27,8 @@
 靠本地命令 + husky pre-commit + 显式 `workflow_dispatch`）：
 - **PR required checks（node 层 + Rust 快检）**：`check-wit`（WIT 漂移锁）· `node-root`（根脚本自测 + 根 eslint + `check:links`）· `node-desktop` / `node-mobile`（`vue-tsc --noEmit` + vitest `test:run`）· `rust-check (desktop|mobile)`（`cargo check` + 不需要随包产物的快速锁测试，名单见 workflow 注释）。
 - **全量层（不进 PR 阻断）**：`rust-full`（`main` 推送 + nightly + 手跑）= 先 `plugins:build` 重建随包产物，再双端全量 `cargo test`（pty / ws / http / app-bundle 等随包产物 e2e 在这一层）。
-- **`check:manifest` 不在 CI**：判据 2/6 要求 HEAD 正好是 manifest 钉住的 tag——开发分支必红，属发布 / tag 流水线。
-- **跨仓检出跟 ref 不钉 tag**：能力仓 / 应用仓默认 `dev`，`WASMNEST_LIB_REF` / `WASMNEST_APPS_REF` 可配（workflow_dispatch input 或仓库变量）——CI 只做校验，按 manifest tag 钉住是发布流水线的事。
+- **`check:manifest` 不在 CI**：判据 2/6 要求**平台仓自身** HEAD 正好是 product tag 且工作树干净；PR / push 的 HEAD 天然不是 tag，属发布 / tag 流水线。
+- **跨仓检出按 main 发布版本钉 tag**（2026-12-07 用户裁决）：能力仓 / 应用仓默认取 `release-manifest.json` 的 `repos.lib.tag` / `repos.apps.tag`，与发布流水线同源，不再默认 `dev`；`WASMNEST_LIB_REF` / `WASMNEST_APPS_REF` 可显式覆盖（workflow_dispatch input 或仓库变量，留空走 manifest）。未发 tag 的跨仓改动先在对应仓发 tag 并更新 manifest，再跑平台仓 main 的 CI。
 - CI 与 husky pre-commit 重复是 **by design**（钩子可被跳过，CI 不可）。
 
 门禁 = CI required checks + husky pre-commit + 本地命令 + 测试锁。**任何交付必须实际运行并贴出结果；无法运行要说明原因与风险。**

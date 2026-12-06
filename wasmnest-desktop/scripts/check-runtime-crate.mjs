@@ -50,9 +50,9 @@ const RELEASE_MANIFEST = resolve(DESKTOP_ROOT, '..', 'release-manifest.json')
 
 /**
  * 能力仓依赖的默认固定 tag（兜底常量；CLI 实际以 release-manifest.json 为准）。
- * 发布线 = `lib-v0.1.1`。
+ * 发布线 = `lib-v0.2.1`。
  */
-export const EXPECTED_LIB_TAG = 'lib-v0.1.1'
+export const EXPECTED_LIB_TAG = 'lib-v0.2.1'
 
 /**
  * 宿主直接消费的能力仓 crate 清单（14 条；`wasmnest-server-peer-net-base` 已并入
@@ -81,19 +81,25 @@ const LIB_GIT_URL = 'https://github.com/7ZAI/wasmnest-lib'
 /**
  * 按 crate 的预期版本覆盖（发布线事实，非默认推导）。
  *
- * 默认预期 = tag 去掉 `lib-v` 前缀的版本（lib-v0.1.1 → 0.1.1）；下列 crate 在
- * lib-v0.1.1 走独立版本线，按 crate 覆盖；能力仓各 crate 版本 bump 后同步这里与
- * Cargo.toml 的注释行（发布门禁逐条对账）。
+ * 默认预期 = tag 去掉 `lib-v` 前缀的版本（lib-v0.2.1 → 0.2.1）；lib-v0.2.1 里各
+ * crate 走独立版本线，按 crate 覆盖（真源 = 该 tag 下各 crate 的 Cargo.toml）；
+ * 能力仓各 crate 版本 bump 后同步这里与两端 Cargo.toml 的注释行（发布门禁逐条对账）。
  */
 export const LIB_CRATE_VERSION_OVERRIDES = {
   'wasmnest-link-crypto': '0.1.0',
-  'wasmnest-wasm-core': '0.1.2',
+  'wasmnest-server-base': '0.2.0',
+  'wasmnest-host-kit': '0.2.0',
+  'wasmnest-wasm-core': '0.2.0',
+  'wasmnest-pty-engine': '0.1.2',
   'wasmnest-discovery-engine': '0.1.0',
   'wasmnest-crypto-engine': '0.1.0',
-  'wasmnest-server-browser': '0.1.0',
-  'wasmnest-server-http': '0.2.0',
-  'wasmnest-audio-engine': '0.1.0',
-  'wasmnest-stt-engine': '0.1.0',
+  'wasmnest-server-core': '0.2.0',
+  'wasmnest-server-browser': '0.1.1',
+  'wasmnest-server-http': '0.3.0',
+  'wasmnest-server-websocket': '0.2.0',
+  'wasmnest-server-peer-net': '0.1.2',
+  'wasmnest-audio-engine': '0.1.1',
+  'wasmnest-stt-engine': '0.1.1',
 }
 
 /**
@@ -194,7 +200,7 @@ export function parseCrateIdentity(manifestText) {
  * @param {string} manifestText
  * @param {{ tag?: string, crates?: string[], crateVersions?: Record<string, string> }} [options]
  *   `crateVersions` 缺省取 {@link LIB_CRATE_VERSION_OVERRIDES}（tag 推导版本之外
- *   的按 crate 例外，如 wasm-core 在 lib-v0.1.1 的独立 0.1.2 线）
+ *   的按 crate 例外，如 wasm-core 在 lib-v0.2.1 的独立 0.2.0 线）
  */
 export function manifestPublishabilityIssues(manifestText, options = {}) {
   const expectedTag = options.tag ?? EXPECTED_LIB_TAG

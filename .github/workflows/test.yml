@@ -9,22 +9,22 @@
 #      e2e（pty / ws / http / app-bundle / session / monitor ……，见各测试头注释，
 #      产物缺失时它们按设计 fail-visible 直接红）。跑前先 `plugins:build` 重建产物。
 #
-# 跨仓检出口径（**跟 ref 不钉 tag**）：
+# 跨仓检出口径（**按 main 发布版本钉 tag**，2026-12-07 用户裁决）：
 #  - 能力仓 `../wasmnest-lib`（WIT 真源 + Cargo path 依赖 + 根脚本跨仓锁）与应用仓
 #    `../wasmnest-apps`（双端宿主测试的跨仓读取面：桌面 hostAppBoundaryLock /
 #    i18nDriftLock 等读 app 源码；移动 vitest `@apps` 别名；随包产物源码）
-#    按兄弟目录检出，默认 `dev`；
-#  - CI 只做校验——按 `release-manifest.json` 钉住精确 tag 是**发布流水线**的事；
-#    开发期钉 tag 会让依赖未发 tag 的 lib 改动长期误红 `check:wit`；
-#  - ref 可配：workflow_dispatch input > 仓库变量 `WASMNEST_LIB_REF` /
-#    `WASMNEST_APPS_REF` > `dev`；
+#    按兄弟目录检出，ref 默认取 `release-manifest.json` 的 `repos.lib.tag` /
+#    `repos.apps.tag`，与发布流水线同源；不再默认 `dev`；
+#  - 未发 tag 的跨仓开发改动不进 CI：先在能力 / 应用仓发 tag 并更新 manifest，
+#    再在平台仓 main 上跑；本地调试可用手跑输入显式覆盖；
+#  - ref 覆盖顺序：workflow_dispatch input > 仓库变量 `WASMNEST_LIB_REF` /
+#    `WASMNEST_APPS_REF` > manifest tag；
 #  - 三仓均公开，匿名克隆即可；若转私有，参照应用仓 `fetch-cross-repo.mjs` 的
 #    `CROSS_REPO_TOKEN` extraheader 方案补鉴权。
 #
 # 刻意不进本 workflow 的门禁：
-#  - `check:manifest`：判据 2/6 要求 `../wasmnest-lib` / `../wasmnest-apps` 的 HEAD
-#    **正好是 manifest 钉住的 tag 且工作树干净**——开发分支必然红。留给发布 /
-#    tag 流水线（或显式按 `repos.*.tag` detached checkout 后再跑）。
+#  - `check:manifest`：判据 2/6 要求**平台仓自身** HEAD 正好是 product tag 且工作树
+#    干净；PR / push 的 HEAD 天然不是 tag。留给发布 / tag 流水线。
 #  - husky pre-commit（WIT 锁 + eslint + check:links）与 CI 重复是 **by design**：
 #    钩子可被跳过，CI 不可。
 #
@@ -47,13 +47,13 @@ on:
   workflow_dispatch:
     inputs:
       lib_ref:
-        description: 'wasmnest-lib 检出 ref（默认 dev）'
+        description: 'wasmnest-lib 检出 ref（留空 = release-manifest.json 钉住的 tag）'
         type: string
-        default: 'dev'
+        default: ''
       apps_ref:
-        description: 'wasmnest-apps 检出 ref（默认 dev）'
+        description: 'wasmnest-apps 检出 ref（留空 = release-manifest.json 钉住的 tag）'
         type: string
-        default: 'dev'
+        default: ''
       rust_full:
         description: '本次手跑是否执行 rust-full（全量 cargo test + 随包产物 e2e）'
         type: boolean
@@ -67,9 +67,10 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # 跨仓 ref：input（手跑）> 仓库变量 > dev。PR / push / schedule 上 inputs.* 为空。
-  WASMNEST_LIB_REF: ${{ inputs.lib_ref || vars.WASMNEST_LIB_REF || 'dev' }}
-  WASMNEST_APPS_REF: ${{ inputs.apps_ref || vars.WASMNEST_APPS_REF || 'dev' }}
+  # 跨仓 ref：input（手跑）> 仓库变量 > release-manifest.json 钉住的发布 tag。
+  # PR / push / schedule 上 inputs.* 为空，空值由各克隆点从 manifest 解析。
+  WASMNEST_LIB_REF: ${{ inputs.lib_ref || vars.WASMNEST_LIB_REF || '' }}
+  WASMNEST_APPS_REF: ${{ inputs.apps_ref || vars.WASMNEST_APPS_REF || '' }}
   # sccache：根 .cargo/config.toml 强制 rustc-wrapper=sccache（未装则 cargo 直接
   # 失败，显性失败设计）；CI 磁盘有限压 2GiB，CARGO_BUILD_JOBS 与既有 workflow 口径一致
   SCCACHE_CACHE_SIZE: '2147483648'
@@ -98,12 +99,13 @@ jobs:
         with:
           node-version: 22
 
-      - name: 检出能力仓（兄弟目录，跟 ref 不钉 tag）
+      - name: 检出能力仓（兄弟目录，按 manifest 发布 tag）
         run: |
           set -euo pipefail
-          git clone --depth 1 --branch "$WASMNEST_LIB_REF" \
+          LIB_REF="${WASMNEST_LIB_REF:-$(node -p 'require("./release-manifest.json").repos.lib.tag')}"
+          git clone --depth 1 --branch "$LIB_REF" \
             https://github.com/7ZAI/wasmnest-lib.git ../wasmnest-lib
-          echo "wasmnest-lib @ $WASMNEST_LIB_REF"
+          echo "wasmnest-lib @ $LIB_REF"
 
       # 纯 node 脚本（compose-wit.mjs 只依赖 node 内建模块），无需 pnpm install
       - name: WIT 拼装漂移锁（= husky 判据 / pnpm run check:wit）
@@ -133,10 +135,11 @@ jobs:
 
       # 根脚本自测含跨仓锁（crate-structure-lock / sdk-package-contents 经
       # lib-paths.mjs 读能力仓），fresh checkout 必须有兄弟目录 ../wasmnest-lib
-      - name: 检出能力仓（兄弟目录，跟 ref 不钉 tag）
+      - name: 检出能力仓（兄弟目录，按 manifest 发布 tag）
         run: |
           set -euo pipefail
-          git clone --depth 1 --branch "$WASMNEST_LIB_REF" \
+          LIB_REF="${WASMNEST_LIB_REF:-$(node -p 'require("./release-manifest.json").repos.lib.tag')}"
+          git clone --depth 1 --branch "$LIB_REF" \
             https://github.com/7ZAI/wasmnest-lib.git ../wasmnest-lib
 
       - name: 根依赖
@@ -179,19 +182,21 @@ jobs:
       # appChromeLock / pageTransition / pluginWatchCopy 读应用仓源码；
       # relayTransportLiteralLock 经 libPath 读能力仓源码），fresh checkout
       # 必须同时具备兄弟目录 ../wasmnest-apps 与 ../wasmnest-lib。
-      - name: 检出应用仓（兄弟目录，跟 ref 不钉 tag）
+      - name: 检出应用仓（兄弟目录，按 manifest 发布 tag）
         run: |
           set -euo pipefail
-          git clone --depth 1 --branch "$WASMNEST_APPS_REF" \
+          APPS_REF="${WASMNEST_APPS_REF:-$(node -p 'require("./release-manifest.json").repos.apps.tag')}"
+          git clone --depth 1 --branch "$APPS_REF" \
             https://github.com/7ZAI/wasmnest-apps.git ../wasmnest-apps
-          echo "wasmnest-apps @ $WASMNEST_APPS_REF"
+          echo "wasmnest-apps @ $APPS_REF"
 
       - name: 检出能力仓（兄弟目录，relayTransportLiteralLock 的 libPath 读取面）
         run: |
           set -euo pipefail
-          git clone --depth 1 --branch "$WASMNEST_LIB_REF" \
+          LIB_REF="${WASMNEST_LIB_REF:-$(node -p 'require("./release-manifest.json").repos.lib.tag')}"
+          git clone --depth 1 --branch "$LIB_REF" \
             https://github.com/7ZAI/wasmnest-lib.git ../wasmnest-lib
-          echo "wasmnest-lib @ $WASMNEST_LIB_REF"
+          echo "wasmnest-lib @ $LIB_REF"
 
       - name: 桌面端依赖（独立 workspace）
         working-directory: wasmnest/wasmnest-desktop
@@ -243,12 +248,13 @@ jobs:
 
       # 移动 vitest 的 `@apps` 别名跨仓读应用源码（file-transfer 组合件桥测试、
       # i18n 副本对账）——fresh checkout 必须有兄弟目录 ../wasmnest-apps
-      - name: 检出应用仓（兄弟目录，跟 ref 不钉 tag）
+      - name: 检出应用仓（兄弟目录，按 manifest 发布 tag）
         run: |
           set -euo pipefail
-          git clone --depth 1 --branch "$WASMNEST_APPS_REF" \
+          APPS_REF="${WASMNEST_APPS_REF:-$(node -p 'require("./release-manifest.json").repos.apps.tag')}"
+          git clone --depth 1 --branch "$APPS_REF" \
             https://github.com/7ZAI/wasmnest-apps.git ../wasmnest-apps
-          echo "wasmnest-apps @ $WASMNEST_APPS_REF"
+          echo "wasmnest-apps @ $APPS_REF"
 
       - name: 移动端依赖（独立工程 workspace）
         working-directory: wasmnest/wasmnest-mobile
@@ -338,7 +344,8 @@ jobs:
       - name: 检出能力仓（Cargo path 依赖 + WIT 真源，兄弟目录）
         run: |
           set -euo pipefail
-          git clone --depth 1 --branch "$WASMNEST_LIB_REF" \
+          LIB_REF="${WASMNEST_LIB_REF:-$(node -p 'require("./release-manifest.json").repos.lib.tag')}"
+          git clone --depth 1 --branch "$LIB_REF" \
             https://github.com/7ZAI/wasmnest-lib.git ../wasmnest-lib
 
       # 快速锁里也有跨仓读取面：桌面 `empty_dir_lock` 扫双端 + 应用源码目录树，
@@ -347,9 +354,10 @@ jobs:
       - name: 检出应用仓（兄弟目录：empty_dir_lock 等读应用源码树）
         run: |
           set -euo pipefail
-          git clone --depth 1 --branch "$WASMNEST_APPS_REF" \
+          APPS_REF="${WASMNEST_APPS_REF:-$(node -p 'require("./release-manifest.json").repos.apps.tag')}"
+          git clone --depth 1 --branch "$APPS_REF" \
             https://github.com/7ZAI/wasmnest-apps.git ../wasmnest-apps
-          echo "wasmnest-apps @ $WASMNEST_APPS_REF"
+          echo "wasmnest-apps @ $APPS_REF"
 
       # SDK `rust/wit/` 是生成物：cargo 编译 SDK crate 前必须拼装（node 纯脚本）
       - name: 拼装双端 WIT 生成物
@@ -450,9 +458,11 @@ jobs:
       - name: 检出能力仓 + 应用仓（兄弟目录）
         run: |
           set -euo pipefail
-          git clone --depth 1 --branch "$WASMNEST_LIB_REF" \
+          LIB_REF="${WASMNEST_LIB_REF:-$(node -p 'require("./release-manifest.json").repos.lib.tag')}"
+          git clone --depth 1 --branch "$LIB_REF" \
             https://github.com/7ZAI/wasmnest-lib.git ../wasmnest-lib
-          git clone --depth 1 --branch "$WASMNEST_APPS_REF" \
+          APPS_REF="${WASMNEST_APPS_REF:-$(node -p 'require("./release-manifest.json").repos.apps.tag')}"
+          git clone --depth 1 --branch "$APPS_REF" \
             https://github.com/7ZAI/wasmnest-apps.git ../wasmnest-apps
 
       - name: 拼装双端 WIT 生成物
