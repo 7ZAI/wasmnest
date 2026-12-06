@@ -47,7 +47,7 @@
   },
   "hostRuntime": {
     "version": "0.0.4",
-    "sourceCommit": "81eb90edc07b328c9bcc494034ce115354e1e718",
+    "sourceCommit": "432448930a1d624f1b43e3b1d7a55dbd439cd5ac",
     "libTag": "lib-v0.2.1",
     "witVersion": "0.1.0",
     "sdkVersion": "0.0.4",
@@ -107,7 +107,7 @@
         "desktop": {
           "artifact": "wasmnest_plugin_lanbitou.wasm",
           "package": "lanbitou-desktop-v0.0.2.zip",
-          "sha256": "5bdb8e98e5fe7913679235cc4ed423696ba5b6dad174a36e4932554fda1ce5a4"
+          "sha256": "b2ffbbcb13b6aee49d5cb0aeb7e2145321ccbdb83bd17674330134d2698f4471"
         }
       }
     },
@@ -118,7 +118,7 @@
         "desktop": {
           "artifact": "wasmnest_plugin_monitor.wasm",
           "package": "monitor-desktop-v0.0.3.zip",
-          "sha256": "bcc77447b702b96447c70df8da272f83f13353cb43e31db16d6193f8564cc97c"
+          "sha256": "3f6d90d8f463c37837bbf517fb582a0ca3ba0eb49fa9e8ba636bf7e6205ecf03"
         },
         "mobile": {
           "artifact": "wasmnest_plugin_monitor.wasm"
@@ -160,7 +160,7 @@
         "desktop": {
           "artifact": "wasmnest_plugin_auth_center.wasm",
           "package": "auth-center-desktop-v0.0.3.zip",
-          "sha256": "4d3db9d190ca15da3a257446974caab4ae9f986095f20f28aa2f778c87758529"
+          "sha256": "048f82254b23c29d2680f71f8b572afa5982fb89b7da1cf6f0d7de360259b4dc"
         }
       }
     },
