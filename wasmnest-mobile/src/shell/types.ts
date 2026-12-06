@@ -101,6 +101,20 @@ export interface ShellGlobalEntry {
   order?: number
 }
 
+/** 全局悬浮球声明（`contributes.globalOverlay` 条目） */
+export interface ShellGlobalOverlay {
+  id: string
+  title: string
+  /** 壳内置图标名 */
+  glyph?: string
+  /** 图标文件名（可选） */
+  icon?: string
+  /** 排序权重（缺省 100；小者优先） */
+  order?: number
+  /** 浮球直径（px；缺省 52） */
+  ballSize?: number
+}
+
 /** 应用设置面板声明（`contributes.settingsPanel` 条目） */
 export interface ShellSettingsPanel {
   id: string
@@ -123,6 +137,11 @@ export interface ShellAppContributions {
    * 停用 / 卸载 / 未声明权限 / 用户关闭即消失。
    */
   globalEntries?: ShellGlobalEntry[]
+  /**
+   * 全局悬浮球声明（`ui:globalEntry` 权限门控）：壳级浮层区常驻的快捷入口，
+   * 壳负责开关 / 位置 / 装载应用导出的 `mountOverlay`。
+   */
+  globalOverlay?: ShellGlobalOverlay
   /**
    * 应用设置面板声明（`contributes.settingsPanel`）：宿主「设置 → 应用设置」
    * 模块区域渲染入口，点击进入二级页装载应用导出的 `mountSettings`。

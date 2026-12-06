@@ -143,6 +143,63 @@ describe('应用设置面板声明', () => {
   })
 })
 
+describe('全局悬浮球声明', () => {
+  it('should_mapGlobalOverlay_when_manifestDeclaresIt', () => {
+    const app = toShellApp(
+      info(
+        { state: 'activated' },
+        {
+          contributes: {
+            globalOverlay: {
+              id: 'nest',
+              title: 'Nest AI 助手',
+              glyph: 'ai',
+              icon: 'icon.svg',
+              order: 100,
+              ballSize: 52,
+            },
+          },
+        },
+      ),
+    )
+
+    expect(app.contributions.globalOverlay).toEqual({
+      id: 'nest',
+      title: 'Nest AI 助手',
+      glyph: 'ai',
+      icon: 'icon.svg',
+      order: 100,
+      ballSize: 52,
+    })
+  })
+
+  it('should_dropGlobalOverlay_when_declarationIsMalformed', () => {
+    const app = toShellApp(
+      info(
+        { state: 'activated' },
+        { contributes: { globalOverlay: { title: 'missing id' } } as PluginInfo['contributes'] },
+      ),
+    )
+
+    expect(app.contributions.globalOverlay).toBeUndefined()
+  })
+
+  it('should_keepGlobalOverlay_when_shellRegistryProjectsApp', () => {
+    const app = toShellApp(
+      info(
+        { state: 'activated' },
+        { contributes: { globalOverlay: { id: 'nest', title: 'Nest AI 助手' } } },
+      ),
+    )
+    shellRegistry.upsertApps(PLUGIN_APP_SOURCE_ID, [app])
+
+    expect(shellRegistry.getApp('com.test.app')?.contributions.globalOverlay).toMatchObject({
+      id: 'nest',
+      title: 'Nest AI 助手',
+    })
+  })
+})
+
 describe('插件状态 → 壳运行态', () => {
   it('should_beRunning_when_pluginActivated', () => {
     expect(toShellApp(info({ state: 'activated' })).state).toBe('running')

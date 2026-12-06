@@ -13,6 +13,8 @@ import type {
   MonitorPanelHandle,
   MountSettingsEnv,
   MountSettingsHandle,
+  MountOverlayEnv,
+  MountOverlayHandle,
 } from './types'
 import { nextTick } from 'vue'
 import i18n from '@/locales'
@@ -35,6 +37,9 @@ interface ActivePlugin {
 
 /** 前端模块导入超时（毫秒） */
 const IMPORT_TIMEOUT = 5000
+
+/** 应用包挂载契约版本（与桌面 MOUNT_CONTRACT 同值；破坏性形状变更才 bump） */
+export const MOBILE_MOUNT_CONTRACT = '1'
 
 /** 启动扫描就绪轮询间隔（毫秒） */
 const STARTUP_SCAN_POLL_MS = 250
@@ -337,6 +342,55 @@ class PluginLoaderClass {
       throw new Error(`plugin ${appId} mountSettings returned an invalid handle`)
     }
     logger.log(`[PluginLoader] settings panel mounted: ${appId}`)
+    return handle
+  }
+
+  /**
+   * 装载应用全局悬浮球（壳级浮层区消费）。
+   *
+   * 调用方必须先激活应用；本方法只负责 import 模块并调用可选 `mountOverlay`
+   * 导出，未导出 / 句柄非法均显性抛错，由浮层状态机呈现失败原因。
+   */
+  async mountOverlay(
+    container: HTMLElement,
+    appId: string,
+    overlay: MountOverlayEnv['overlay'],
+  ): Promise<MountOverlayHandle> {
+    const info = await pluginCmds.pluginGetInfo(appId)
+    if (!info) throw new Error(`overlay app not found: ${appId}`)
+    const module = await loadPluginModuleScoped(appId, () =>
+      this.importWithTimeout(toPluginAssetUrl(info.extensionPath, info.main)),
+    )
+    if (typeof module.mountOverlay !== 'function') {
+      throw new Error(
+        `plugin ${appId} 未导出 mountOverlay——` +
+          `manifest contributes.globalOverlay 有声明但实现缺失`,
+      )
+    }
+    const env: MountOverlayEnv = {
+      appId,
+      mountContract: MOBILE_MOUNT_CONTRACT,
+      overlay,
+      appInvoke: async (command, ...args) =>
+        pluginCmds.pluginInvoke(appId, command, args[0] ?? null, await ensureChannelToken(appId)),
+      appStorageGet: async (key) =>
+        pluginCmds.pluginStorageGet(appId, key, await ensureChannelToken(appId)),
+      appStorageSet: async (key, value) =>
+        pluginCmds.pluginStorageSet(appId, key, value, await ensureChannelToken(appId)),
+      appStorageDelete: async (key) =>
+        pluginCmds.pluginStorageDelete(appId, key, await ensureChannelToken(appId)),
+      locale: i18n.global.locale.value,
+      theme:
+        typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
+          ? 'dark'
+          : 'light',
+      platform: 'mobile',
+    }
+    const handle = await module.mountOverlay(container, env)
+    if (!handle || typeof handle.unmount !== 'function') {
+      throw new Error(`plugin ${appId} mountOverlay returned an invalid handle`)
+    }
+    logger.log(`[PluginLoader] overlay mounted: ${appId}`)
     return handle
   }
 

@@ -63,12 +63,16 @@ export type {
   AssistantAppDescriptor,
   AppControlAPI,
   GlobalEntryContribution,
+  GlobalOverlayContribution,
   MonitorPanelEnv,
   MonitorPanelHandle,
   MountMonitorPanel,
   MountSettingsEnv,
   MountSettingsHandle,
   MountSettings,
+  MountOverlayEnv,
+  MountOverlayHandle,
+  MountOverlay,
 } from './types'
 
 export {

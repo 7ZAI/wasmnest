@@ -125,6 +125,12 @@ export interface MobilePluginContributes {
    * 停用 / 卸载 / 未声明权限 / 用户关闭即消失。
    */
   globalEntries?: GlobalEntryContribution[]
+  /**
+   * 全局悬浮球声明（`ui:globalEntry` 权限门控）：应用在壳级浮层区登记一个
+   * 常驻快捷入口。壳负责开关 / 位置持久化 / 装载应用导出的 `mountOverlay`；
+   * 浮球外观与点击行为归应用。
+   */
+  globalOverlay?: GlobalOverlayContribution
 }
 
 /** 自定义监控面板声明（只登记元数据） */
@@ -208,6 +214,24 @@ export interface GlobalEntryContribution {
   icon?: string
   /** 排序权重（缺省 100；小者靠前） */
   order?: number
+}
+
+/**
+ * 全局悬浮球声明（`contributes.globalOverlay` 条目）
+ *
+ * 一个应用至多声明一个浮球；多应用同时声明时壳按 `order` 最小者装载，其余抑制。
+ */
+export interface GlobalOverlayContribution {
+  id: string
+  title: string
+  /** 壳内置图标名（设置卡用） */
+  glyph?: string
+  /** 应用自带图标文件名（壳回退用） */
+  icon?: string
+  /** 排序权重（缺省 100；小者优先） */
+  order?: number
+  /** 浮球直径（px；缺省 52） */
+  ballSize?: number
 }
 
 /** 命令扩展点 */
@@ -755,6 +779,48 @@ export type MountSettings = (
   env: MountSettingsEnv,
 ) => Promise<MountSettingsHandle>
 
+/** 全局悬浮球装载环境（与桌面 MountOverlayEnv 同构） */
+export interface MountOverlayEnv {
+  appId: string
+  mountContract: string
+  overlay: {
+    /** 浮层契约版本（当前 '1'） */
+    api: '1'
+    /** 归一化位置（缺省 {1,1}） */
+    position: { x: number; y: number }
+    /** 浮球直径（px；宿主按 manifest 声明传入，缺省 52） */
+    ballSize: number
+    /** 位置回写（壳写壳偏好；拖拽抬手才调用） */
+    onPositionChange: (position: { x: number; y: number }) => void
+    /** 打开整页（壳执行 openApp；应用不直接改壳路由） */
+    openFullView: () => void
+  }
+  appInvoke: <T = unknown>(command: string, ...args: unknown[]) => Promise<T>
+  appStorageGet: <T = unknown>(key: string) => Promise<T | undefined>
+  appStorageSet: (key: string, value: unknown) => Promise<void>
+  appStorageDelete: (key: string) => Promise<void>
+  locale: string
+  theme: string
+  platform?: string
+}
+
+/** 全局悬浮球句柄（壳随开关 / 应用运行态 / 主题变化调用） */
+export interface MountOverlayHandle {
+  unmount(): Promise<void>
+  setTheme?(theme: string): void
+  setLocale?(locale: string): void
+  /** 前台态：false = 应用运行面接管，浮球暂停显示 */
+  setActive?(active: boolean): void
+  /** 壳设置里重置位置 / 外部更新偏好时同步浮球落点 */
+  setPosition?(position: { x: number; y: number }): void
+}
+
+/** 全局悬浮球实现（应用包可选导出；声明了浮层但实现缺失时装载显性失败） */
+export type MountOverlay = (
+  root: HTMLElement,
+  env: MountOverlayEnv,
+) => Promise<MountOverlayHandle>
+
 /**
  * UI 注册表
  *
@@ -953,6 +1019,11 @@ export interface PluginModule {
    * 只在设置面板打开时调用，要求应用已激活（面板命令与主界面同一权限）。
    */
   mountSettings?: MountSettings
+  /**
+   * 可选：全局悬浮球实现（由壳级浮层宿主装载）。
+   * 只在浮球开启时调用，要求应用已激活（浮球与主界面同一权限）。
+   */
+  mountOverlay?: MountOverlay
   /** dev-shell 领域数据（见 PluginDevMock）；真实宿主忽略 */
   devMock?: PluginDevMock
 }

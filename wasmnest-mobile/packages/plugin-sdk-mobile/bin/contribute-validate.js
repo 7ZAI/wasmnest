@@ -1,16 +1,17 @@
 /**
  * 声明契约校验：`contributes.assistantTools` / `contributes.globalEntries` /
- * `contributes.settingsPanel`
+ * `contributes.settingsPanel` / `contributes.globalOverlay`
  * -----------------------------------------------------------------------------
- * 票 01 / spec §4.2、§4.3：应用声明「可被系统助手调用的命令」与「壳全局入口」。
- * 应用设置面板声明宿主设置页的入口元数据，面板实现由应用导出 `mountSettings`。
+ * 应用声明「可被系统助手调用的命令」「壳全局入口」「应用设置面板」与
+ * 「壳级全局浮球」。应用设置面板 / 浮球的实现由应用导出
+ * `mountSettings` / `mountOverlay`，壳只登记与装载。
  *
  * 非法条目会让调用桥「列得出来、调不通」或绕过白名单，故一律判死。
  * 规则在本模块单点维护，两个入口共用：
  *   1. `wasmnest-plugin build` / `dev`（build.js，`manifest-gen` 自动填充之后）；
  *   2. `wasmnest-plugin validate`（scaffold.js）。
  *
- * 只校验 contributes 里的这三段；plugin.json 其余字段的校验仍归 `cmdValidate`。
+ * 只校验 contributes 里的这四段；plugin.json 其余字段的校验仍归 `cmdValidate`。
  */
 
 const RISK_LEVELS = ['read', 'ui', 'write', 'danger']
@@ -155,7 +156,64 @@ export function validateSettingsPanel(contributes) {
 }
 
 /**
- * 三段一起校验（构建期 / validate 的统一入口）
+ * 校验 contributes.globalOverlay（壳级全局浮球声明）
+ *
+ * 只登记 id / title / glyph / order / ballSize；浮球实现由应用包导出
+ * `mountOverlay`，声明了浮层却没导出实现会在装载期显性失败，构建期先把
+ * 非法元数据与缺失权限挡掉。浮层与 globalEntries 共用 `ui:globalEntry`
+ * 权限词，不新增权限词汇。
+ *
+ * 图标词表（glyph）由各端壳定义，这里只校验「非空字符串」这一形态；
+ * 跨端锁死桌面图标名会误杀移动壳自有的图标词汇。
+ *
+ * @param {object} manifest 已解析的 plugin.json
+ * @returns {string[]} 错误列表（空数组 = 通过）
+ */
+export function validateGlobalOverlay(manifest) {
+  const errors = []
+  const overlay = manifest?.contributes?.globalOverlay
+  if (overlay === undefined || overlay === null) return errors
+  if (!overlay || typeof overlay !== 'object' || Array.isArray(overlay)) {
+    errors.push(`contributes.globalOverlay 形态非法（须为对象）: ${JSON.stringify(overlay)}`)
+    return errors
+  }
+  if (typeof overlay.id !== 'string' || overlay.id.trim() === '') {
+    errors.push(`contributes.globalOverlay 缺非空 id: ${JSON.stringify(overlay)}`)
+  }
+  if (typeof overlay.title !== 'string' || overlay.title.trim() === '') {
+    errors.push(`contributes.globalOverlay 缺非空 title: ${JSON.stringify(overlay)}`)
+  }
+  if (overlay.glyph !== undefined && overlay.glyph !== null) {
+    if (typeof overlay.glyph !== 'string' || overlay.glyph.trim() === '') {
+      errors.push(
+        `contributes.globalOverlay glyph 非法（须为非空字符串；图标词表由各端壳定义）: ${JSON.stringify(overlay)}`,
+      )
+    }
+  }
+  if (overlay.order !== undefined && !Number.isFinite(overlay.order)) {
+    errors.push(
+      `contributes.globalOverlay order 非法（须为数字）: ${JSON.stringify(overlay)}`,
+    )
+  }
+  if (
+    overlay.ballSize !== undefined &&
+    (!Number.isFinite(overlay.ballSize) || overlay.ballSize <= 0)
+  ) {
+    errors.push(
+      `contributes.globalOverlay ballSize 非法（须为正数）: ${JSON.stringify(overlay)}`,
+    )
+  }
+  const permissions = Array.isArray(manifest?.permissions) ? manifest.permissions : []
+  if (!permissions.includes('ui:globalEntry')) {
+    errors.push(
+      'contributes.globalOverlay 需要 permissions 声明 ui:globalEntry（壳级常驻 UI 复用该权限词）',
+    )
+  }
+  return errors
+}
+
+/**
+ * 四段一起校验（构建期 / validate 的统一入口）
  *
  * @param {object} manifest 已解析的 plugin.json
  * @returns {string[]} 错误列表（空数组 = 通过）
@@ -165,5 +223,6 @@ export function validateContributions(manifest) {
     ...validateAssistantTools(manifest?.contributes),
     ...validateGlobalEntries(manifest?.contributes),
     ...validateSettingsPanel(manifest?.contributes),
+    ...validateGlobalOverlay(manifest),
   ]
 }

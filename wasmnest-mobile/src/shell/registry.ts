@@ -18,6 +18,7 @@ import type {
   ShellAppSource,
   ShellCapsuleItem,
   ShellGlobalEntry,
+  ShellGlobalOverlay,
   ShellSettingsPanel,
   ShellSlotContribution,
   ShellSurfaceContribution,
@@ -30,6 +31,7 @@ interface ContributionStore {
   capsuleItems: Map<string, ShellCapsuleItem>
   surface?: ShellSurfaceContribution
   globalEntries: ShellGlobalEntry[]
+  globalOverlay?: ShellGlobalOverlay
   settingsPanel?: ShellSettingsPanel
 }
 
@@ -193,6 +195,7 @@ class ShellRegistryClass {
       store.surface = { ...c.surface, component: markRaw(c.surface.component) }
     }
     if (c.globalEntries) store.globalEntries = [...c.globalEntries]
+    store.globalOverlay = c.globalOverlay
     store.settingsPanel = c.settingsPanel
   }
 
@@ -216,6 +219,7 @@ class ShellRegistryClass {
         surface: store.surface,
         capsuleItems: [...store.capsuleItems.values()].sort(byOrder),
         globalEntries: [...store.globalEntries].sort(byOrder),
+        globalOverlay: store.globalOverlay,
         settingsPanel: store.settingsPanel,
       },
     }

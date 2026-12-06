@@ -29,7 +29,15 @@ import { toPluginAssetUrl } from '@/plugin/assets'
 import { getShellRegistry } from '@/shell/registry'
 import { iconKindOf } from '../utils'
 import type { PluginInfo } from '@/plugin/types'
-import type { ShellApp, ShellAppSource, ShellAppState, ShellPermissionGrant, ShellGlobalEntry, ShellSettingsPanel } from '../types'
+import type {
+  ShellApp,
+  ShellAppSource,
+  ShellAppState,
+  ShellPermissionGrant,
+  ShellGlobalEntry,
+  ShellGlobalOverlay,
+  ShellSettingsPanel,
+} from '../types'
 import { isLockedPermission } from '../permissions'
 
 /** 数据源标识（与插件系统解耦后改名不影响调用方） */
@@ -112,9 +120,11 @@ export function toShellApp(info: PluginInfo): ShellApp {
     // 运行面不从清单下发：插件的 UI 入口在激活后才注册进插件注册表，
     // 因此在 resolveSurface 里按需解析（见下）
     // 全局入口从清单 contributes.globalEntries 解析（票 04 / spec §4.3）；
+    // 全局悬浮球从 contributes.globalOverlay 解析；
     // 应用设置面板从 contributes.settingsPanel 解析（宿主设置页入口）
     contributions: {
       globalEntries: parseGlobalEntries(info.contributes?.globalEntries),
+      globalOverlay: parseGlobalOverlay(info.contributes?.globalOverlay),
       settingsPanel: parseSettingsPanel(info.contributes?.settingsPanel),
     },
   }
@@ -136,6 +146,25 @@ function parseGlobalEntries(
       icon: e.icon,
       order: e.order,
     }))
+}
+
+/** 解析 contributes.globalOverlay（防御性：非法声明视为未声明） */
+function parseGlobalOverlay(
+  overlay:
+    | import('@binblink/wasmnest-plugin-sdk-mobile').GlobalOverlayContribution
+    | undefined,
+): ShellGlobalOverlay | undefined {
+  if (!overlay || typeof overlay !== 'object' || typeof overlay.id !== 'string' || !overlay.id) {
+    return undefined
+  }
+  return {
+    id: overlay.id,
+    title: typeof overlay.title === 'string' && overlay.title ? overlay.title : overlay.id,
+    glyph: typeof overlay.glyph === 'string' ? overlay.glyph : undefined,
+    icon: typeof overlay.icon === 'string' ? overlay.icon : undefined,
+    order: typeof overlay.order === 'number' ? overlay.order : undefined,
+    ballSize: typeof overlay.ballSize === 'number' ? overlay.ballSize : undefined,
+  }
 }
 
 /** 解析 contributes.settingsPanel（防御性：非法声明视为未声明） */

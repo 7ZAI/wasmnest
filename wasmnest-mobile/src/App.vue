@@ -16,6 +16,10 @@
          默认关闭，开关在「设置 → 导航」。层次固定在宿主弹层之下（见 shell.css）。 -->
     <ShellFloatingNav />
 
+    <!-- 应用全局悬浮球（应用声明 contributes.globalOverlay 时装载）：同样挂在
+         应用根，任意页面常驻；外观与点击行为由应用包导出的 mountOverlay 决定。 -->
+    <ShellAppOverlay />
+
     <!-- Global Toast Container（vue-sonner，richColors 区分等级） -->
     <Toaster
       :theme="toasterTheme"
@@ -44,6 +48,7 @@ import { logger } from '@/utils/frontendLogger'
 import { Toaster } from 'vue-sonner'
 import SplashLoading from '@/shell/components/SplashLoading.vue'
 import ShellFloatingNav from '@/shell/components/ShellFloatingNav.vue'
+import ShellAppOverlay from '@/shell/components/ShellAppOverlay.vue'
 import {
   SPLASH_BASE_FADE_MS,
   SPLASH_DRAW_TOTAL_MS,
