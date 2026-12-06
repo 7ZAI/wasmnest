@@ -25,6 +25,8 @@ const mocks = vi.hoisted(() => ({
   autostartSetOk: true,
   setAutostart: vi.fn(async () => true),
   removeApp: vi.fn(async () => true),
+  toastSuccess: vi.fn(),
+  toastError: vi.fn(),
   back: vi.fn(),
   openApp: vi.fn(),
   stopSpy: vi.fn(async () => {}),
@@ -53,7 +55,7 @@ vi.mock('@/shell/composables/useShellNavigation', () => ({
 }))
 
 vi.mock('@/shell/composables/useToast', () => ({
-  useToast: () => ({ success: vi.fn(), error: vi.fn() }),
+  useToast: () => ({ success: mocks.toastSuccess, error: mocks.toastError }),
 }))
 
 vi.mock('vue-i18n', async (importOriginal) => {
@@ -188,6 +190,34 @@ describe('系统服务详情：不可卸载 + 自启可关', () => {
     expect(mocks.removeApp).toHaveBeenCalledWith('com.wasmnest.file-transfer', false)
   })
 
+  it('卸载成功后应用已从注册表消失，提示仍用动作前快照', async () => {
+    mocks.params.value = { appId: 'com.wasmnest.file-transfer' }
+    mocks.app = businessApp()
+    // 回归（2026-12-06 真机）：removeApp 成功后 clearApp + refresh 会让 app
+    // 计算属性变 undefined；成功提示若现取 app.value.name 会抛
+    // "Cannot read properties of undefined (reading 'name')"。
+    mocks.removeApp.mockImplementationOnce(async () => {
+      mocks.app = null
+      return true
+    })
+
+    const { wrapper } = await mountDetailWithDialogStub()
+    const uninstall = wrapper
+      .findAll('button')
+      .find((b) => b.text().includes('shell.detail.uninstall'))
+    expect(uninstall, '卸载入口必须在位').toBeDefined()
+    await uninstall!.trigger('click')
+    await flushPromises()
+    await wrapper.find('.dialog-confirm').trigger('click')
+    await flushPromises()
+
+    // i18n 的 t 在 toast 前完成插值；这里只断言成功提示已到达。
+    // 若 handleRemove 现取 app.value.name，会在 t 之前抛错，本断言随之失败。
+    expect(mocks.toastSuccess).toHaveBeenCalledWith('shell.apps.uninstallSuccess')
+    expect(mocks.toastError).not.toHaveBeenCalled()
+    expect(mocks.back).toHaveBeenCalled()
+  })
+
   it('服务显示自启开关并反映宿主偏好（默认开）', async () => {
     const wrapper = await mountDetail()
     const checkbox = autostartCheckbox(wrapper)
@@ -299,6 +329,17 @@ describe('停止按钮可用性：只在可能持有运行时实例时可点', (
     mocks.app = { ...serviceApp(), state: 'running' }
     const wrapper = await mountDetail()
     expect((stopButton(wrapper)!.element as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('可点态用危险红（红字红描边），禁用态回中性灰', async () => {
+    mocks.app = { ...serviceApp(), state: 'running' }
+    const wrapper = await mountDetail()
+    const classes = stopButton(wrapper)!.classes()
+    expect(classes).toContain('text-[var(--mobile-error)]')
+    expect(classes).toContain('border-[var(--mobile-error)]')
+    expect(classes).toContain('disabled:border-[var(--mobile-border)]')
+    expect(classes).toContain('disabled:text-[var(--mobile-text-disabled)]')
+    wrapper.unmount()
   })
 
   it('失败态 → 保留停止入口（清理残留 / 重试停止）', async () => {

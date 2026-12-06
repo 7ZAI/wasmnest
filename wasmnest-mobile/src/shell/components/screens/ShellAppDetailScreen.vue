@@ -217,12 +217,12 @@
       </div>
 
       <!-- ==================== 操作 ==================== -->
-      <!-- 层级：停用（次要）→ 卸载（危险，描边而非淡粉底：淡粉底在浅色主题下
-           看起来像 disabled 按钮，反而弱化了危险性 -->
+      <!-- 停用 / 停止与卸载都是危险动作：红字红描边（不用淡粉底，淡粉底在浅色主题下
+           看起来像 disabled 按钮，反而弱化了危险性）；没有可停止对象时按钮回中性灰 -->
       <div class="px-4 pt-3 flex flex-col gap-2.5">
         <button
           type="button"
-          class="w-full rounded-[10px] border border-[var(--mobile-border)] px-4 py-3 shell-type-label text-[var(--mobile-text-primary)] transition-colors duration-200 active:bg-[var(--mobile-accent-muted)] min-h-[var(--mobile-touch-target-min)] disabled:opacity-40 disabled:cursor-not-allowed disabled:text-[var(--mobile-text-disabled)] disabled:active:bg-transparent"
+          class="w-full rounded-[10px] border border-[var(--mobile-error)] px-4 py-3 shell-type-label text-[var(--mobile-error)] transition-colors duration-200 active:bg-[var(--mobile-error-muted)] min-h-[var(--mobile-touch-target-min)] disabled:opacity-40 disabled:cursor-not-allowed disabled:border-[var(--mobile-border)] disabled:text-[var(--mobile-text-disabled)] disabled:active:bg-transparent"
           :disabled="!canStop"
           @click="handleStop"
         >
@@ -526,10 +526,13 @@ async function handleApprove(): Promise<void> {
 
 async function handleRemove(): Promise<void> {
   confirmRemove.value = false
-  if (!app.value) return
-  const ok = await removeApp(app.value.id, keepData.value)
+  // 卸载成功后 removeApp 会清空注册表并刷新，app 计算属性随之变 undefined；
+  // 后续提示必须用动作前快照，否则成功路径反而抛 "reading 'name'"。
+  const target = app.value
+  if (!target) return
+  const ok = await removeApp(target.id, keepData.value)
   if (ok) {
-    toast.success(t('shell.apps.uninstallSuccess', { name: app.value.name }))
+    toast.success(t('shell.apps.uninstallSuccess', { name: target.name }))
     nav.back()
   } else {
     toast.error(t('shell.apps.uninstallFailed', { error: t('shell.run.notFound') }))
