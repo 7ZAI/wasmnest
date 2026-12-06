@@ -18,7 +18,7 @@
 //!    `release_all_for` 回收。
 //!
 //! 串行化：本文件只含一个 `#[tokio::test]`（tests/ 下每文件独立进程，AppContext /
-//! server ports / WebSocketManager 等进程级单例天然隔离）。
+//! server ports / 服务器运行时等进程级单例天然隔离）。
 //!
 //! 夹具产物：http fixture 需先跑 `cargo test --test fixture_keeper`
 //! （产物落点 `target/fixtures/wasm32-wasip3/...`，见 support 模块文档）。
@@ -33,15 +33,15 @@ use support::sdk_fixture_artifact_bytes;
 use wasmnest_desktop_lib::db::Database;
 use wasmnest_desktop_lib::plugin::services::{acquire_for_surface, plugin_uses_transport, release_for_surface};
 use wasmnest_desktop_lib::server::composition::install_server_ports;
+use wasmnest_desktop_lib::server::supervisor::ServerSupervisor;
+use wasmnest_desktop_lib::server::transport_service::TransportService;
 use wasmnest_desktop_lib::system::app_context::AppContextBuilder;
 use wasmnest_desktop_lib::system::info::SystemInfo;
 use wasmnest_desktop_lib::wasm_core::PluginHost;
 use wasmnest_desktop_lib::AppConfig;
 use wasmnest_discovery_engine::advertiser::MdnsAdvertiser;
+use wasmnest_server_base::service::TRANSPORT_SERVICE_KEY;
 use wasmnest_server_base::service::{AcquireOutcome, ReleaseOutcome, ServiceRegistry};
-use wasmnest_server_core::service::{TransportService, TRANSPORT_SERVICE_KEY};
-use wasmnest_server_core::supervisor::ServerSupervisor;
-use wasmnest_server_websocket::WebSocketManager;
 
 const HTTP_PLUGIN_ID: &str = "com.wasmnest.http-test";
 /// 同一 wasm 产物的「运行期传输租约」变体（manifest `backgroundTransport: true`）
@@ -164,7 +164,6 @@ async fn service_lease_lifecycle_flow() {
         .build_and_init();
 
     install_server_ports();
-    WebSocketManager::global().init().await.expect("init WebSocketManager");
 
     let port = pick_free_port();
     let supervisor = ServerSupervisor::global();

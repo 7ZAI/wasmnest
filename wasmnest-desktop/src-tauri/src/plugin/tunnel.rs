@@ -107,8 +107,8 @@ impl PeerFaceStarter for DesktopPeerFaceStarter {
         let config = self.config.clone();
         let faces = self.faces.clone();
 
-        // actix-web-actors 的 WS actor 需要 actix system context；与现役
-        // `WebSocketManager::start` 同一条「独立线程 + actix_rt Runtime」路径。
+        // actix-web-actors 的 WS actor 需要 actix system context；与组合根
+        // `ServerRunner::start` 同一条「独立线程 + actix Runtime」路径。
         std::thread::spawn(move || {
             let rt = match actix_web::rt::Runtime::new() {
                 Ok(rt) => rt,
@@ -180,8 +180,8 @@ fn install(host: Arc<dyn HostPorts>) {
     let ctx = downcast_host::<WasmHostContext>(host.as_ref());
     let ports: Arc<dyn TunnelPorts> = Arc::new(HostTunnelPorts { ctx: Arc::clone(&host) });
     ctx.set_domain_ports(
-        wasmnest_server_peer_net::tunnel::plugin_binding::MODULE_NAME,
-        Arc::new(Arc::clone(&ports)) as Arc<dyn Any + Send + Sync>,
+        wasmnest_server_peer_net::tunnel::plugin_binding::PORTS_KEY,
+        Arc::clone(&ports),
     );
     wasmnest_server_peer_net::tunnel::plugin_binding::install_ports(ports);
 }

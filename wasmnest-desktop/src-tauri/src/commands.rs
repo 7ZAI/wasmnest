@@ -6,6 +6,7 @@
 //! 的注册顺序解耦——按域就近维护即可。
 
 use crate::db::Database;
+use crate::server::supervisor::ServerSupervisor;
 use crate::system::config::{AppConfig, NetworkConfig};
 use crate::system::constants::{TERMINAL_BG_EXTENSIONS, TERMINAL_BG_FILE_PREFIX, TERMINAL_BG_MAX_BYTES};
 use crate::Result;
@@ -15,9 +16,9 @@ use std::sync::Arc;
 use tauri::{Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tracing_subscriber::filter::EnvFilter;
+use wasmnest_server_base::metrics::ServerMetrics;
+use wasmnest_server_base::status::ServerStatusInfo;
 use wasmnest_server_core::link_crypto;
-use wasmnest_server_core::metrics::ServerMetrics;
-use wasmnest_server_core::supervisor::{ServerStatusInfo, ServerSupervisor};
 use wasmnest_wasm_core::manager::host::PluginHost;
 
 use crate::plugin::require_host_frontend;

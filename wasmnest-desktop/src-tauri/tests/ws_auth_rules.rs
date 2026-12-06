@@ -34,7 +34,6 @@ use wasmnest_desktop_lib::system::info::SystemInfo;
 use wasmnest_desktop_lib::wasm_core::PluginHost;
 use wasmnest_desktop_lib::AppConfig;
 use wasmnest_discovery_engine::advertiser::MdnsAdvertiser;
-use wasmnest_server_websocket::WebSocketManager;
 
 /// WS 接收流（split 后的读半部）
 type WsRecv = futures_util::stream::SplitStream<WebSocketStream<TcpStream>>;
@@ -163,8 +162,6 @@ async fn init_test_app_context() {
         // server-lib-split 票 07：走组合根的单一装配点（与 GUI bootstrap 同一函数）
         wasmnest_desktop_lib::server::composition::install_server_ports();
 
-        let ws_manager = WebSocketManager::global();
-        ws_manager.init().await.expect("init WebSocketManager failed");
         let _ = INIT.set(());
     }
 }

@@ -781,7 +781,7 @@ fn test_session_annotate_and_devices_closed_loop() {
 
         // 宿主命令面只回引擎事实（连接注册表原始记录），派生视图归插件
         assert_eq!(
-            wasmnest_server_websocket::WebSocketManager::global()
+            wasmnest_server_websocket::registry::WsSessionRegistry::global()
                 .list_clients()
                 .await
                 .len(),

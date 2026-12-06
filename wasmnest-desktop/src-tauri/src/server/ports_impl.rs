@@ -20,7 +20,7 @@ use wasmnest_server_base::config::NetworkConfig;
 use wasmnest_server_base::identity::AuthenticatedIdentity;
 use wasmnest_server_base::ports::{
     AuthCenter, ConfigPort, EventSink, MdnsAdvertiserPort, MdnsPort, MdnsTypeSubscription, PathsPort, PluginInvoker,
-    PowerPort, RuntimePort, ServerLifecycleEvent, ServerLifecyclePort, ServerPorts, SystemInfoPort,
+    PowerPort, RuntimePort, ServerLifecycleEvent, ServerLifecyclePort, ServerPorts, ServerStatusPort, SystemInfoPort,
 };
 
 // ==================== PluginInvoker ====================
@@ -278,23 +278,18 @@ impl MdnsAdvertiserPort for HostMdnsAdvertiserPort {
 
 // ==================== ServerLifecyclePort ====================
 
-/// 服务器生命周期桥（`WebSocketManager::global()` + `WsSessionRegistry::global()` 包装）
+/// 服务器生命周期桥（组合根 `ServerRunner` + `WsSessionRegistry::global()` 包装）
 pub struct HostServerLifecyclePort;
 
 #[async_trait]
 impl ServerLifecyclePort for HostServerLifecyclePort {
     async fn start_server(&self, port: u16) -> Result<()> {
-        let manager = wasmnest_server_websocket::WebSocketManager::global();
         // faces 由组合根装配（ws 面不认识 http 面，零横向靠注入而非引用）
-        manager
-            .start(port, crate::server::composition::transport_faces())
-            .await
-            .map(|_handle| ())
+        crate::server::runner::ServerRunner::global().start(port).await
     }
 
     async fn stop_server(&self) -> Result<()> {
-        let manager = wasmnest_server_websocket::WebSocketManager::global();
-        manager.stop().await.map(|_| ())
+        crate::server::runner::ServerRunner::global().stop().await
     }
 
     async fn connections_snapshot(&self) -> usize {
@@ -304,7 +299,21 @@ impl ServerLifecyclePort for HostServerLifecyclePort {
     }
 
     fn subscribe(&self) -> tokio::sync::broadcast::Receiver<ServerLifecycleEvent> {
-        wasmnest_server_websocket::WebSocketManager::global().subscribe()
+        crate::server::runner::ServerRunner::global().subscribe()
+    }
+}
+
+// ==================== ServerStatusPort ====================
+
+/// 服务器状态只读查询（宿主 supervisor 包装）
+pub struct HostServerStatusPort;
+
+#[async_trait]
+impl ServerStatusPort for HostServerStatusPort {
+    async fn status_info(&self) -> wasmnest_server_base::status::ServerStatusInfo {
+        crate::server::supervisor::ServerSupervisor::global()
+            .get_status_info()
+            .await
     }
 }
 
@@ -381,10 +390,15 @@ pub fn assemble(app_handle: Option<Arc<tauri::AppHandle>>) -> ServerPorts {
         auth_center: Arc::new(HostAuthCenter),
         bus: Arc::new(HostBusPort::late_bound(
             current_bus,
-            // 帧投递窄端口工厂：晚绑形态下按**当下的总线**现造——
-            // 端口与总线必须同源（多上下文下错绑会把帧投进别的实例）。
-            // 第 4 步 adapter 迁宿主后，此处的构造改由本目录 `src/plugin/ws.rs` 提供。
-            Arc::new(|bus| Arc::new(crate::plugin::ws::HostWsPorts::from_bus(Arc::clone(bus)))),
+            // 端点帧出口工厂：晚绑形态下按**当下的总线**现造——
+            // 出口与总线必须同源（多上下文下错绑会把帧投进别的实例）。
+            // 内核只认中立 trait `EndpointFrameSink`（issue #17：内核不再依赖
+            // ws 能力域的端口类型），故此处把本域端口包成它。
+            Arc::new(|bus| {
+                wasmnest_server_websocket::plugin_binding::endpoint_frame_sink(Arc::new(
+                    crate::plugin::ws::HostWsPorts::from_bus(Arc::clone(bus)),
+                ))
+            }),
         )),
         event_sink: Arc::new(HostEventSink),
         paths: Arc::new(HostPathsPort::new(app_handle.clone())),
@@ -392,6 +406,7 @@ pub fn assemble(app_handle: Option<Arc<tauri::AppHandle>>) -> ServerPorts {
         power: Arc::new(HostPowerPort),
         mdns_advertiser: Arc::new(HostMdnsAdvertiserPort::new(app_handle)),
         lifecycle: Arc::new(HostServerLifecyclePort),
+        status: Arc::new(HostServerStatusPort),
         runtime: Arc::new(HostRuntimePort),
         config: Arc::new(HostConfigPort),
         mdns: Arc::new(HostMdnsPort),

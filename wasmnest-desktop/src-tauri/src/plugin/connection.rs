@@ -89,7 +89,7 @@ impl wasmnest::connection_registry::host_connection_registry::Host for WasmPlugi
 
 /// 连接注册表原始记录清单（权限 `connection:read`）
 ///
-/// **无排序无解读**：直取宿主 WS 连接注册表（`WebSocketManager::list_clients`）的
+/// **无排序无解读**：直取宿主 WS 连接注册表（`WsSessionRegistry::list_clients`）的
 /// 全部原始条目序列化返回，不排序（保留注册表存储序）、不过滤（含未认证连接）、
 /// 不合并（不关联配对记录）、不加派生字段。JSON 数组，元素字段名 = 注册表原始
 /// 字段（camelCase）：`{clientId, deviceName?, fingerprint?, addr, authenticated,
@@ -99,8 +99,7 @@ pub(crate) fn connection_list(perm: &dyn PermissionScope, plugin_id: &str) -> Re
     if !check_permission(perm, plugin_id, PERMISSION_CONNECTION_READ, "host_connection_list") {
         return Err("permission denied".to_string());
     }
-    let manager = wasmnest_server_websocket::WebSocketManager::global();
-    let clients = block_on_async(manager.list_clients());
+    let clients = block_on_async(wasmnest_server_websocket::registry::WsSessionRegistry::global().list_clients());
     let values: Vec<serde_json::Value> = clients
         .into_iter()
         .map(|c| {
