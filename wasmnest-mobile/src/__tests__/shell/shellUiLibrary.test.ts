@@ -300,6 +300,14 @@ describe('LoadingDialog', () => {
     await wrapper.setProps({ visible: false })
     expect(document.body.textContent).not.toContain('连接中')
   })
+
+  it('should_exposeBusyStatusAndSpinner_when_visible', () => {
+    const wrapper = mountUi(uiLibrary.LoadingDialog, { visible: true, message: '连接中' })
+
+    const status = document.body.querySelector('[role="status"]')
+    expect(status?.getAttribute('aria-busy')).toBe('true')
+    expect(status?.querySelector('.loading-dialog-spinner-arc')).not.toBeNull()
+  })
 })
 
 describe('LetterAvatar', () => {

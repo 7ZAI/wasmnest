@@ -124,17 +124,14 @@
             <span class="flex-1 shell-type-label text-[var(--mobile-text-primary)]">
               {{ t('shell.apps.installLocal') }}
             </span>
-            <span
-              v-if="installing"
-              class="flex-shrink-0 shell-type-micro"
-              :style="{ color: 'var(--mobile-warning)' }"
-            >
-              {{ t('shell.common.loading') }}
-            </span>
+
           </button>
         </ShellGroupCard>
       </div>
     </div>
+
+    <!-- 安装中：阻断式 loading 弹窗（恢复询问期间让位，避免两层弹窗叠压） -->
+    <LoadingDialog :visible="installLoadingVisible" :message="t('shell.apps.installing')" />
 
     <!-- 旧数据恢复询问（fresh install 且同 id 留有 keep-data 旧数据）：与卸载的
          「保留应用数据」口径对称——默认不恢复（勾选才带走私有库 + KV），取消即不装。 -->
@@ -181,6 +178,7 @@ import ShellChip from '../ShellChip.vue'
 import ShellGroupCard from '../ShellGroupCard.vue'
 import ShellSection from '../ShellSection.vue'
 import ConfirmDialog from '../ui/ConfirmDialog.vue'
+import LoadingDialog from '../ui/LoadingDialog.vue'
 
 const { t } = useI18n()
 const toast = useToast()
@@ -249,7 +247,32 @@ const restorePrompt = ref<{ pluginId: string } | null>(null)
 const restoreData = ref(false)
 let resolveRestore: ((value: boolean | null) => void) | null = null
 
+/**
+ * 安装弹窗延迟显示：加载反馈应与预期等待匹配，极快的本地包安装不闪一下弹窗；
+ * 选包阶段由原生选择器给出反馈，恢复询问期间弹窗让位（避免两层弹窗叠压）。
+ */
+const INSTALL_LOADING_DELAY_MS = 180
+const installLoadingVisible = ref(false)
+let installLoadingTimer: ReturnType<typeof setTimeout> | null = null
+
+function hideInstallLoading(): void {
+  if (installLoadingTimer !== null) {
+    clearTimeout(installLoadingTimer)
+    installLoadingTimer = null
+  }
+  installLoadingVisible.value = false
+}
+
+function revealInstallLoading(): void {
+  hideInstallLoading()
+  installLoadingTimer = setTimeout(() => {
+    installLoadingTimer = null
+    if (installing.value && restorePrompt.value === null) installLoadingVisible.value = true
+  }, INSTALL_LOADING_DELAY_MS)
+}
+
 function decideRestore(info: { pluginId: string }): Promise<boolean | null> {
+  hideInstallLoading()
   restorePrompt.value = info
   restoreData.value = false
   return new Promise((resolve) => {
@@ -262,6 +285,8 @@ function answerRestore(restore: boolean | null): void {
   const resolve = resolveRestore
   resolveRestore = null
   resolve?.(restore)
+  // 用户选择继续安装（恢复或丢弃旧数据）后，重新给弹窗计时；取消则等安装协程收口。
+  if (restore !== null && installing.value) revealInstallLoading()
 }
 
 /** 关闭（取消 / 点遮罩）= 取消安装：不把「关掉弹窗」解释成「不恢复并继续」 */
@@ -271,10 +296,14 @@ function handleRestoreDismiss(open: boolean): void {
 
 // 翻屏（系统返回 / 路由切走）时弹窗随之消失：必须把挂起的询问判成取消，
 // 否则安装协程永远 await 一个再也不会 resolve 的 Promise。
-onUnmounted(() => answerRestore(null))
+onUnmounted(() => {
+  answerRestore(null)
+  hideInstallLoading()
+})
 
 async function handleInstall(): Promise<void> {
   installing.value = true
+  revealInstallLoading()
   try {
     const installedId = await installFromLocalPackage(decideRestore)
     // 取消选包不是失败，不弹错误
@@ -289,6 +318,7 @@ async function handleInstall(): Promise<void> {
     showUserError(e)
   } finally {
     installing.value = false
+    hideInstallLoading()
   }
 }
 </script>

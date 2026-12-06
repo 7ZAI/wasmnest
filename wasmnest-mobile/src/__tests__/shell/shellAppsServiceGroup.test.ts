@@ -5,16 +5,18 @@
  * 「服务管理」屏，主屏服务宫格同步撤除。本锁守住应用管理只投影业务应用：
  * 不出现服务、不出现服务分组标题；服务自身行为由 shellServicesScreen.test.ts 覆盖。
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import type { Ref } from 'vue'
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
+
+type RestoreDecider = (info: { pluginId: string }) => Promise<boolean | null>
 
 const mocks = vi.hoisted(() => ({
   apps: null as unknown as Ref<unknown[]>,
   openDetail: vi.fn(),
   refresh: vi.fn(async () => {}),
-  installFromLocalPackage: vi.fn(async () => null),
+  installFromLocalPackage: vi.fn(async (_decideRestore?: RestoreDecider) => null as string | null),
   installSupported: false,
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
@@ -71,15 +73,93 @@ beforeEach(() => {
   vi.clearAllMocks()
 })
 
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+function installButton(wrapper: ReturnType<typeof mountScreen>) {
+  return wrapper
+    .findAll('button')
+    .find((button) => button.text().includes('shell.apps.installLocal'))
+}
+
 describe('添加应用', () => {
-  it('不显示「需审批」提示，只在安装中给出加载文案', () => {
+  it('不显示「需审批」提示，安装前不出现 loading 弹窗', () => {
     mocks.installSupported = true
     const wrapper = mountScreen()
 
     expect(wrapper.text()).toContain('shell.apps.installLocal')
     expect(wrapper.text(), '空闲态不再显示审批要求').not.toContain('shell.apps.installLocalHint')
     expect(wrapper.text()).not.toContain('需审批')
-    expect(wrapper.text(), '非安装中不显示加载文案').not.toContain('shell.common.loading')
+    expect(document.body.textContent, '非安装中不显示安装弹窗').not.toContain(
+      'shell.apps.installing',
+    )
+
+    wrapper.unmount()
+  })
+
+  it('安装中延迟显示 loading 弹窗，安装结束收起', async () => {
+    vi.useFakeTimers()
+    mocks.installSupported = true
+    let finishInstall: (value: string | null) => void = () => {}
+    mocks.installFromLocalPackage.mockImplementationOnce(
+      () =>
+        new Promise<string | null>((resolve) => {
+          finishInstall = resolve
+        }),
+    )
+    const wrapper = mountScreen()
+
+    await installButton(wrapper)!.trigger('click')
+    await vi.advanceTimersByTimeAsync(179)
+    expect(document.body.textContent, '极快安装不闪弹窗').not.toContain('shell.apps.installing')
+
+    await vi.advanceTimersByTimeAsync(1)
+    expect(document.body.textContent, '安装中显示 loading 弹窗').toContain('shell.apps.installing')
+
+    finishInstall('com.demo.app')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(document.body.textContent, '安装结束收起弹窗').not.toContain('shell.apps.installing')
+
+    wrapper.unmount()
+  })
+
+  it('恢复询问期间弹窗让位，回答后重新显示安装弹窗', async () => {
+    vi.useFakeTimers()
+    mocks.installSupported = true
+    let finishInstall: (value: string | null) => void = () => {}
+    mocks.installFromLocalPackage.mockImplementationOnce(async (decideRestore) => {
+      const decision = await decideRestore!({ pluginId: 'com.demo.app' })
+      if (decision === null) return null
+      return new Promise<string | null>((resolve) => {
+        finishInstall = resolve
+      })
+    })
+    const wrapper = mountScreen()
+
+    await installButton(wrapper)!.trigger('click')
+    await vi.advanceTimersByTimeAsync(200)
+
+    expect(document.body.textContent).toContain('shell.apps.installRestoreTitle')
+    expect(document.body.textContent, '恢复询问压过安装弹窗').not.toContain('shell.apps.installing')
+
+    const confirmButton = Array.from(document.body.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('shell.apps.installRestoreConfirm'),
+    )
+    expect(confirmButton, '恢复询问有安装按钮').toBeTruthy()
+    confirmButton!.click()
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(200)
+
+    expect(document.body.textContent, '回答后安装继续进行并显示弹窗').toContain(
+      'shell.apps.installing',
+    )
+
+    finishInstall('com.demo.app')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(document.body.textContent, '安装完成收起弹窗').not.toContain('shell.apps.installing')
+
+    wrapper.unmount()
   })
 })
 
