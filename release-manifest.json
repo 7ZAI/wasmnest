@@ -47,7 +47,7 @@
   },
   "hostRuntime": {
     "version": "0.0.4",
-    "sourceCommit": "432448930a1d624f1b43e3b1d7a55dbd439cd5ac",
+    "sourceCommit": "85c60479fd31862148427585c62fda538c483084",
     "libTag": "lib-v0.2.1",
     "witVersion": "0.1.0",
     "sdkVersion": "0.0.4",
