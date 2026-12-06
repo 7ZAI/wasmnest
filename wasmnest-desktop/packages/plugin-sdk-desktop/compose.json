@@ -103,6 +103,7 @@
     "plugin-binary",
     "plugin-ws",
     "plugin-task",
+    "plugin-worker",
     "plugin-auth-policy",
     "plugin-system",
     "desktop-compat"

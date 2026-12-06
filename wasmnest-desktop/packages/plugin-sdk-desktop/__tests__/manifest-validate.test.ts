@@ -757,3 +757,94 @@ describe('manifest update 声明', () => {
     expect(errorsForUpdate({ repository: 'owner/name' })).toHaveLength(1)
   })
 })
+/**
+ * `workers`（内嵌 worker wasm 声明）校验
+ *
+ * 行为契约（真源：bin/manifest-validate.js 分支 + 宿主加载期同一套规则）：
+ * - W-V1 缺省 / null / 空数组合法；非数组即拒
+ * - W-V2 条数上限 8（每条都是一次独立 Store 的实例化目标）
+ * - W-V3 name 非空且同一清单内唯一（submit 按名寻址）
+ * - W-V4 file 必须是单一文件名（不含分隔符 / 盘符 / `.` / `..`）
+ * - W-V5 wasmHash 只认小写 64 位十六进制；源清单写了只告警（产物注入）
+ * - W-V6 条目只允许 name / file / wasmHash / resourceOverrides
+ * - W-V7 声明 worker 必须同时声明 worker:run 权限
+ */
+describe('workers 内嵌 wasm 声明校验', () => {
+  function errorsForWorkers(
+    workers: unknown,
+    permissions: string[] = ['worker:run'],
+  ): { errors: string[]; warnings: string[] } {
+    const manifest: Record<string, unknown> = {
+      id: 'com.example.test',
+      name: 'Test Plugin',
+      version: '1.0.0',
+      platform: 'desktop',
+      main: 'index.js',
+      pluginType: 'full',
+      rustLibrary: 'test_plugin',
+      permissions,
+      contributes: {},
+    }
+    if (workers !== undefined) manifest.workers = workers
+    writeFileSync(join(cwd, 'plugin.json'), JSON.stringify(manifest, null, 2), 'utf-8')
+    const { errors, warnings } = validateManifest(cwd)
+    return {
+      errors: errors.filter((e) => e.includes('workers')),
+      warnings: warnings.filter((e) => e.includes('workers')),
+    }
+  }
+
+  it('W-V1 缺省 / null / 空数组合法；非数组即拒', () => {
+    expect(errorsForWorkers(undefined).errors).toEqual([])
+    expect(errorsForWorkers(null).errors).toEqual([])
+    expect(errorsForWorkers([]).errors).toEqual([])
+    expect(errorsForWorkers({}).errors[0]).toContain('必须是数组')
+  })
+
+  it('W-V2 超过 8 条即拒', () => {
+    const workers = Array.from({ length: 9 }, (_, i) => ({
+      name: `w${i}`,
+      file: `w${i}.wasm`,
+    }))
+    const { errors } = errorsForWorkers(workers)
+    expect(errors).toHaveLength(1)
+    expect(errors[0]).toContain('超过上限 8')
+  })
+
+  it('W-V3 缺非空 name / 重复 name 即拒', () => {
+    expect(errorsForWorkers([{ file: 'a.wasm' }]).errors.some((e) => e.includes('name'))).toBe(true)
+    const dup = errorsForWorkers([
+      { name: 'outline', file: 'a.wasm' },
+      { name: 'outline', file: 'b.wasm' },
+    ])
+    expect(dup.errors.some((e) => e.includes('重复 name'))).toBe(true)
+  })
+
+  it('W-V4 file 不是单一文件名即拒（路径注入面）', () => {
+    for (const file of ['../evil.wasm', 'a/b.wasm', 'C:\\evil.wasm', '.', '..', '']) {
+      const { errors } = errorsForWorkers([{ name: 'evil', file }])
+      expect(errors.length, `file=${JSON.stringify(file)} 必须被拒`).toBeGreaterThan(0)
+    }
+  })
+
+  it('W-V5 wasmHash 形态非法即拒；合法值只告警（由构建注入产物）', () => {
+    const bad = errorsForWorkers([{ name: 'w', file: 'w.wasm', wasmHash: 'DEADBEEF' }])
+    expect(bad.errors.some((e) => e.includes('wasmHash'))).toBe(true)
+
+    const good = errorsForWorkers([
+      { name: 'w', file: 'w.wasm', wasmHash: '0'.repeat(64) },
+    ])
+    expect(good.errors).toEqual([])
+    expect(good.warnings.some((w) => w.includes('wasmHash'))).toBe(true)
+  })
+
+  it('W-V6 条目含未知字段即拒', () => {
+    const { errors } = errorsForWorkers([{ name: 'w', file: 'w.wasm', runtime: 'wasip2' }])
+    expect(errors.some((e) => e.includes('未知字段'))).toBe(true)
+  })
+
+  it('W-V7 声明 worker 但缺 worker:run 权限即拒', () => {
+    const { errors } = errorsForWorkers([{ name: 'w', file: 'w.wasm' }], [])
+    expect(errors.some((e) => e.includes('worker:run'))).toBe(true)
+  })
+})

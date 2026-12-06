@@ -19,8 +19,8 @@ use crate::host::{
     FsDirEntry, FsStat, HostApp, HostAuth, HostBrowser, HostBus, HostClipboard, HostConfig,
     HostConnection, HostCrypto, HostError, HostEvents, HostFs, HostHttp, HostLog, HostMdns,
     HostMetrics, HostNotify, HostPeer, HostPlatform, HostPluginDatabase, HostProcess, HostPty,
-    HostStorage, HostTask, HostTunnel, HostWebsocket, NotifyOptions, PeerNodeConfig, PeerNodeInfo,
-    ProcessSyncResult, PtyRingFetch, TunnelConfig, TunnelExposeConfig,
+    HostStorage, HostTask, HostTunnel, HostWebsocket, HostWorker, NotifyOptions, PeerNodeConfig,
+    PeerNodeInfo, ProcessSyncResult, PtyRingFetch, TunnelConfig, TunnelExposeConfig,
 };
 use crate::wasm::wasmnest::app::host_app;
 use crate::wasm::wasmnest::auth_center::host_auth_center;
@@ -44,6 +44,7 @@ use crate::wasm::wasmnest::plugin::host_metrics;
 use crate::wasm::wasmnest::plugin::host_platform;
 use crate::wasm::wasmnest::plugin::host_plugin_database;
 use crate::wasm::wasmnest::plugin::host_storage;
+use crate::wasm::wasmnest::plugin::host_worker;
 use crate::wasm::wasmnest::process::host_process;
 use crate::wasm::wasmnest::pty::host_pty;
 use crate::wasm::wasmnest::task::host_task;
@@ -310,6 +311,18 @@ impl HostTask for WasmHost {
 
     fn list_jobs(&self) -> Result<String, HostError> {
         host_task::list_jobs().map_err(|e| host_err("list_jobs", e))
+    }
+}
+
+// ==================== HostWorker ====================
+
+impl HostWorker for WasmHost {
+    fn submit(&self, worker: &str, input: &str) -> Result<String, HostError> {
+        host_worker::submit(worker, input).map_err(|e| host_err("worker_submit", e))
+    }
+
+    fn cancel(&self, job_id: &str) -> Result<(), HostError> {
+        host_worker::cancel(job_id).map_err(|e| host_err("worker_cancel", e))
     }
 }
 

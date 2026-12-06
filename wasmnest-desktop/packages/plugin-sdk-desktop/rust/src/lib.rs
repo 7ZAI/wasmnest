@@ -57,6 +57,8 @@ pub mod wasm_host;
 #[cfg(feature = "wasm")]
 pub mod wasm_task;
 #[cfg(feature = "wasm")]
+pub mod wasm_worker;
+#[cfg(feature = "wasm")]
 pub mod wasm_ws;
 // 组件导出宏（wasm_entry! 内 export!）的绑定类型路径：generate! 的
 // default_bindings_module 指向 `$crate`，绑定模块树在 wasm.rs 下，

@@ -213,6 +213,97 @@ export function validateManifest(dir) {
     }
   }
 
+  // workers（内嵌 worker 声明）：每条是一个即用即弃纯计算 wasm 子资源，wasm 放插件包
+  // `worker/` 目录，主插件经 host-worker.submit 调用。此处只管**结构面**——宿主加载期
+  // 跑同一套规则（wasm-core `manager/validation.rs`），构建期先拦是为了不产出
+  // 「装了必被拒」的包。文件存在性与 wasmHash 字节比对不在此（前者要插件目录上下文、
+  // 后者要产物字节，分别挂装载入口与安装入口）。
+  //
+  // 判据与宿主逐条对应：条数上限（每个条目都是一个独立 Store 的潜在实例化目标，
+  // 不设上限等于把宿主资源面交给清单）、name 在同一清单内唯一（submit 按名寻址，
+  // 重名会让第二个声明永远不可达——静默忽略等于让作者以为两个 worker 都存在）、
+  // file 必须是单一文件名（worker 固定在 `worker/` 下，允许路径就是给声明一个
+  // 逃出插件包目录的面）。
+  const WORKER_DECLARATIONS_MAX = 8
+  const WORKER_ENTRY_KEYS = ['name', 'file', 'wasmHash', 'resourceOverrides']
+  const workers = manifest.workers
+  if (workers !== undefined && workers !== null) {
+    if (!Array.isArray(workers)) {
+      errors.push(`workers 必须是数组: ${JSON.stringify(workers)}`)
+    } else {
+      if (workers.length > WORKER_DECLARATIONS_MAX) {
+        errors.push(
+          `workers[] 共 ${workers.length} 条，超过上限 ${WORKER_DECLARATIONS_MAX}：每个 worker 都是一次独立 Store 的实例化目标，条数必须收敛`,
+        )
+      }
+      const workerNames = new Set()
+      for (const [index, entry] of workers.entries()) {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+          errors.push(`workers[${index}] 条目形态非法（须为对象）: ${JSON.stringify(entry)}`)
+          continue
+        }
+        if (typeof entry.name !== 'string' || entry.name.trim() === '') {
+          errors.push(`workers[${index}] 缺非空 name：worker 名是 host-worker.submit 的寻址键`)
+        } else if (workerNames.has(entry.name)) {
+          errors.push(`workers[] 重复 name: ${entry.name}（submit 按名寻址，重名声明永远不可达）`)
+        } else {
+          workerNames.add(entry.name)
+        }
+        if (typeof entry.file !== 'string' || entry.file.trim() === '') {
+          errors.push(
+            `workers[${index}] 缺非空 file：worker wasm 文件名必须非空（相对插件包 worker/ 目录，不含路径）`,
+          )
+        } else if (
+          entry.file.includes('/') ||
+          entry.file.includes('\\') ||
+          entry.file.includes(':') ||
+          entry.file === '.' ||
+          entry.file === '..'
+        ) {
+          errors.push(
+            `workers[${index}] file="${entry.file}" 不是单一文件名：worker wasm 固定在插件包 worker/ 目录下，` +
+              'file 只写文件名、不含路径分隔符 / 盘符 / ".."（路径注入面，宿主拒绝装载）',
+          )
+        }
+        if (entry.wasmHash !== undefined && entry.wasmHash !== null && entry.wasmHash !== '') {
+          if (typeof entry.wasmHash !== 'string' || !WASM_HASH_PATTERN.test(entry.wasmHash)) {
+            errors.push(
+              `workers[${index}] wasmHash 形态非法（须为小写 64 位十六进制 SHA-256）: ${JSON.stringify(entry.wasmHash)}`,
+            )
+          } else {
+            warnings.push(
+              `workers[${index}] 的 wasmHash 由构建链注入产物 plugin.json，源清单不必手写该键（写了也不会被刷新）`,
+            )
+          }
+        }
+        if (entry.resourceOverrides !== undefined && entry.resourceOverrides !== null) {
+          if (typeof entry.resourceOverrides !== 'object' || Array.isArray(entry.resourceOverrides)) {
+            errors.push(
+              `workers[${index}] resourceOverrides 必须是对象: ${JSON.stringify(entry.resourceOverrides)}`,
+            )
+          }
+        }
+        const extraKeys = Object.keys(entry).filter((k) => !WORKER_ENTRY_KEYS.includes(k))
+        if (extraKeys.length) {
+          errors.push(
+            `workers[${index}] 含未知字段（只允许 ${WORKER_ENTRY_KEYS.join(' / ')}）: ${extraKeys.join(', ')}`,
+          )
+        }
+      }
+      // 声明了 worker 却不声明 worker:run = 产物装得进去、submit 一律被权限门拒
+      // （与 backgroundTransport / globalOverlay 同款「声明能力必须声明对应权限」）。
+      if (workers.length > 0) {
+        const declared = Array.isArray(manifest.permissions) ? manifest.permissions : []
+        if (!declared.includes('worker:run')) {
+          errors.push(
+            'workers[] 非空但 permissions 未声明 worker:run：宿主在 submit / cancel 前过权限门，' +
+              '缺声明会让每个 job 在受理阶段就被拒（worker 私属于声明插件，权限管「占用宿主线程资源」本身）',
+          )
+        }
+      }
+    }
+  }
+
   // backgroundTransport（2026-10-23 用户裁决）：运行期持有传输租约 = 应用整段
   // 运行期对外可达（端口监听 + mDNS 广播）。必须与入站权限位同声明——没有
   // ws:server / network:http 的应用既注册不出端点，也不该凭一个布尔位持续对外

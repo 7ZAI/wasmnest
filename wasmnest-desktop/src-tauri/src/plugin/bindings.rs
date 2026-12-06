@@ -220,8 +220,9 @@ mod tests {
         assert_eq!(
             worlds,
             vec!["desktop-compat", "plugin", "plugin-auth-policy", "plugin-binary",
-                "plugin-system", "plugin-task", "plugin-ws"],
-            "worlds 漂移：桌面 7 个 world 是合成 package 的完整面（desktop-compat = file-transfer 单产物的移动宿主桩绑定面，binding-only）"
+                "plugin-system", "plugin-task", "plugin-worker", "plugin-ws"],
+            "worlds 漂移：桌面 8 个 world 是合成 package 的完整面（desktop-compat = file-transfer 单产物的移动宿主桩绑定面，\
+             plugin-worker = events-worker 的 SDK 绑定面，两者皆 binding-only、宿主不实例化）"
         );
 
         // 包表自洽（同名包不得双版本）；顺带保证每个 caps 分片都可读。

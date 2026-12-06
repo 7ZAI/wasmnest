@@ -42,6 +42,8 @@ pub mod timer;
 /// 内网穿透通道（`host-tunnel`，T06）
 pub mod tunnel;
 pub mod ws;
+/// 内嵌 worker 调度（`host-worker`）：提交 / 取消插件自持的即用即弃计算 wasm
+pub mod worker;
 
 pub use app::HostApp;
 pub use auth::HostAuth;
@@ -75,6 +77,7 @@ pub use ws::{
     ws_event_topic, HostWebsocket, WS_CLIENT_CONNECT, WS_CLIENT_DISCONNECT, WS_CLOSE, WS_ERROR,
     WS_OPEN,
 };
+pub use worker::HostWorker;
 
 /// 宿主调用错误
 ///

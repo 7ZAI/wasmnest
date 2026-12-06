@@ -21,7 +21,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import {
   WASM_HASH_PATTERN,
   injectWasmHash,
@@ -51,7 +51,9 @@ function scaffold(
   mkdirSync(cwd, { recursive: true })
   writeFileSync(join(cwd, 'plugin.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf-8')
   for (const [name, bytes] of Object.entries(wasmFiles)) {
-    writeFileSync(join(cwd, name), bytes)
+    const target = join(cwd, name)
+    mkdirSync(dirname(target), { recursive: true })
+    writeFileSync(target, bytes)
   }
   return cwd
 }
@@ -260,5 +262,106 @@ describe('verifyWasmHash · C-W8 分发链复核四态', () => {
 describe('sha256Hex · C-W9 与宿主下载端同一向量', () => {
   it('C-W9 与宿主 downloader.rs 断言同一条已知答案向量', () => {
     expect(sha256Hex(WASM_BYTES)).toBe(WASM_BYTES_SHA256)
+  })
+})
+// ==================== workers（内嵌 worker wasm） ====================
+
+interface WorkerManifestView {
+  wasmHash?: string
+  workers: Array<{ name: string; wasmHash?: string }>
+}
+
+/** 带两条 worker 声明的清单；worker 产物放 `worker/<file>` */
+function workersManifest(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return baseManifest({
+    workers: [
+      { name: 'outline', file: 'outline.wasm' },
+      { name: 'second', file: 'second.wasm' },
+    ],
+    permissions: ['worker:run'],
+    ...overrides,
+  })
+}
+
+/** 主 wasm + 两条 worker 的完整产物目录（second 复用主 wasm 字节以便有已知向量） */
+function workerScaffold(): string {
+  return scaffold(workersManifest(), {
+    'test_plugin.wasm': WASM_BYTES,
+    'worker/outline.wasm': Buffer.from([0x00]),
+    'worker/second.wasm': WASM_BYTES,
+  })
+}
+
+describe('injectWasmHash · workers 内嵌 wasm', () => {
+  it('主 wasm 与每个 worker 同轮注入摘要（逐条按 worker/<file> 现算）', () => {
+    const dir = workerScaffold()
+    const result = injectWasmHash(dir)
+    const manifest = readManifest() as unknown as WorkerManifestView
+
+    expect(result.reason).toBe('written')
+    expect(manifest.wasmHash).toBe(WASM_BYTES_SHA256)
+    expect(manifest.workers[0].wasmHash).toBe(ZERO_SHA256)
+    expect(manifest.workers[1].wasmHash).toBe(WASM_BYTES_SHA256)
+  })
+
+  it('主 wasm 与 worker 摘要都最新时再注入不落盘（幂等 reason=unchanged）', () => {
+    const dir = workerScaffold()
+    injectWasmHash(dir)
+    const after = readManifestRaw()
+
+    expect(injectWasmHash(dir).reason).toBe('unchanged')
+    expect(readManifestRaw()).toBe(after)
+  })
+
+  it('声明 worker 但产物缺 worker/<file> → 抛错点名文件且不半写清单', () => {
+    const dir = scaffold(workersManifest(), {
+      'test_plugin.wasm': WASM_BYTES,
+      'worker/outline.wasm': Buffer.from([0x00]),
+    })
+
+    expect(() => injectWasmHash(dir)).toThrowError(/worker\/second\.wasm/)
+    expect((readManifest() as unknown as WorkerManifestView).wasmHash).toBeUndefined()
+  })
+
+  it('worker file 含路径分隔符 / 盘符 / ".." → 抛错（路径注入面）', () => {
+    for (const file of ['../evil.wasm', 'a/b.wasm', 'C:\\evil.wasm', '.', '..']) {
+      const dir = scaffold(
+        baseManifest({
+          workers: [{ name: 'evil', file }],
+          permissions: ['worker:run'],
+        }),
+      )
+      expect(() => injectWasmHash(dir), `file=${file} 必须被拒`).toThrowError(/不是单一文件名/)
+    }
+  })
+
+  it('verifyWasmHash 覆盖 workers：字节失配点名 worker 条目', () => {
+    const dir = workerScaffold()
+    injectWasmHash(dir)
+    writeFileSync(join(dir, 'worker/outline.wasm'), Buffer.from([0x01]))
+
+    const res = verifyWasmHash(dir)
+    expect(res.ok).toBe(false)
+    expect(String(res.error)).toContain('workers[outline]')
+    expect(String(res.error)).toContain('worker/outline.wasm')
+  })
+
+  it('verifyWasmHash 缺 worker 摘要即红（不放过未注入的产物）', () => {
+    const dir = scaffold(
+      baseManifest({
+        wasmHash: WASM_BYTES_SHA256,
+        workers: [{ name: 'outline', file: 'outline.wasm' }],
+        permissions: ['worker:run'],
+      }),
+      {
+        'test_plugin.wasm': WASM_BYTES,
+        'worker/outline.wasm': Buffer.from([0x00]),
+      },
+    )
+
+    const res = verifyWasmHash(dir)
+    expect(res.ok).toBe(false)
+    expect(String(res.error)).toContain('workers[outline]')
+    expect(String(res.error)).toContain('缺少 wasmHash')
   })
 })

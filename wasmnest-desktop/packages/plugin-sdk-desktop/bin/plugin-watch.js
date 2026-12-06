@@ -25,7 +25,7 @@ import { basename, join, resolve } from 'node:path'
 // 摘要注入实现——此前本文件漏了这一行 import，dev 期每次前端重建都在复制链最后一步
 // 抛 `ReferenceError: injectWasmHash is not defined`，把已注入的 wasmHash 又抹掉。
 // P1：本文件收进 SDK 后与 wasm-hash.js 同目录，按同目录导入（发布包内自包含）。
-import { injectWasmHash, sha256Hex, wasmFileName } from './wasm-hash.js'
+import { injectWasmHash, sha256Hex, wasmFileName, workerWasmPath } from './wasm-hash.js'
 
 /** dist 写入事件防抖间隔（vite 重建会连续触发多次文件事件） */
 const COPY_DEBOUNCE_MS = 500
@@ -76,7 +76,8 @@ export function copyIfChanged(src, dest) {
 }
 
 /**
- * 计算产物目录应得的 `plugin.json` 文本：源清单 + 由产物 wasm 现算的 `wasmHash`。
+ * 计算产物目录应得的 `plugin.json` 文本：源清单 + 由产物 wasm 现算的 `wasmHash`
+ * （主 wasm 与全部 `workers[]` 条目）。
  *
  * 为什么不能直接 `copyIfChanged(源, 产物)`：源清单按设计**不带** `wasmHash`
  * （见 wasm-hash.js 头注释「只写产物」），而产物清单带。两者字节永远不相等，
@@ -85,10 +86,13 @@ export function copyIfChanged(src, dest) {
  * watch 看到变化就重启整个 app：窗口先出现、消失、再出现。
  *
  * 这里先把「源清单 + 产物 wasm 摘要」拼成 injectWasmHash 会写出的最终文本再比较，
- * 只有除 `wasmHash` 外的内容真的变了才落盘。
+ * 只有除摘要外的内容真的变了才落盘。**赋值顺序必须与 injectWasmHash 一致**（主
+ * wasm 先、workers 逐条后）：JSON.stringify 保留键序，新增键按首次赋值的位置落位，
+ * 两边顺序不同就会写出字节不同但语义相同的清单，watch 于是每轮都判「需要复制」。
  *
- * 返回 null = 无法预计算（清单非法 / 声明了 rustLibrary 但产物缺 wasm）——交给
- * 原有复制 + `injectWasmHash` 流程按既有 fail-visible 语义处理。
+ * 返回 null = 无法预计算（清单非法 / 声明了 rustLibrary 但产物缺 wasm / 声明了
+ * worker 但产物缺 `worker/<file>`）——交给原有复制 + `injectWasmHash` 流程按既有
+ * fail-visible 语义处理。
  */
 export function expectedArtifactManifest(sourcePath, artifactDir) {
   let sourceText
@@ -99,12 +103,31 @@ export function expectedArtifactManifest(sourcePath, artifactDir) {
   } catch {
     return null
   }
+
   const wasmFile = wasmFileName(manifest)
-  // 纯前端插件没有 wasmHash 可注入：预期内容就是源文件原文（保持与旧行为一致）
-  if (!wasmFile) return sourceText
-  const wasmPath = join(artifactDir, wasmFile)
-  if (!existsSync(wasmPath)) return null
-  manifest.wasmHash = sha256Hex(readFileSync(wasmPath))
+  const workers = Array.isArray(manifest.workers) ? manifest.workers : []
+  // 纯前端插件没有 wasmHash 可注入、也不该声明 worker：预期内容就是源文件原文
+  // （保持与旧行为一致，不重新序列化——源清单的缩进 / 键序原样保留）
+  if (!wasmFile && workers.length === 0) return sourceText
+
+  if (wasmFile) {
+    const wasmPath = join(artifactDir, wasmFile)
+    if (!existsSync(wasmPath)) return null
+    manifest.wasmHash = sha256Hex(readFileSync(wasmPath))
+  }
+
+  for (const entry of workers) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null
+    let workerPath
+    try {
+      workerPath = workerWasmPath(artifactDir, entry.file)
+    } catch {
+      return null
+    }
+    if (!existsSync(workerPath)) return null
+    entry.wasmHash = sha256Hex(readFileSync(workerPath))
+  }
+
   // 必须与 injectWasmHash 的写盘格式逐字一致（2 空格缩进 + 末尾换行）
   return `${JSON.stringify(manifest, null, 2)}\n`
 }

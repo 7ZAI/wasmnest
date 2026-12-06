@@ -392,7 +392,10 @@ function bedcodeBuildFixture() {
     [
       'export const WASM_TARGET = "wasm32-wasip2-unknown-unknown"',
       'export const WASM_TARGET_DIR = "rust/target"',
+      'export const WORKER_WASM_TARGET = "wasm32-wasip2"',
+      'export const WORKER_RUSTUP_TOOLCHAIN = "stable"',
       'export function wasip3CargoEnv() { return process.env }',
+      'export function workerCargoEnv() { return process.env }',
       '',
     ].join('\n'),
   )
@@ -412,11 +415,13 @@ function bedcodeBuildFixture() {
     join(fx, 'apps', 'bedcode', 'desktop', 'plugin.json'),
     `${JSON.stringify({ id: 'com.wasmnest.bedcode', name: 'BedCode', rustLibrary: 'bedcode_plugin_terminal_session' }, null, 2)}\n`,
   )
-  // 产物目录预置 wasm：--frontend-only 的语义 = 复用上一份 wasm
+  // 产物目录预置 wasm：--frontend-only 的语义 = 复用上一份 wasm（主 wasm 与 worker 各一份）
   const outDir = join(fx, 'out')
   const resDir = join(outDir, 'com.wasmnest.bedcode')
   mkdirSync(resDir, { recursive: true })
   writeFileSync(join(resDir, 'bedcode_plugin_terminal_session.wasm'), 'wasm-bytes')
+  mkdirSync(join(resDir, 'worker'), { recursive: true })
+  writeFileSync(join(resDir, 'worker', 'outline.wasm'), 'worker-wasm-bytes')
 
   // 假工具链：npx vite build → 记账 + 产出 dist/index.js；cargo → 记账
   const fakeBin = join(fx, 'fakebin')

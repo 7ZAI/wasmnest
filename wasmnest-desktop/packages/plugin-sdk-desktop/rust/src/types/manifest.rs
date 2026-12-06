@@ -126,6 +126,21 @@ pub struct PluginManifest {
     /// 缺省 None = 完全继承内核配置（现有插件零迁移）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resource_overrides: Option<ResourceOverrides>,
+    /// 内嵌 worker 声明（manifest `workers` 数组）
+    ///
+    /// 每项是一个**即用即弃纯计算 wasm 子资源**：wasm 放插件包 `worker/` 目录，
+    /// 主插件经 `host-worker.submit` 调用（[`crate::host::HostWorker`]），终态经
+    /// 可选导出 `events-worker` 回调（[`crate::wasm::WasmPlugin::on_worker_event`]）。
+    /// worker **私属于声明插件**，不可跨插件 submit。
+    ///
+    /// 宿主在**加载期**做结构校验（`name` 在同一清单内唯一 / `file` 是单一文件名 /
+    /// 条数 ≤ 8）与文件存在性校验，`wasmHash` 在**安装入口**比对（与主 `wasmHash`
+    /// 同一处）。缺省空数组 = 不声明 worker（既有插件零迁移）。
+    ///
+    /// 声明与插件实例同生命周期：激活时登记进调度器、停用时撤销；撤销会把该插件
+    /// 在途 job 标为「取消且不再投递」（实例被替换后没有消费方）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub workers: Vec<WorkerDecl>,
     /// 单插件在册 `host-pty` 句柄数上限声明（会话引擎下沉 P1 / H1）
     ///
     /// 缺省 `None` = 取内核默认 `PLUGIN_PTY_MAX_SESSIONS_PER_PLUGIN`（8 条，迁移前
@@ -227,6 +242,35 @@ pub struct ResourceOverrides {
     pub max_memories: Option<usize>,
     /// 单 Store 表数量上限；None = 继承
     pub max_tables: Option<usize>,
+}
+
+/// 内嵌 worker 声明条目（manifest `workers` 数组元素）
+///
+/// worker 与主插件是**两种组件形状**：主插件要宿主 import + 3 必选导出，worker
+/// 零宿主 import（仅 WASI 内建）、唯一导出是 `worker.run: func(input: string) -> string`
+/// （JSON in/out）。失败通道 = trap（该接口无 `result`，这是刻意的）：正常返回即
+/// 「本 job 成功」，job 级失败用 trap 表达，宿主统一归入终态 `failed` 的 `error`。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkerDecl {
+    /// worker 名（`host-worker.submit(worker)` 的寻址键；同一清单内唯一，加载期校验）
+    pub name: String,
+    /// worker wasm 文件名（**不含路径**，相对插件包 `worker/` 目录；存在性加载期校验）
+    ///
+    /// 宿主拒绝任何路径形状（分隔符 / 盘符 / `..`）——worker 固定在 `worker/` 下，
+    /// 允许路径就是给声明一个逃出插件包目录的面。
+    pub file: String,
+    /// worker wasm 内容 SHA-256（小写十六进制；缺省空串 = 不校验，语义与主
+    /// [`PluginManifest::wasm_hash`] 一致）
+    ///
+    /// 校验落点与主 `wasmHash` 相同：安装入口读盘比对；装载入口只保文件存在性，
+    /// 不重复算摘要。
+    #[serde(default)]
+    pub wasm_hash: String,
+    /// 单 worker 资源覆盖请求（缺省继承缺省档：内存 64 MiB、燃料与主插件同基数；
+    /// 六字段可逐 worker 覆盖，与主插件 `resourceOverrides` 同形）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource_overrides: Option<ResourceOverrides>,
 }
 
 /// 插件配置声明

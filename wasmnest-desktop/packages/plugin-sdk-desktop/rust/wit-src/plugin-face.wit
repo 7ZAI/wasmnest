@@ -133,7 +133,7 @@ package wasmnest:plugin@0.1.0;
 ///   minor bump `0.1.0 → 0.2.0`（WIT 包 semver，ADR 0051 D4；整数 ABI 已退役，
 ///   本文件保留的 vNN 号是历史台账，不再递增）**——功能级交集统一：
 ///   ① 桌面 `host-events-desktop`（notify）整 interface 退役——`notify` 本体
-///   进双端共享契约 `wasmnest-notify-engine/wit/notify.wit` 的 `host-notify`
+///   进双端共享契约 `wasmnest-os-contract/wit/notify.wit` 的 `host-notify`
 ///   （签名统一为 `notify(title, body, options-json)`，桌面静默忽略不支持的
 ///   vibrate/sound）
 ///   ② 桌面 `host-platform-desktop.pick-folders` 退役——与 core
@@ -311,6 +311,19 @@ world plugin-ws {
 /// 动态探测命中）。
 world plugin-task {
     export events-task;
+}
+/// events-worker 绑定专用 world（**仅 SDK 绑定用，宿主不实例化它**）——同
+/// plugin-binary / plugin-ws / plugin-task：宿主对 `plugin` world 的导出全部按
+/// 必选实例化，未导出 `events-worker` 的插件不能因此加载失败，故该接口不声明进
+/// `plugin` world；宿主改为实例化后动态探测。本 world 让 SDK 生成 events-worker
+/// 的 guest 绑定（Guest trait + export!），使 `wasm_entry!` 能无条件导出默认实现
+/// （空实现亦可被宿主动态探测命中）。
+///
+/// 终态回调只收**终态**一条（无排队 / 运行中过程事件），事件 JSON 直载输出——
+/// 没有可回查的快照，所以宿主侧队列满载是**背压阻塞**而非丢弃（丢弃即结果永久
+/// 丢失）。不导出本接口的插件照常 `submit`，只是终态事件无消费方。
+world plugin-worker {
+    export events-worker;
 }
 /// v17：auth-policy 绑定专用 world（**仅 SDK 绑定用，宿主不实例化它**）——同 plugin-binary
 ///

@@ -99,6 +99,11 @@ const RUST_PERMISSION_RULES = [
   { re: /\bplugin_db_\w+\b/, perm: 'storage' },
   // 运行监控（WIT `host-metrics.snapshot`）：只读、全局可见（一次授权看全部插件）
   { re: /\bmetrics_snapshot\b/, perm: 'metrics:read' },
+  // 内嵌 worker 调度（WIT `host-worker`）：`submit` / `cancel` 同挂一个权限位。
+  // 扫描键取 `host_worker::` 模块限定调用与 `HostWorker` trait 名——trait 方法名
+  // `submit` / `cancel` 太常见（`.submit(` 满仓库都是），按方法名扫会把权限位
+  // 注入到根本不用 worker 的插件上；这两个键只在真要用 worker 时才出现。
+  { re: /\b(host_worker::(submit|cancel)|HostWorker)\b/, perm: 'worker:run' },
   // 内网穿透（T06）：服务端 / 客户端分域；`configure` / `status` 是共用面
   // （任一权限即可），不单独推导，避免给应用注入它没声明的位。
   { re: /\btunnel_(expose|unexpose|issue_pairing_ticket)\b/, perm: 'tunnel:serve' },

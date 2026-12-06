@@ -180,6 +180,26 @@ pub trait WasmPlugin: Send + Sync + 'static {
         Ok(())
     }
 
+    /// 接收内嵌 worker 的终态事件（可选，默认忽略）
+    ///
+    /// 由宿主 host-worker 分发：`submit` 受理的每个 job 在终态时**恰好**投递一条
+    /// （无排队 / 运行中过程事件），`event_json` 为 camelCase：
+    /// `{ jobId, state: "succeeded"|"failed"|"canceled", output?, error? }`
+    /// ——`output` 仅 `succeeded` 携带（worker 的 `run` 返回值），`error` 仅
+    /// `failed` 携带（guest trap / 燃料耗尽 / 内存超限 / 产物违规等 job 级失败）。
+    /// 无返回值（观察型回调，同 `on_task_event`）：处理失败经 host-log 记录。
+    ///
+    /// **重入纪律（红线）**：本回调由宿主单线程串行投递（与其他宿主→插件导出
+    /// 调用共用同一把实例锁）；**禁止在 guest 调用栈内同步等待自己 job 的终态**
+    /// ——worker 不提供宿主侧 join 原语，等待只会把事件投递排在本次调用之后直到
+    /// 燃料耗尽 trap。终态消费只能在事件回调 / 后续空闲调用里做。
+    ///
+    /// 事件直载输出、宿主不缓存，故宿主侧回调队列满载是**背压阻塞**（完成线程
+    /// 等待，消费即放行）而非丢弃——丢弃即结果永久丢失。
+    fn on_worker_event(_event_json: &str) -> anyhow::Result<()> {
+        Ok(())
+    }
+
     /// 认证策略导出实现（v17，可选，默认**拒绝**）
     ///
     /// `auth-policy` 能力导出（`verify-device-token`，票 12 C3）：宿主 server
@@ -617,6 +637,20 @@ macro_rules! wasm_entry {
             }
         }
 
+        // ==================== events-worker（可选导出，宿主动态探测） ====================
+
+        impl $crate::wasm_worker::exports::wasmnest::plugin::events_worker::Guest for $plugin_type {
+            /// 内嵌 worker 终态回调（event-json 为 camelCase，见
+            /// [`WasmPlugin::on_worker_event`]）：无返回值（观察型回调）；处理失败经
+            /// host-log 记录，宿主仅 trap 时 error! 并计数，不影响 job 执行与其余投递
+            fn on_worker_event(event_json: String) {
+                if let Err(e) = <$plugin_type as $crate::wasm::WasmPlugin>::on_worker_event(&event_json) {
+                    let host = $crate::wasm_host::WasmHost;
+                    $crate::host::HostLog::log_warn(&host, &format!("on_worker_event failed: {}", e));
+                }
+            }
+        }
+
         // ==================== 组件导出 ====================
 
         // 生成 #[no_mangle] 导出函数（command/lifecycle/... 全部 5 组接口的 cabi 导出）。
@@ -631,5 +665,7 @@ macro_rules! wasm_entry {
         $crate::wasm_auth_policy::export!($plugin_type);
         // v20：events-task 可选导出的 cabi 导出（宿主动态探测，非 world 必选）
         $crate::wasm_task::export!($plugin_type);
+        // events-worker 可选导出的 cabi 导出（宿主动态探测，非 world 必选）
+        $crate::wasm_worker::export!($plugin_type);
     };
 }

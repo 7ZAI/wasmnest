@@ -12,7 +12,7 @@
   "contract": {
     "package": "wasmnest:plugin",
     "version": "0.1.0",
-    "witSha256": "ea753c7b062afbfc20f2793fed1925cbfc8d4003badbcfd4aa4a833dd592348c",
+    "witSha256": "e24068bd71901eaa5cecbfd6af6243177535bbeaa3badec65255d6c084437cf6",
     "packages": {
       "wasmnest:plugin": "0.1.0",
       "wasmnest:pty": "0.0.1",
