@@ -55,7 +55,10 @@ const PRODUCTION_MARKER_FILES = [
   projectPath('servers', 'net-config', 'desktop', 'rust/src/model.rs'),
   projectPath('servers', 'net-config', 'desktop', 'src/i18n/en.ts'),
   projectPath('servers', 'net-config', 'desktop', 'src/i18n/zh-CN.ts'),
-  projectPath('servers', 'net-config', 'desktop', 'src/relay/relayImport.ts'),
+  // net-config 的 relay 校验逻辑下沉到 shared（desktop 侧 relayImport.ts 只剩 re-export，
+  // 不再持字面）；移动侧分享解析新增一处字面副本
+  projectPath('servers', 'net-config', 'shared', 'relay', 'relayImport.ts'),
+  projectPath('servers', 'net-config', 'mobile', 'src/relay', 'relayShare.ts'),
 ]
 
 /** 声明标记常量的文件（L2 取值一致） */
@@ -70,7 +73,7 @@ const MARKER_CONST_FILES = [
 const MAX_ADDR_FILES = [
   appPath('bedcode', 'desktop', 'rust/src/tunnel.rs'),
   projectPath('servers', 'net-config', 'desktop', 'rust/src/model.rs'),
-  projectPath('servers', 'net-config', 'desktop', 'src/relay/relayImport.ts'),
+  projectPath('servers', 'net-config', 'shared', 'relay', 'relayImport.ts'),
 ]
 
 /** relay 端点形状校验的两处实现（L2 判据同形） */

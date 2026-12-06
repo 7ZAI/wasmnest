@@ -474,6 +474,15 @@ jobs:
           pnpm --dir wasmnest-mobile/packages/plugin-sdk-mobile install --frozen-lockfile
           pnpm --dir wasmnest-mobile/packages/plugin-sdk-mobile run build
 
+      # 应用仓根 workspace 只承载仓级编排 / lint 工具链，但它是各应用 vite 配置的
+      # **隐式依赖**：应用 vite.config.ts 直接 import 应用仓 `scripts/lib/i18n-precompile.mjs`，
+      # 该模块 import `@intlify/bundle-utils`——只声明在应用仓根 package.json。
+      # 只装单工程依赖时此包不在解析路径上，vite 配置一加载就 ERR_MODULE_NOT_FOUND，
+      # plugins:build 在首个插件秒退（rust-full 双端同因）。口径同应用仓 ci.yml 的
+      # 「安装应用仓根依赖 → 逐工程安装」顺序。
+      - name: 安装应用仓根依赖（各应用 vite 配置共用的仓级工具链）
+        run: pnpm --dir ../wasmnest-apps install --frozen-lockfile
+
       # 每个应用工程是独立 workspace，逐一安装（口径同应用仓 ci.yml）
       - name: 安装应用工程依赖（desktop）
         if: matrix.end == 'desktop'
@@ -500,6 +509,7 @@ jobs:
             (cd "$dir" && pnpm install --frozen-lockfile)
             echo "::endgroup::"
           done
+
 
       # 桌面一般应用走 wasm32-wasip3（pinned nightly 单一事实源 =
       # scripts/wasip3-toolchain.sh；CI 直连官方 rustup 源，不用脚本默认的 USTC 镜像）。

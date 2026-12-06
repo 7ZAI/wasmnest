@@ -180,7 +180,14 @@ describe('usePeerDevices orchestration (self-built cache)', () => {
     expect(status).toBe('connected')
     expect(env.calls).toContainEqual({
       id: 'file-transfer.dial-peer',
-      args: { endpoint: { nodeId: NODE_A, addr: '192.168.1.10', port: 47821 } },
+      args: {
+        endpoint: {
+          nodeId: NODE_A,
+          addr: '192.168.1.10',
+          port: 47821,
+          addrs: ['/ip4/192.168.1.10/tcp/47821'],
+        },
+      },
     })
     expect(dev.rows.value[0]?.status).toBe('connected')
   })
@@ -304,7 +311,12 @@ describe('usePeerDevices orchestration (self-built cache)', () => {
     expect(
       env.calls.find((c) => c.id === 'file-transfer.remember-peer-endpoint')!.args,
     ).toEqual({
-      endpoint: { nodeId: NODE_A, addr: '192.168.1.10', port: 47821 },
+      endpoint: {
+        nodeId: NODE_A,
+        addr: '192.168.1.10',
+        port: 47821,
+        addrs: ['/ip4/192.168.1.10/tcp/47821'],
+      },
     })
   })
 
@@ -393,7 +405,14 @@ describe('usePeerDevices orchestration (self-built cache)', () => {
     expect(await dev.connect(NODE_A)).toBe('connected')
     expect(env.calls).toContainEqual({
       id: 'file-transfer.dial-peer',
-      args: { endpoint: { nodeId: NODE_A, addr: '10.62.87.97', port: 47821 } },
+      args: {
+        endpoint: {
+          nodeId: NODE_A,
+          addr: '10.62.87.97',
+          port: 47821,
+          addrs: ['/ip4/10.62.87.97/tcp/47821'],
+        },
+      },
     })
   })
 })

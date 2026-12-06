@@ -134,6 +134,9 @@ jobs:
           - target: x86_64-pc-windows-msvc
             os: windows-latest
             bundles: nsis
+            # Windows 短 CARGO_TARGET_DIR：全量 wasmtime 依赖图的 rustc 调用约 35KB，
+            # 超 CreateProcess 32767 字符上限（os error 206）；短路径把命令行压回限内。
+            cargo_target_dir: C:\tw
     steps:
       - name: 检出平台仓
         uses: actions/checkout@v4
@@ -162,14 +165,18 @@ jobs:
           fi
           echo "PRODUCT=$product" >> "$GITHUB_ENV"
 
-      - name: 安装 Linux 宿主系统依赖（WebKitGTK / AppImage 打包工具）
+      - name: 安装 Linux 宿主系统依赖（WebKitGTK / AppImage 打包工具 / audio·STT 构建链）
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y \
             libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev \
             libappindicator3-dev librsvg2-dev patchelf libfuse2 file \
-            libsoup-3.0-dev libssl-dev pkg-config libgtk-3-dev build-essential
+            libsoup-3.0-dev libssl-dev pkg-config libgtk-3-dev build-essential \
+            libasound2-dev libclang-dev cmake
+          # audio-engine 的 backend-cpal（alsa.pc）与 stt-engine 的 backend-whisper
+          # （bindgen → libclang，whisper.cpp → cmake）是 0.0.3 起桌面宿主的构建依赖，
+          # 和 test.yml rust-check 作业同一口径。
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -270,6 +277,7 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
           BUNDLES: ${{ matrix.bundles }}
+          MATRIX_CARGO_TARGET_DIR: ${{ matrix.cargo_target_dir }}
           WIN_THUMBPRINT: ${{ steps.wincert.outputs.thumbprint }}
           UNSIGNED: ${{ inputs.unsigned }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -280,6 +288,26 @@ jobs:
           set -euo pipefail
           if [ "$UNSIGNED" = "true" ]; then
             echo "::warning::unsigned=true：跳过签名，产物不可用于发布"
+          fi
+          # Windows：先构建 rustc 响应文件包装器（大依赖 crate 命令行超 CreateProcess 上限，
+          # os error 206；包装器超阈值时转 @响应文件 拉起，见 crate 头注。.mjs 无法被
+          # Windows CreateProcess 直接执行，必须 exe 形态，故现场 cargo build。
+          # 顺序要紧：须在导出 CARGO_TARGET_DIR 之前构建，否则产物落进短 target 目录
+          if [ "$TARGET" = "x86_64-pc-windows-msvc" ]; then
+            cargo build --release --manifest-path "$GITHUB_WORKSPACE/wasmnest/scripts/rustc-respfile-wrapper/Cargo.toml"
+            WRAPPER_EXE="$GITHUB_WORKSPACE/wasmnest/scripts/rustc-respfile-wrapper/target/release/rustc-respfile-wrapper.exe"
+            [ -f "$WRAPPER_EXE" ] || { echo "::error::包装器构建产物缺失: $WRAPPER_EXE"; exit 1; }
+          fi
+          # Windows：注入短 CARGO_TARGET_DIR（见 matrix 注释）；Linux 不设，保持仓内默认布局
+          if [ -n "${MATRIX_CARGO_TARGET_DIR:-}" ]; then
+            export CARGO_TARGET_DIR="$MATRIX_CARGO_TARGET_DIR"
+          fi
+          # Windows：包装器就位后设 RUSTC_WRAPPER（须在 CARGO_TARGET_DIR 之后，避免被其干扰）
+          # RUSTC_WRAPPER_INNER=none：sccache 收到 @响应文件后会展开参数再拼长命令行，
+          # 仍撞 CreateProcess 上限（v0.0.2 发布实测 os error 206），故直调 rustc。
+          if [ -n "${WRAPPER_EXE:-}" ]; then
+            export RUSTC_WRAPPER="$WRAPPER_EXE"
+            export RUSTC_WRAPPER_INNER=none
           fi
           cfg="{\"version\":\"${PRODUCT}\""
           if [ -n "${WIN_THUMBPRINT:-}" ]; then
@@ -294,9 +322,12 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
           BUNDLES: ${{ matrix.bundles }}
+          MATRIX_CARGO_TARGET_DIR: ${{ matrix.cargo_target_dir }}
         run: |
           set -euo pipefail
-          base="wasmnest-desktop/src-tauri/target/${TARGET}/release/bundle"
+          # cwd = wasmnest（defaults.run.working-directory）；Windows 用短绝对路径，Linux 用仓内默认
+          target_dir="${MATRIX_CARGO_TARGET_DIR:-wasmnest-desktop/src-tauri/target}"
+          base="$target_dir/${TARGET}/release/bundle"
           for kind in ${BUNDLES//,/ }; do
             [ -d "$base/$kind" ] || { echo "::error::缺产物目录 $base/$kind"; exit 1; }
             ls -1 "$base/$kind"
@@ -312,9 +343,9 @@ jobs:
           # WasmNest.AppDir/ 解包树（几十 MB 的 usr/lib 依赖），会把 artifact 吹大且
           # 让后续摊平步骤撞名。.sig 必须一起传：latest.json 的 signature 取自它。
           path: |
-            wasmnest/wasmnest-desktop/src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*.exe*
-            wasmnest/wasmnest-desktop/src-tauri/target/${{ matrix.target }}/release/bundle/deb/*.deb*
-            wasmnest/wasmnest-desktop/src-tauri/target/${{ matrix.target }}/release/bundle/appimage/*.AppImage*
+            ${{ matrix.cargo_target_dir || 'wasmnest/wasmnest-desktop/src-tauri/target' }}/${{ matrix.target }}/release/bundle/nsis/*.exe*
+            ${{ matrix.cargo_target_dir || 'wasmnest/wasmnest-desktop/src-tauri/target' }}/${{ matrix.target }}/release/bundle/deb/*.deb*
+            ${{ matrix.cargo_target_dir || 'wasmnest/wasmnest-desktop/src-tauri/target' }}/${{ matrix.target }}/release/bundle/appimage/*.AppImage*
           if-no-files-found: error
 
   # ------------------- 3) Android APK（移动插件随构建现场产出，见文件头注释）
