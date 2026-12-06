@@ -319,6 +319,27 @@ describe('能力诚实口径', () => {
     expect(cmds.pluginInstallFromFile).toHaveBeenCalledWith('/sdcard/app.zip', false, false)
   })
 
+  it('should_installRelayedLocalPath_when_pickerReturnsAndroidContentUri', async () => {
+    const pickedUri =
+      'content://com.android.providers.downloads.documents/document/msf%3A42'
+    const relayedPath =
+      '/data/user/0/com.wasmnest.mobile/cache/wasmnest_uploads/wasmnest-package-1.zip'
+    vi.mocked(dialogOpen).mockResolvedValueOnce(pickedUri)
+    vi.mocked(cmds.pluginPeekAppPackage).mockResolvedValueOnce({
+      path: relayedPath,
+      pluginId: 'com.test.picked',
+      hasRetainedData: false,
+      installed: false,
+    })
+    const source = createPluginAppSource()
+
+    // 回归（2026-12-06 真机）：Android 选择器返回 content:// URI，Rust 不能按
+    // 路径直读；预读已把包中转落 cache，安装必须用 peek.path 而不是原始 URI。
+    await expect(source.installFromLocalPackage?.()).resolves.toBe('installed-id')
+    expect(cmds.pluginPeekAppPackage).toHaveBeenCalledWith(pickedUri)
+    expect(cmds.pluginInstallFromFile).toHaveBeenCalledWith(relayedPath, false, false)
+  })
+
   it('should_askBeforeInstalling_when_freshInstallHasRetainedData', async () => {
     vi.mocked(dialogOpen).mockResolvedValueOnce('/sdcard/app.zip')
     vi.mocked(cmds.pluginPeekAppPackage).mockResolvedValueOnce({

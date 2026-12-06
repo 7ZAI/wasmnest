@@ -40,6 +40,7 @@ use crate::plugin::manager::PluginManager;
 use crate::plugin::types::{MobilePluginInfo, MobileShellPluginInfo};
 use crate::Result;
 use serde_json::Value;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::Manager;
 use wasmnest_wasm_core::security::frontend_channel::FrontendChannelRegistry;
@@ -112,6 +113,167 @@ fn require_host_surface(
     channel
         .require_host_identity(webview_label, credential, command)
         .map_err(|_| crate::AppError::Plugin(denial.to_string()))
+}
+
+// ==================== 应用包落地（Android SAF） ====================
+
+/// Android 文件选择器返回 `content://` URI，Rust 不能按路径直读。
+/// 经 SAF 中转复制到应用私有 cache 后返回本机可读路径；非 content URI 原样返回。
+struct MaterializedPackage {
+    path: PathBuf,
+    /// true = 本次生成的中转副本（预读失败 / 安装结束后须删除）
+    relay_copy: bool,
+}
+
+/// 中转副本落点（与 Kotlin `SafTransferPlugin.STAGING_DIR` 逐字一致）
+const SAF_PACKAGE_STAGING_DIR: &str = "wasmnest_uploads";
+/// 中转副本文件名前缀：只清理本命令生成的安装包，不碰文件传输 staging 产物
+const SAF_PACKAGE_FILE_PREFIX: &str = "wasmnest-package-";
+/// 中转复制超时：SAF provider 卡住时预读 / 安装命令必须有界失败，不能永久 pending
+const SAF_PACKAGE_COPY_TIMEOUT_SECS: u64 = 60;
+
+/// 把 `content://` 选择结果复制到 cache；已是本地路径则原样返回。
+async fn materialize_package_path(app_handle: &tauri::AppHandle, path: &str) -> Result<MaterializedPackage> {
+    let local = PathBuf::from(path);
+    if local.exists() || !path.starts_with("content://") {
+        return Ok(MaterializedPackage {
+            path: local,
+            relay_copy: false,
+        });
+    }
+
+    let saf = app_handle.state::<crate::plugin::saf_io::SafIoState>();
+    let dest_name = format!("{}{}.zip", SAF_PACKAGE_FILE_PREFIX, uuid::Uuid::new_v4());
+    let handle = saf
+        .read_to_cache(path, &dest_name)
+        .map_err(|e| crate::AppError::Plugin(format!("Failed to import plugin package: {}", e)))?;
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(SAF_PACKAGE_COPY_TIMEOUT_SECS);
+    loop {
+        let status = saf
+            .copy_status(&handle.copy_id)
+            .map_err(|e| crate::AppError::Plugin(format!("Failed to poll plugin package import: {}", e)))?;
+        if status.finished {
+            if status.cancelled {
+                return Err(crate::AppError::Plugin("Plugin package import cancelled".to_string()));
+            }
+            if let Some(error) = status.error {
+                return Err(crate::AppError::Plugin(format!(
+                    "Failed to import plugin package: {}",
+                    error
+                )));
+            }
+            break;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            // 超时后主动取消 Kotlin 侧复制并删除半成品，避免 staging 残留
+            if let Err(e) = saf.cancel_copy(&handle.copy_id) {
+                tracing::warn!(
+                    copy_id = %handle.copy_id,
+                    error = %e,
+                    "Failed to cancel timed-out plugin package import"
+                );
+            }
+            if let Err(e) = tokio::fs::remove_file(&handle.dest_path).await {
+                tracing::warn!(
+                    path = %handle.dest_path,
+                    error = %e,
+                    "Failed to remove timed-out plugin package relay copy"
+                );
+            }
+            return Err(crate::AppError::Plugin(format!(
+                "Plugin package import timed out after {}s",
+                SAF_PACKAGE_COPY_TIMEOUT_SECS
+            )));
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+
+    let dest = PathBuf::from(handle.dest_path);
+    prune_stale_relay_packages(&dest).await;
+    tracing::info!(
+        uri = %path,
+        path = %dest.display(),
+        "[API] plugin package relayed from Android content URI"
+    );
+    Ok(MaterializedPackage {
+        path: dest,
+        relay_copy: true,
+    })
+}
+
+/// 中转副本是否位于 SAF staging 目录（含前端从预读结果带回安装的路径）
+fn is_relay_package_copy(path: &Path) -> bool {
+    let parent = path.parent().and_then(Path::file_name).and_then(|name| name.to_str());
+    let name = path.file_name().and_then(|name| name.to_str());
+    matches!(
+        (parent, name),
+        (Some(dir), Some(file))
+            if dir == SAF_PACKAGE_STAGING_DIR
+                && file.starts_with(SAF_PACKAGE_FILE_PREFIX)
+                && file.ends_with(".zip")
+    )
+}
+
+/// 新包落地后清掉上一轮取消安装留下的中转副本（只动本命令的命名空间）
+async fn prune_stale_relay_packages(current: &Path) {
+    let Some(dir) = current.parent() else { return };
+    let Ok(mut entries) = tokio::fs::read_dir(dir).await else {
+        return;
+    };
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with(SAF_PACKAGE_FILE_PREFIX) && entry.path().as_path() != current {
+            if let Err(e) = tokio::fs::remove_file(entry.path()).await {
+                tracing::warn!(
+                    path = %entry.path().display(),
+                    error = %e,
+                    "Failed to remove stale relayed plugin package"
+                );
+            }
+        }
+    }
+}
+
+/// 预读失败时删除本次中转副本（成功时保留给随后的安装命令）
+async fn discard_relay_copy(package: &MaterializedPackage) {
+    if !package.relay_copy {
+        return;
+    }
+    if let Err(e) = tokio::fs::remove_file(&package.path).await {
+        tracing::warn!(
+            path = %package.path.display(),
+            error = %e,
+            "Failed to remove relayed plugin package"
+        );
+    }
+}
+
+/// 安装结束时删除本次中转副本（成功 / 失败都删）
+struct RelayCopyGuard {
+    path: Option<PathBuf>,
+}
+
+impl RelayCopyGuard {
+    fn new(package: &MaterializedPackage) -> Self {
+        let relay_copy = package.relay_copy || is_relay_package_copy(&package.path);
+        Self {
+            path: relay_copy.then(|| package.path.clone()),
+        }
+    }
+}
+
+impl Drop for RelayCopyGuard {
+    fn drop(&mut self) {
+        let Some(path) = self.path.take() else { return };
+        if let Err(e) = std::fs::remove_file(&path) {
+            tracing::warn!(
+                path = %path.display(),
+                error = %e,
+                "Failed to remove relayed plugin package"
+            );
+        }
+    }
 }
 
 /// 插件面命令的统一身份校验（与桌面 `api_bridge::authorize_plugin_call` 同源）
@@ -445,7 +607,8 @@ pub async fn plugin_storage_delete(
 #[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PeekedAppPackage {
-    /// 包路径（本地包原样回传；远程包 = 已下载的临时文件，供随后安装使用）
+    /// 本机可读包路径：本地包原样回传；Android content URI 已中转落 cache；
+    /// 远程包 = 已下载的临时文件。壳层随后的安装命令必须使用本字段。
     pub path: String,
     /// 包内 `plugin.json` 的 `id`（反向域名）
     pub plugin_id: String,
@@ -474,18 +637,31 @@ pub async fn plugin_peek_app_package(
         "plugin package inspection must be requested by the host frontend",
     )?;
     let manager = app_handle.state::<Arc<PluginManager>>();
-    let plugin_id = crate::plugin::downloader::PluginDownloader::peek_plugin_id(std::path::Path::new(&path))?;
+    let package = materialize_package_path(&app_handle, &path).await?;
+    let plugin_id = match crate::plugin::downloader::PluginDownloader::peek_plugin_id(&package.path) {
+        Ok(plugin_id) => plugin_id,
+        Err(e) => {
+            discard_relay_copy(&package).await;
+            return Err(e);
+        }
+    };
     let installed = manager.get_info(&plugin_id).await.is_some();
-    let has_retained_data = manager.has_retained_data(&plugin_id).await?;
+    let has_retained_data = match manager.has_retained_data(&plugin_id).await {
+        Ok(value) => value,
+        Err(e) => {
+            discard_relay_copy(&package).await;
+            return Err(e);
+        }
+    };
     tracing::info!(
-        path = %path,
+        path = %package.path.display(),
         plugin_id = %plugin_id,
         installed,
         has_retained_data,
         "[API] plugin_peek_app_package"
     );
     Ok(PeekedAppPackage {
-        path,
+        path: package.path.to_string_lossy().into_owned(),
         plugin_id,
         has_retained_data,
         installed,
@@ -576,6 +752,19 @@ pub async fn plugin_install_from_file(
     )?;
     let manager = app_handle.state::<Arc<PluginManager>>();
     let plugins_dir = manager.plugins_dir().clone();
+    let package = materialize_package_path(&app_handle, &path).await?;
+    // 预读落地的 SAF 中转副本随安装结束删除（成功 / 失败 / 提前裁决拒绝都删）
+    let _relay_guard = RelayCopyGuard::new(&package);
+    let path = package
+        .path
+        .to_str()
+        .ok_or_else(|| {
+            crate::AppError::Plugin(format!(
+                "Plugin package path is not valid UTF-8: {}",
+                package.path.display()
+            ))
+        })?
+        .to_string();
     let upgrade = upgrade.unwrap_or(false);
     let restore_data = restore_data.unwrap_or(false);
 
@@ -963,4 +1152,24 @@ pub async fn terminal_page_unsubscribe(
         );
     }
     Ok(())
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relay_package_copy_matches_only_saf_staging_package_names() {
+        assert!(is_relay_package_copy(Path::new(
+            "/data/user/0/com.wasmnest.mobile/cache/wasmnest_uploads/wasmnest-package-1.zip"
+        )));
+        assert!(!is_relay_package_copy(Path::new(
+            "/data/user/0/com.wasmnest.mobile/cache/wasmnest_uploads/upload.txt"
+        )));
+        assert!(!is_relay_package_copy(Path::new(
+            "/sdcard/Download/wasmnest-package-1.zip"
+        )));
+        assert!(!is_relay_package_copy(Path::new(
+            "/data/user/0/com.wasmnest.mobile/cache/wasmnest_uploads/wasmnest-package-1.zip.part"
+        )));
+    }
 }

@@ -199,6 +199,10 @@ export function createPluginAppSource(): ShellAppSource {
      * 事实；**新装**且留有 keep-data 旧数据时交回壳层询问（默认不恢复），用户取消
      * 那么不装。已安装同 id 不询问——那是它自己的数据，不是「旧数据」。
      *
+     * 安装一律使用预读返回的 `peek.path`：Android 选择器返回 `content://` URI，
+     * 宿主在预读时已把它中转复制到 cache；把原始 URI 直接交给安装命令会因
+     * 「包不存在」失败。
+     *
      * 用户取消选包 / 取消恢复询问均返回 null，不算失败。
      */
     async installFromLocalPackage(decideRestore): Promise<string | null> {
@@ -215,7 +219,7 @@ export function createPluginAppSource(): ShellAppSource {
         if (decision === null) return null
         restoreData = decision === true
       }
-      return await pluginInstallFromFile(selected, false, restoreData)
+      return await pluginInstallFromFile(peek.path, false, restoreData)
     },
 
     /** 卸载应用；`keepData` = 保留应用数据（私有库 + KV），重装后继续使用 */
