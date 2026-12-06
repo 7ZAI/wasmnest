@@ -21,6 +21,49 @@ import { HOST_INTERNAL_CODE, parseInvokeError } from './userError'
 // ==================== 凭证与令牌 ====================
 
 /**
+ * `host_ready` 等待上限（毫秒）。
+ *
+ * 后台装配实测约 8.8s（扫描 + 全部 wasm 组件实例化 + 角色驱动激活）；
+ * 留足余量后必须有界放行：装配线程若卡死，后续命令会以「state 未托管」
+ * 显性报错，而不是把开屏与壳渲染永久挂起。
+ */
+const HOST_READY_GATE_TIMEOUT_MS = 20_000
+
+/**
+ * 等宿主后台装配结束（`host_ready`）。
+ *
+ * 宿主的 PluginHost 装配（扫描 + 全部 wasm 组件编译实例化 + 角色驱动激活）跑在
+ * 后台线程里，`setup` 立即返回让 webview 先加载页面；装配完成前所有依赖
+ * `PluginHost` / `PluginLifecycleManager` 托管状态的命令都会被 Tauri 拒（state 未
+ * 托管）。壳首屏在渲染子树、拉应用清单之前先等它。
+ *
+ * 失败不阻断：命令不存在（旧宿主）、装配失败或等待超时都放行，让后续命令
+ * 把真实错误报出来，而不是把开屏永久卡在这里。
+ */
+export async function waitHostReady(
+  timeoutMs = HOST_READY_GATE_TIMEOUT_MS,
+): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    await Promise.race([
+      invoke('host_ready'),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(() => {
+          logger.warn(
+            `[HostCmd] host_ready gate timed out after ${timeoutMs}ms, proceeding without gate`,
+          )
+          resolve()
+        }, timeoutMs)
+      }),
+    ])
+  } catch (e) {
+    logger.warn('[HostCmd] host_ready unavailable, proceeding without gate', e)
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
+/**
  * 宿主面凭证（loader 会话密钥）缓存
  *
  * 宿主前端 bootstrap 在首次使用前取得一次，之后复用（页面加载时由宿主

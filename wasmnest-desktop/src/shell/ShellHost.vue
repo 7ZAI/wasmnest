@@ -3,8 +3,11 @@
        ShellBootScreen 已退役——启动语义并入 SplashLoading 绘画动画版） -->
   <SplashLoading :visible="showSplash" />
 
-  <!-- 壁纸挂在壳根：主屏 / 系统页 / 应用面共用同一背景（宿主页面不再自铺 --bg-page） -->
+  <!-- 壁纸挂在壳根：主屏 / 系统页 / 应用面共用同一背景（宿主页面不再自铺 --bg-page）。
+       整棵壳子树等宿主后台装配结束（hostReady）——装配期间只有开屏动画在跑，
+       壳里的组件不会去调尚未托管的命令。 -->
   <div
+    v-if="hostReady"
     :class="[themeClasses.container, 'shell-root', wallClass ? `shell-wall wall-${wallClass}` : '']"
     :style="wallStyle"
   >
@@ -131,6 +134,7 @@ import { disposeAppBundle, listAppSurfaces } from '@/shell/mount/useAppMount'
 import { useTheme } from '@/composables/useTheme'
 import { useFontSize } from '@/composables/useFontSize'
 import { usePlatform } from '@/composables/usePlatform'
+import { waitHostReady } from '@/utils/appCommands'
 import { useSettingsStore } from '@/stores/settings'
 import { useShellState } from './composables/useShellState'
 import { useShellApps, pluginIdOfAppRoute } from './composables/useShellApps'
@@ -211,6 +215,14 @@ const toastOptions: ToasterProps['toastOptions'] = {
 // 启动画面：唯一加载面 = SplashLoading 绘画动画版（ShellBootScreen 已退役，
 // 2026-10-19 启动链路唯一化）。收起条件 = 应用清单就绪且动画画完（画完即加载完成）。
 const showSplash = ref(true)
+/**
+ * 宿主后台装配是否已结束（`host_ready`）。
+ *
+ * 宿主把 PluginHost 装配挪到后台线程后，`setup` 立即返回、页面先加载；装配完成前
+ * 依赖 PluginHost 的命令全部不可用。壳子树整体等它——开屏动画照常立即播放，装配
+ * 结束后才渲染壳并拉清单。
+ */
+const hostReady = ref(false)
 /** 最低展示时长 = 绘画动画总时长 + 末笔停留（画完即加载完成；时序真源见 components/splashTiming.ts） */
 const SPLASH_MIN_MS = SPLASH_DRAW_TOTAL_MS + SPLASH_HOLD_AFTER_DRAW_MS
 /** 清单挂起保底：必须覆盖完整动画并留出余量，否则开屏会在画完前被切掉 */
@@ -391,21 +403,30 @@ onMounted(async () => {
   // teardown 必须与 onKeydown 的移除彼此独立，避免卸载期悬挂）
   teardownShortcuts = useShellShortcuts().setupShellShortcuts({ enabled: () => !showSplash.value })
 
+  // 保底先挂上：即使 host_ready 等待或 appsStore.load 永久挂起，开屏也必须在
+  // SPLASH_GUARD_MS 后收起。等待超时放行由 waitHostReady 内部保证。
+  splashGuard = setTimeout(() => {
+    showSplash.value = false
+    splashGuard = null
+  }, SPLASH_GUARD_MS)
+
   // 应用清单就绪后，等到绘画动画画完（SPLASH_MIN_MS）再收起启动面——
   // 画完即加载完成。清单加载更慢时（remain = 0）按就绪时刻收起，
   // 动画早已画完。
   const bootAt = Date.now()
+  // 先等宿主后台装配结束（PluginHost 在后台线程装配，命令面此刻可能尚未托管）
+  await waitHostReady()
+  hostReady.value = true
   await appsStore.load()
   const remain = Math.max(0, SPLASH_MIN_MS - (Date.now() - bootAt))
   splashTimer = setTimeout(() => {
     showSplash.value = false
     splashTimer = null
+    if (splashGuard) {
+      clearTimeout(splashGuard)
+      splashGuard = null
+    }
   }, remain)
-  // 保底：应用清单挂起（load 永不返回）时不永久停留启动面
-  splashGuard = setTimeout(() => {
-    showSplash.value = false
-    splashGuard = null
-  }, SPLASH_GUARD_MS)
 })
 
 onUnmounted(() => {

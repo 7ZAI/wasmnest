@@ -54,8 +54,6 @@ pub fn run_with(plugins_dir: impl Into<std::path::PathBuf>) {
 }
 
 pub fn run() {
-    use tauri::Emitter;
-
     let app_start = AppStartTime(std::time::Instant::now());
     let start = app_start.0;
 
@@ -393,10 +391,6 @@ pub fn run() {
             // 身份损坏时加密不可用（策略由核心逐条 error 留痕），不阻断启动。
             tauri::async_runtime::block_on(server::composition::init_link_crypto_at_startup(&app_handle));
 
-            // WS 管理器纯内存装配（不监听）：传输面由服务租约按需 start
-            tauri::async_runtime::block_on(wasmnest_server_websocket::WebSocketManager::global().init())
-                .expect("Failed to initialize WebSocketManager");
-
             // 装配服务器端口（宿主壳实现注入；supervisor /
             // ws / http / peer-net 的「无 AppContext」保守分支依赖本注册表）。
             // **必须早于 `PluginHost::new`**：基础服务 / 内部业务组件在 new 内激活；激活期
@@ -406,7 +400,7 @@ pub fn run() {
             crate::server::composition::install_server_ports_with(Some(app_handle_arc.clone()));
 
             // 服务器端口只记录配置，不启动（启停由 net.transport 服务租约决定）
-            let supervisor = wasmnest_server_core::supervisor::ServerSupervisor::global();
+            let supervisor = crate::server::supervisor::ServerSupervisor::global();
             tauri::async_runtime::block_on(supervisor.init_config(ws_port));
 
             // 应用作用域服务注册表：传输面 + 对等网络节点。必须在 `PluginHost::new`
@@ -416,7 +410,7 @@ pub fn run() {
             // 挂载时才 acquire，服务端型应用（manifest `backgroundTransport`）由内核
             // 在各自启动成功后 acquire（含 `PluginHost::new` 内角色激活的基础服务 / 内部业务）。
             let service_registry = Arc::new(wasmnest_server_base::service::ServiceRegistry::new());
-            wasmnest_server_core::service::TransportService::register(&service_registry)
+            crate::server::transport_service::TransportService::register(&service_registry)
                 .expect("register net.transport service (duplicate key = assembly bug)");
             wasmnest_server_peer_net::service::PeerNodeService::register(
                 &service_registry,
@@ -460,125 +454,40 @@ pub fn run() {
             // 第一方免弹窗归属清单（产品数据）由 lib 装配时注入——
             // 判定逻辑在 wasm-core（机制），清单真源在本文件即可（first_party_dirs.rs）
             let first_party_dirs = crate::first_party_dirs::first_party_dirs();
-            // **必须在 PluginHost::new 之前**：wasm-core 会按系统分区 `activation_state`
-            // 跑 `auto_activate_from_persisted_state`，把上次运行过的业务应用复活。
-            // 桌面「打开」是会话级动作（persist=false），boot 启动唯一来源是
-            // `plugin.autostart.{id}`（见 plugin/lifecycle.rs 模块头契约）；清掉历史
-            // 快照后，升级前留下的「没打开却运行中」状态也不会再出现。
-            let plugin_storage = wasm_core::storage::PluginStorage::new(db.clone());
-            tauri::async_runtime::block_on(
-                plugin::lifecycle::clear_persisted_activation_snapshot(&plugin_storage),
-            )?;
-            let plugin_host = tauri::async_runtime::block_on(wasm_core::PluginHost::new(
-                db.clone(),
-                &plugins_dir,
-                &user_plugins_dir,
-                Some(app_handle_arc.clone()),
+            // 应用整包目录（= 插件目录）：路径真源与 PluginHost 装配无关，提前托管——
+            // 图标 / 整包路径命令在后台装配期间即可用。
+            app.manage(plugin::assets::AppAssetsDir(plugins_dir.clone()));
+
+            // ==================== 宿主装配后台化 ====================
+            //
+            // PluginHost 装配 = 扫描 + 全部 wasm 组件编译实例化 + 角色驱动激活，debug
+            // 实测 0.5–8.8s（取决于 wasmtime 编译缓存是否命中）。放在 `setup` 里同步跑
+            // 会占住主线程：webview 的页面加载事件要等 `setup` 返回才送达（2026-12-04
+            // 实测：进程启动 14:28:52 → 页面 Started 14:29:01.613，宿主自报后端初始化
+            // 8839ms），开屏动画因此被整体推迟到装配结束之后。挪到后台线程后 `setup`
+            // 立即返回，页面先加载、开屏先出现，装配耗时与「开屏何时出现」解耦。
+            //
+            // 前端经 `host_ready` 命令等装配结束再渲染壳子树 / 拉清单（见
+            // `bootstrap/host_ready.rs`）；装配失败也发信号，由后续命令把真实错误报出来。
+            let host_ready = Arc::new(super::host_ready::HostReady::new());
+            app.manage(host_ready.clone());
+            let assembly = HostAssembly {
+                app_handle: app_handle.clone(),
+                db: db.clone(),
+                plugins_dir: plugins_dir.clone(),
+                user_plugins_dir,
                 peer_ctx_provider,
                 first_party_dirs,
-                // 桌面 ABI 规格（端事实由宿主注入：wasm-core 零端 ABI 知识，
-                // 版本上限 + abi-form 要求来自桌面 SDK 组装后的契约）
-                wasm_core::manager::runtime::AbiPolicy {
-                    form: Some(wasm_core::manager::runtime::FORM_COMPONENT),
-                },
-                // 桌面端事实（平台标识 / 入站服务器端口；单形态收口后从 wasm-core
-                // 迁出的端差异实现——file-transfer 在激活期经 platform() 探测端值）
-                std::sync::Arc::new(crate::plugin::host_facts::DesktopHostFacts),
-                // 桌面平台选择器（host-platform.pick-* 的桌面对话框实现；同样从
-                // 内核迁出的端差异——移动侧是 SAF 端口，经 EnginePortsPlatformPicker
-                // 在 `new_with_ports` 装配）
-                Some(std::sync::Arc::new(crate::plugin::platform_picker::DesktopPlatformPicker::new(
-                    (*app_handle_arc).clone(),
-                ))),
-                // 应用作用域服务注册表：new 内基础服务 / 内部业务激活期即可 acquire
-                Some(service_registry.clone()),
-            ));
-            // 注入消息总线 dispatcher（两阶段初始化）
-            tauri::async_runtime::block_on(plugin_host.init_message_bus());
-
-            // 终端同步事件通道已随 websocket 业务下沉删除（插件事件改 bus+emit，
-            // 宿主不再持有 HostSyncEvent / broadcast-sync 广播面）
-
-            // ==================== guest 事件派发器注入 ====================
-            // `events` 导出的调用契约是端专属事实（桌面 on-message / on-process-done），
-            // 机制留 wasm-core、契约面由本宿主用自有绑定实现——与 peer_ctx_provider /
-            // domain_ports 同范式（`&self` + RwLock，宿主只拿到不可变 Arc）。
-            // 装配期注入即可（晚绑定共享槽）：`PluginHost::new` 扫描期已实例化的插件
-            // 在派发时实时读取本槽位，注入对它同样生效；漏注入则事件派发
-            // fail-visible 报错（不是静默丢消息）。
-            plugin_host.wasm_runtime().set_guest_events(std::sync::Arc::new(
-                crate::plugin::guest_events::DesktopGuestEvents,
-            ));
-
-            // ==================== 宿主进程 / WebView 指标段（`process`） ====================
-            //
-            // 与 `plugins` 段**分开**：`plugins` 是 wasm 线性内存（且只在 limiter 批准增长
-            // 时记账），而「整个 wasmnest（宿主 + WebKitGTK 子进程）占多少」是 OS 账。
-            // 归属只按**本进程的后代**算——同机上另一个 Tauri 应用有它自己的进程树，
-            // 永远进不了本树（判据与单测见 system/process_metrics.rs）。
-            // 注册在这里（装配期）而非内核：进程事实属宿主机，内核不认识「宿主进程」。
-            plugin_host.wasm_runtime().monitor().register_source(
-                "process",
-                Box::new(crate::system::process_metrics::ProcessMetricsSource::new()),
-            );
-
-            // ==================== 注册到 AppContext 全局容器 ====================
-
-            let _ctx = system::app_context::AppContextBuilder::new()
-                .db(db.clone())
-                .plugin_host(plugin_host.clone())
-                .mdns_advertiser(mdns_advertiser.clone())
-                .app_handle(Some(app_handle_arc.clone()))
-                .resource_dir(resource_dir_arc.clone())
-                .system_info(system_info.clone())
-                .build_and_init();
-
-            // 注册到 Tauri State（前端 invoke 可用）；db / mdns_advertiser 已在
-            // `PluginHost::new` 之前托管（激活期服务启动需要）
-            app.manage(plugin_host.clone());
-            // 应用整包目录：启动装配已解析出唯一的 `plugins_dir`
-            // （dev 回退到源码目录的逻辑也在这里），壳前端装载挂载包时只消费这条事实，
-            // 不再自己拼 `resources/plugins/desktop`——少写一层 `resources` 就是
-            // 2026-10-17 实机验证的 404 根因。
-            app.manage(plugin::assets::AppAssetsDir(plugins_dir.clone()));
-            // 宿主侧插件生命周期编排层（2026-10-17 lifecycle-sync）：壳动作经它驱动
-            // 真实启停/审批/卸载 + enabled/autostart 偏好持久化；boot 装配在其后跑
-            // `apply_autostart`（业务应用按 `plugin.autostart.{id}` 补激活；系统服务
-            // 被用户显式关闭自启时停用本会话实例）。历史「上次运行快照」已在上方创建
-            // `PluginHost` 之前清空，故这里是业务应用唯一的 boot 启动源（用户
-            // 2026-10-20 裁决）。
-            let lifecycle = Arc::new(plugin::lifecycle::PluginLifecycleManager::new(plugin_host.clone()));
-            app.manage(lifecycle.clone());
-            // 卸载是**完全卸载**（删安装目录 + 按 keepData 处理数据），没有持久
-            // 「已卸载」状态需要重放：目录不存在的应用 boot 扫描自然装不进列表；
-            // 随包内置应用资源目录只读时卸载会失败（fail-visible，不静默复活）。
-            tauri::async_runtime::block_on(lifecycle.apply_autostart());
-            app.manage(plugin_host.wasm_runtime().fs_auth().clone());
-            // 网络出站授权应答通道：与 fs 应答同一形态——前端弹窗经
-            // 宿主面凭证代答，故应答器必须是进程级单例（与事件广播的询问一一对应）
-            app.manage(plugin_host.wasm_host_ctx().net_auth().clone());
-            // peer-net 节点的启动不再需要 boot 对账：节点由插件在自己的 activate 里
-            // 调 `host-peer.start-node` 经服务租约请求，宿主只按插件 id 记账；那条
-            // 按硬编码产品 id 的 boot 对账连同它的产品耦合一起退役
-            // ==================== 开发模式：启动插件文件监听 ====================
-            // 仅 debug 构建启用，监听插件产物变化触发热重载
-            // notify 回调在非 Tokio 线程中运行，必须通过 Handle::spawn 而非 tokio::spawn
-            // setup 闭包不在 Tokio runtime 上下文中，需通过 block_on 获取 Handle
-            #[cfg(debug_assertions)]
-            {
-                let runtime_handle = tauri::async_runtime::block_on(async { tokio::runtime::Handle::current() });
-                let _dev_watcher = wasm_core::watcher::PluginDevWatcher::start(
-                    plugins_dir.to_path_buf(),
-                    runtime_handle,
-                    // 整核抽出：watcher 不再经 AppContext::global() 取宿主，改由
-                    // bootstrap 注入弱引用（plugin_host 在此处已创建，见上）
-                    Arc::downgrade(&plugin_host),
-                );
-                // dev_watcher 需要 hold 住生命周期，存入 AppContext 或 leak
-                // 使用 Box::leak 使 watcher 生命周期与进程一致（开发模式可接受）
-                Box::leak(Box::new(_dev_watcher));
-                tracing::info!("Plugin dev watcher enabled (debug build)");
-            }
+                service_registry: service_registry.clone(),
+                mdns_advertiser: mdns_advertiser.clone(),
+                resource_dir: resource_dir_arc.clone(),
+                system_info: system_info.clone(),
+                host_ready: host_ready.clone(),
+            };
+            std::thread::Builder::new()
+                .name("wasmnest-host-assembly".to_string())
+                .spawn(move || assemble_plugin_host(assembly))
+                .expect("spawn host assembly thread");
 
             // ==================== 传输面按需启动 ====================
             //
@@ -618,82 +527,12 @@ pub fn run() {
 
             setup_tray(app_handle)?;
 
-            let window = app_handle
-                .get_webview_window("main")
-                .expect("Failed to get main window");
-            let close_app_handle = app_handle.clone();
-            window.on_window_event(move |event| {
-                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                    // 始终先阻止默认关闭，避免 block_on 死锁
-                    // 在同步回调中使用 block_on 会在 Tokio 运行时繁忙时死锁，
-                    // 因此改为先阻止关闭，再 spawn 异步任务检查钩子
-                    api.prevent_close();
-
-                    let ah = close_app_handle.clone();
-                    tauri::async_runtime::spawn(async move {
-                        let should_close = system::lifecycle::lifecycle_registry().run_window_close_hooks().await;
-
-                        if should_close {
-                            // 主窗口关闭 = 退出整个应用。先走有界优雅关闭：
-                            // hooks 完成后再 app.exit(0)，超时由 shutdown 协调器 watchdog
-                            // 强制结束进程（2026-11-05 用户裁决：先优雅，实在不行再强制）。
-                            // 隐式关窗没有前端进度面，先隐藏窗口给出即时反馈。
-                            system::shutdown::begin_graceful_shutdown(
-                                &ah,
-                                system::shutdown::ShutdownFeedback::HideWindow,
-                            );
-                        } else {
-                            // 有运行中会话，通知前端弹窗确认。payload = 插件登记域视图
-                            // 数组原样透传（`session-list {filter:"running"}`）——「哪些状态
-                            // 算运行中需要确认」的判据在插件会话域（`ops::needs_close_confirmation`，
-                            // 2026-09-25 下沉），宿主零字段读取只取 `sessions` 数组做 emit；
-                            // **失败回退空列表**——关闭路径不能被插件异步调用阻塞
-                            // （2026-09-23 用户定案）
-                            let ctx = system::app_context::AppContext::global();
-                            let host_ctx = ctx.plugin_host().wasm_host_ctx();
-                            let running = match crate::utils::session_gateway::running_views(host_ctx).await {
-                                Ok(reply) => reply.get("sessions").and_then(|s| s.as_array()).cloned().unwrap_or_else(|| {
-                                    tracing::warn!(error = %reply, "window close payload: reply missing sessions array, fallback to empty list");
-                                    Vec::new()
-                                }),
-                                Err(e) => {
-                                    tracing::warn!(
-                                        error = %e,
-                                        "window close payload: plugin running list unavailable, fallback to empty list"
-                                    );
-                                    Vec::new()
-                                }
-                            };
-
-                            tracing::info!(
-                                count = running.len(),
-                                "Window close requested with {} running session(s), emitting to frontend",
-                                running.len()
-                            );
-
-                            if let Err(e) = ah.emit(system::constants::WINDOW_CLOSE_REQUESTED, &running) {
-                                tracing::error!(error = %e, "Failed to emit window-close-requested");
-                            }
-                        }
-                    });
-                }
-            });
-
             let init_elapsed = start.elapsed();
             tracing::info!(
-                "WasmNest Desktop initialized - WebSocket server on port {} (后端初始化耗时: {}ms)",
+                "WasmNest Desktop setup done - WebSocket server on port {} (setup 耗时: {}ms；PluginHost 装配在后台线程继续)",
                 ws_port,
                 init_elapsed.as_millis()
             );
-
-            // 注册核心模块的生命周期钩子（Shutdown/WindowClose）
-            system::lifecycle::register_core_lifecycle_hooks();
-            system::lifecycle::register_window_close_hooks();
-
-            // 触发 Startup 钩子
-            tauri::async_runtime::spawn(async move {
-                system::lifecycle::lifecycle_registry().run_startup_hooks().await;
-            });
 
             Ok(())
         })
@@ -728,6 +567,8 @@ pub fn run() {
             // Utility
             commands::ping,
             commands::get_app_version,
+            // 宿主后台装配就绪门（PluginHost 在后台线程装配；前端首屏等它）
+            super::host_ready::host_ready,
             commands::confirm_window_close,
             // Dev Console Relay（仅 dev：前端 console 日志转发，写 runtime.*.log + frontend.*.log 单独文件，见 commands.rs Dev Console Log Relay 节）
             #[cfg(debug_assertions)]
@@ -841,5 +682,256 @@ pub fn run() {
             tracing::info!("WasmNest Desktop exited");
         }
         _ => {}
+    });
+}
+
+/// 后台宿主装配的输入（`setup` 里已就位、且必须早于 `PluginHost::new` 的全部依赖）
+struct HostAssembly {
+    app_handle: tauri::AppHandle,
+    db: Arc<std::sync::Mutex<Database>>,
+    plugins_dir: std::path::PathBuf,
+    user_plugins_dir: std::path::PathBuf,
+    peer_ctx_provider: Option<Arc<crate::wasm_core::host_api::context::PeerCtxProvider>>,
+    first_party_dirs: Vec<(&'static str, Vec<wasm_core::security::fs_auth::TrustedDir>)>,
+    service_registry: Arc<wasmnest_server_base::service::ServiceRegistry>,
+    mdns_advertiser: Arc<tokio::sync::RwLock<wasmnest_discovery_engine::advertiser::MdnsAdvertiser>>,
+    resource_dir: Arc<std::path::PathBuf>,
+    system_info: Arc<system::info::SystemInfo>,
+    host_ready: Arc<super::host_ready::HostReady>,
+}
+
+/// 装配 PluginHost 并托管全部依赖它的状态（后台线程；不阻塞 webview 首屏）
+///
+/// 与改造前的唯一差别是**执行位置**：原逻辑整段跑在 `setup`（主线程）里，页面加载
+/// 因此被推迟到装配结束；这里在后台线程跑同样的顺序与同样的托管时机。命令面签名
+/// 不变（`State<'_, Arc<PluginHost>>` 等），装配完成前的前端调用由 `host_ready`
+/// 门挡住。
+///
+/// 无论成败都 `mark_settled`：失败时前端继续走后续命令，由命令本身把真实错误报出来。
+fn assemble_plugin_host(assembly: HostAssembly) {
+    let HostAssembly {
+        app_handle,
+        db,
+        plugins_dir,
+        user_plugins_dir,
+        peer_ctx_provider,
+        first_party_dirs,
+        service_registry,
+        mdns_advertiser,
+        resource_dir,
+        system_info,
+        host_ready,
+    } = assembly;
+
+    let started = std::time::Instant::now();
+    let app_handle_arc = Arc::new(app_handle.clone());
+
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        tauri::async_runtime::block_on(async {
+            // **必须在 PluginHost::new 之前**：wasm-core 会按系统分区 `activation_state`
+            // 跑 `auto_activate_from_persisted_state`，把上次运行过的业务应用复活。
+            // 桌面「打开」是会话级动作（persist=false），boot 启动唯一来源是
+            // `plugin.autostart.{id}`（见 plugin/lifecycle.rs 模块头契约）；清掉历史
+            // 快照后，升级前留下的「没打开却运行中」状态也不会再出现。
+            let plugin_storage = wasm_core::storage::PluginStorage::new(db.clone());
+            plugin::lifecycle::clear_persisted_activation_snapshot(&plugin_storage).await?;
+
+            // PluginHost::new 返回 Arc<Self>（属主失败回报端口需要宿主弱引用）
+            // 对等网络上下文装配端口由 lib 注入（peer_net_cmds::peer_ctx
+            // 读 tauri managed state + server 端口装配；无头 harness 不传 → HEADLESS_UNAVAILABLE）
+            let plugin_host = wasm_core::PluginHost::new(
+                db.clone(),
+                &plugins_dir,
+                &user_plugins_dir,
+                Some(app_handle_arc.clone()),
+                peer_ctx_provider,
+                first_party_dirs,
+                // 桌面 ABI 规格（端事实由宿主注入：wasm-core 零端 ABI 知识，
+                // 版本上限 + abi-form 要求来自桌面 SDK 组装后的契约）
+                wasm_core::manager::runtime::AbiPolicy {
+                    form: Some(wasm_core::manager::runtime::FORM_COMPONENT),
+                },
+                // 桌面端事实（平台标识 / 入站服务器端口；单形态收口后从 wasm-core
+                // 迁出的端差异实现——file-transfer 在激活期经 platform() 探测端值）
+                std::sync::Arc::new(crate::plugin::host_facts::DesktopHostFacts),
+                // 桌面平台选择器（host-platform.pick-* 的桌面对话框实现；同样从
+                // 内核迁出的端差异——移动侧是 SAF 端口，经 EnginePortsPlatformPicker
+                // 在 `new_with_ports` 装配）
+                Some(std::sync::Arc::new(
+                    crate::plugin::platform_picker::DesktopPlatformPicker::new((*app_handle_arc).clone()),
+                )),
+                // 应用作用域服务注册表：new 内基础服务 / 内部业务激活期即可 acquire
+                Some(service_registry.clone()),
+            )
+            .await;
+
+            // 注入消息总线 dispatcher（两阶段初始化）
+            plugin_host.init_message_bus().await;
+
+            // 终端同步事件通道已随 websocket 业务下沉删除（插件事件改 bus+emit，
+            // 宿主不再持有 HostSyncEvent / broadcast-sync 广播面）
+
+            // ==================== guest 事件派发器注入 ====================
+            // `events` 导出的调用契约是端专属事实（桌面 on-message / on-process-done），
+            // 机制留 wasm-core、契约面由本宿主用自有绑定实现——与 peer_ctx_provider /
+            // domain_ports 同范式（`&self` + RwLock，宿主只拿到不可变 Arc）。
+            // 装配期注入即可（晚绑定共享槽）：`PluginHost::new` 扫描期已实例化的插件
+            // 在派发时实时读取本槽位，注入对它同样生效；漏注入则事件派发
+            // fail-visible 报错（不是静默丢消息）。
+            plugin_host
+                .wasm_runtime()
+                .set_guest_events(std::sync::Arc::new(crate::plugin::guest_events::DesktopGuestEvents));
+
+            // ==================== 宿主进程 / WebView 指标段（`process`） ====================
+            //
+            // 与 `plugins` 段**分开**：`plugins` 是 wasm 线性内存（且只在 limiter 批准增长
+            // 时记账），而「整个 wasmnest（宿主 + WebKitGTK 子进程）占多少」是 OS 账。
+            // 归属只按**本进程的后代**算——同机上另一个 Tauri 应用有它自己的进程树，
+            // 永远进不了本树（判据与单测见 system/process_metrics.rs）。
+            // 注册在这里（装配期）而非内核：进程事实属宿主机，内核不认识「宿主进程」。
+            plugin_host.wasm_runtime().monitor().register_source(
+                "process",
+                Box::new(crate::system::process_metrics::ProcessMetricsSource::new()),
+            );
+
+            // ==================== 注册到 AppContext 全局容器 ====================
+
+            let _ctx = system::app_context::AppContextBuilder::new()
+                .db(db.clone())
+                .plugin_host(plugin_host.clone())
+                .mdns_advertiser(mdns_advertiser.clone())
+                .app_handle(Some(app_handle_arc.clone()))
+                .resource_dir(resource_dir.clone())
+                .system_info(system_info.clone())
+                .build_and_init();
+
+            // 注册到 Tauri State（前端 invoke 可用）；db / mdns_advertiser 已在
+            // `PluginHost::new` 之前托管（激活期服务启动需要）
+            app_handle.manage(plugin_host.clone());
+            // 宿主侧插件生命周期编排层（2026-10-17 lifecycle-sync）：壳动作经它驱动
+            // 真实启停/审批/卸载 + enabled/autostart 偏好持久化；boot 装配在其后跑
+            // `apply_autostart`（业务应用按 `plugin.autostart.{id}` 补激活；系统服务
+            // 被用户显式关闭自启时停用本会话实例）。历史「上次运行快照」已在上方创建
+            // `PluginHost` 之前清空，故这里是业务应用唯一的 boot 启动源（用户
+            // 2026-10-20 裁决）。
+            let lifecycle = Arc::new(plugin::lifecycle::PluginLifecycleManager::new(plugin_host.clone()));
+            app_handle.manage(lifecycle.clone());
+            // 卸载是**完全卸载**（删安装目录 + 按 keepData 处理数据），没有持久
+            // 「已卸载」状态需要重放：目录不存在的应用 boot 扫描自然装不进列表；
+            // 随包内置应用资源目录只读时卸载会失败（fail-visible，不静默复活）。
+            lifecycle.apply_autostart().await;
+            app_handle.manage(plugin_host.wasm_runtime().fs_auth().clone());
+            // 网络出站授权应答通道：与 fs 应答同一形态——前端弹窗经
+            // 宿主面凭证代答，故应答器必须是进程级单例（与事件广播的询问一一对应）
+            app_handle.manage(plugin_host.wasm_host_ctx().net_auth().clone());
+            // peer-net 节点的启动不再需要 boot 对账：节点由插件在自己的 activate 里
+            // 调 `host-peer.start-node` 经服务租约请求，宿主只按插件 id 记账；那条
+            // 按硬编码产品 id 的 boot 对账连同它的产品耦合一起退役
+            // ==================== 开发模式：启动插件文件监听 ====================
+            // 仅 debug 构建启用，监听插件产物变化触发热重载
+            // notify 回调在非 Tokio 线程中运行，必须通过 Handle::spawn 而非 tokio::spawn
+            #[cfg(debug_assertions)]
+            {
+                let runtime_handle = tokio::runtime::Handle::current();
+                let _dev_watcher = wasm_core::watcher::PluginDevWatcher::start(
+                    plugins_dir.to_path_buf(),
+                    runtime_handle,
+                    // 整核抽出：watcher 不再经 AppContext::global() 取宿主，改由
+                    // bootstrap 注入弱引用（plugin_host 在此处已创建，见上）
+                    Arc::downgrade(&plugin_host),
+                );
+                // dev_watcher 需要 hold 住生命周期，存入 AppContext 或 leak
+                // 使用 Box::leak 使 watcher 生命周期与进程一致（开发模式可接受）
+                Box::leak(Box::new(_dev_watcher));
+                tracing::info!("Plugin dev watcher enabled (debug build)");
+            }
+
+            // 注册核心模块的生命周期钩子（Shutdown/WindowClose）——必须晚于 AppContext
+            // 初始化：钩子体直接取 `AppContext::global()`，装配前注册会在装配期退出时 panic。
+            system::lifecycle::register_core_lifecycle_hooks();
+            system::lifecycle::register_window_close_hooks();
+            register_main_window_close_guard(&app_handle);
+
+            // 触发 Startup 钩子
+            system::lifecycle::lifecycle_registry().run_startup_hooks().await;
+
+            Ok::<(), crate::AppError>(())
+        })
+    }));
+
+    match outcome {
+        Ok(Ok(())) => tracing::info!(
+            "WasmNest Desktop host assembly completed (宿主装配耗时: {}ms)",
+            started.elapsed().as_millis()
+        ),
+        Ok(Err(error)) => tracing::error!(error = %error, "WasmNest Desktop host assembly failed"),
+        // panic 也必须发信号：否则前端永久停在开屏（改造前 panic 直接崩在 setup，改造后
+        // 是「静默卡死」——比崩掉更难排查）
+        Err(_) => tracing::error!("WasmNest Desktop host assembly panicked"),
+    }
+    host_ready.mark_settled();
+}
+
+/// 主窗口关闭守卫（装配完成后注册；装配期关窗不需要守卫——此时还没有运行中会话）
+fn register_main_window_close_guard(app_handle: &tauri::AppHandle) {
+    use tauri::Emitter;
+
+    let Some(window) = app_handle.get_webview_window("main") else {
+        tracing::warn!("main window not found; close guard not registered");
+        return;
+    };
+    let close_app_handle = app_handle.clone();
+    window.on_window_event(move |event| {
+        if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+            // 始终先阻止默认关闭，避免 block_on 死锁
+            // 在同步回调中使用 block_on 会在 Tokio 运行时繁忙时死锁，
+            // 因此改为先阻止关闭，再 spawn 异步任务检查钩子
+            api.prevent_close();
+
+            let ah = close_app_handle.clone();
+            tauri::async_runtime::spawn(async move {
+                let should_close = system::lifecycle::lifecycle_registry().run_window_close_hooks().await;
+
+                if should_close {
+                    // 主窗口关闭 = 退出整个应用。先走有界优雅关闭：
+                    // hooks 完成后再 app.exit(0)，超时由 shutdown 协调器 watchdog
+                    // 强制结束进程（2026-11-05 用户裁决：先优雅，实在不行再强制）。
+                    // 隐式关窗没有前端进度面，先隐藏窗口给出即时反馈。
+                    system::shutdown::begin_graceful_shutdown(&ah, system::shutdown::ShutdownFeedback::HideWindow);
+                } else {
+                    // 有运行中会话，通知前端弹窗确认。payload = 插件登记域视图
+                    // 数组原样透传（`session-list {filter:"running"}`）——「哪些状态
+                    // 算运行中需要确认」的判据在插件会话域（`ops::needs_close_confirmation`，
+                    // 2026-09-25 下沉），宿主零字段读取只取 `sessions` 数组做 emit；
+                    // **失败回退空列表**——关闭路径不能被插件异步调用阻塞
+                    // （2026-09-23 用户定案）
+                    let ctx = system::app_context::AppContext::global();
+                    let host_ctx = ctx.plugin_host().wasm_host_ctx();
+                    let running = match crate::utils::session_gateway::running_views(host_ctx).await {
+                        Ok(reply) => reply.get("sessions").and_then(|s| s.as_array()).cloned().unwrap_or_else(|| {
+                            tracing::warn!(error = %reply, "window close payload: reply missing sessions array, fallback to empty list");
+                            Vec::new()
+                        }),
+                        Err(e) => {
+                            tracing::warn!(
+                                error = %e,
+                                "window close payload: plugin running list unavailable, fallback to empty list"
+                            );
+                            Vec::new()
+                        }
+                    };
+
+                    tracing::info!(
+                        count = running.len(),
+                        "Window close requested with {} running session(s), emitting to frontend",
+                        running.len()
+                    );
+
+                    if let Err(e) = ah.emit(system::constants::WINDOW_CLOSE_REQUESTED, &running) {
+                        tracing::error!(error = %e, "Failed to emit window-close-requested");
+                    }
+                }
+            });
+        }
     });
 }

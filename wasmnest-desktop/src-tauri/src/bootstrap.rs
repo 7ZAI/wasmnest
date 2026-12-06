@@ -8,6 +8,7 @@
 
 mod context_menu;
 mod frontend_channel;
+mod host_ready;
 mod logging;
 mod run;
 mod tray;
