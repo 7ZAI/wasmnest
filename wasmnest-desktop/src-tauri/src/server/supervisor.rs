@@ -245,43 +245,40 @@ impl ServerSupervisor {
         let event_rx = ports.lifecycle.subscribe();
         let inner_for_monitor = self.inner.clone();
         let monitor_cancel = cancel_flag;
-        wasmnest_server_base::error_boundary::spawn_with_error_boundary(
-            "server_crash_monitor",
-            async move {
-                let mut rx = event_rx;
-                loop {
-                    if monitor_cancel.load(Ordering::Relaxed) {
-                        tracing::debug!("Server crash monitor cancelled");
+        wasmnest_server_base::error_boundary::spawn_with_error_boundary("server_crash_monitor", async move {
+            let mut rx = event_rx;
+            loop {
+                if monitor_cancel.load(Ordering::Relaxed) {
+                    tracing::debug!("Server crash monitor cancelled");
+                    break;
+                }
+                match tokio::time::timeout(
+                    std::time::Duration::from_millis(CRASH_MONITOR_POLL_INTERVAL_MS),
+                    rx.recv(),
+                )
+                .await
+                {
+                    // 收到 Started 事件（正常启动广播）：忽略，继续监听崩溃
+                    Ok(Ok(ServerLifecycleEvent::Started)) => {}
+                    // 收到 Stopped 事件（仅崩溃路径发送）→ 判定为崩溃
+                    Ok(Ok(ServerLifecycleEvent::Stopped)) => {
+                        let mut inner = inner_for_monitor.write().await;
+                        // 仅在 Running 状态下处理（避免与正常 stop 冲突）
+                        if inner.status == ServerStatus::Running {
+                            tracing::error!("Server crashed unexpectedly, updating supervisor state");
+                            inner.status = ServerStatus::Stopped;
+                            inner.start_time = None;
+                            inner.metrics_task_cancel.store(true, Ordering::Relaxed);
+                        }
                         break;
                     }
-                    match tokio::time::timeout(
-                        std::time::Duration::from_millis(CRASH_MONITOR_POLL_INTERVAL_MS),
-                        rx.recv(),
-                    )
-                    .await
-                    {
-                        // 收到 Started 事件（正常启动广播）：忽略，继续监听崩溃
-                        Ok(Ok(ServerLifecycleEvent::Started)) => {}
-                        // 收到 Stopped 事件（仅崩溃路径发送）→ 判定为崩溃
-                        Ok(Ok(ServerLifecycleEvent::Stopped)) => {
-                            let mut inner = inner_for_monitor.write().await;
-                            // 仅在 Running 状态下处理（避免与正常 stop 冲突）
-                            if inner.status == ServerStatus::Running {
-                                tracing::error!("Server crashed unexpectedly, updating supervisor state");
-                                inner.status = ServerStatus::Stopped;
-                                inner.start_time = None;
-                                inner.metrics_task_cancel.store(true, Ordering::Relaxed);
-                            }
-                            break;
-                        }
-                        // 广播通道已关闭或事件丢失（lag）：终止监听
-                        Ok(Err(_)) => break,
-                        // 轮询超时：回到循环开头检查取消信号
-                        Err(_) => {}
-                    }
+                    // 广播通道已关闭或事件丢失（lag）：终止监听
+                    Ok(Err(_)) => break,
+                    // 轮询超时：回到循环开头检查取消信号
+                    Err(_) => {}
                 }
-            },
-        );
+            }
+        });
     }
 
     /// 停止服务器（未运行 → 幂等 `Ok`）

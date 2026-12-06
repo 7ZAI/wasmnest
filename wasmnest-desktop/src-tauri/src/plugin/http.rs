@@ -346,10 +346,8 @@ mod tests {
         // 实例级：容器在场且能还原成域端口（缺了 ⇒ 单元执行器执行期显性报错）
         // 强类型取用（issue #19）：key 的类型参数就是域端口 trait object，
         // 装配 / 取用两侧由编译器对齐
-        let typed = wasmnest_host_kit::ports::domain_ports(
-            ctx.as_ref(),
-            wasmnest_server_http::plugin_binding::PORTS_KEY,
-        );
+        let typed =
+            wasmnest_host_kit::ports::domain_ports(ctx.as_ref(), wasmnest_server_http::plugin_binding::PORTS_KEY);
         assert!(
             typed.is_some(),
             "宿主 adapter 必须在实例上下文上登记端口（HttpUnitExecutor 靠它取端口）"

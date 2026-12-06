@@ -109,9 +109,9 @@ impl WsPorts for HostWsPorts {
         // 内核只认中立 trait `EndpointFrameSink`（issue #17），本域把端口包装成它。
         Arc::new(HostBusPort::new(
             Arc::clone(&self.bus),
-            wasmnest_server_websocket::plugin_binding::endpoint_frame_sink(Arc::new(
-                Self::from_bus(Arc::clone(&self.bus)),
-            )),
+            wasmnest_server_websocket::plugin_binding::endpoint_frame_sink(Arc::new(Self::from_bus(Arc::clone(
+                &self.bus,
+            )))),
         ))
     }
 

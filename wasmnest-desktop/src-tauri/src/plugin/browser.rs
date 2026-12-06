@@ -343,14 +343,8 @@ mod tests {
         let (_, ctx) = wasmnest_wasm_core::test_support::setup_wasm_runtime();
         let ports = wasmnest_server_browser::ports::ports();
         // 强类型取用（issue #19）：key 的类型参数就是域端口 trait object
-        let typed = wasmnest_host_kit::ports::domain_ports(
-            ctx.as_ref(),
-            wasmnest_server_browser::ports::PORTS_KEY,
-        );
-        assert!(
-            typed.is_some(),
-            "宿主 adapter 必须在实例上下文上登记端口"
-        );
+        let typed = wasmnest_host_kit::ports::domain_ports(ctx.as_ref(), wasmnest_server_browser::ports::PORTS_KEY);
+        assert!(typed.is_some(), "宿主 adapter 必须在实例上下文上登记端口");
         assert!(
             !ports.check_permission("com.wasmnest.never-granted", "network:browser", "browser.test"),
             "未授权插件必须被权限门拒绝"

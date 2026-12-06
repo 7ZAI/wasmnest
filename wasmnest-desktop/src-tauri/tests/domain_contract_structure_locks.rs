@@ -137,10 +137,7 @@ const DOMAIN_CONTRACT_HOUSES: &[(&str, &str)] = &[
     ("http", "../wasmnest-lib/wasmnest-server-http/wit/http.wit"),
     ("ws", "../wasmnest-lib/wasmnest-ws-client-engine/wit/ws.wit"),
     ("notify", "../wasmnest-lib/wasmnest-os-contract/wit/notify.wit"),
-    (
-        "clipboard",
-        "../wasmnest-lib/wasmnest-os-contract/wit/clipboard.wit",
-    ),
+    ("clipboard", "../wasmnest-lib/wasmnest-os-contract/wit/clipboard.wit"),
 ];
 
 /// 桌面端扩展（声明与实现都在端宿主）→ 端 wit-src
