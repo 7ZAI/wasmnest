@@ -347,40 +347,40 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[patch.unused]]
 name = "wasmnest-crypto-engine"
-version = "0.1.0"
+version = "0.0.1"
 
 [[patch.unused]]
 name = "wasmnest-discovery-engine"
-version = "0.1.0"
+version = "0.0.1"
 
 [[patch.unused]]
 name = "wasmnest-host-kit"
-version = "0.1.1"
-
-[[patch.unused]]
-name = "wasmnest-link-crypto"
 version = "0.1.0"
 
 [[patch.unused]]
+name = "wasmnest-link-crypto"
+version = "0.0.1"
+
+[[patch.unused]]
 name = "wasmnest-server-base"
-version = "0.1.1"
+version = "0.0.1"
 
 [[patch.unused]]
 name = "wasmnest-server-core"
-version = "0.1.1"
+version = "0.0.1"
 
 [[patch.unused]]
 name = "wasmnest-server-http"
-version = "0.2.0"
+version = "0.0.1"
 
 [[patch.unused]]
 name = "wasmnest-server-peer-net"
-version = "0.1.1"
+version = "0.0.1"
 
 [[patch.unused]]
 name = "wasmnest-server-websocket"
-version = "0.1.1"
+version = "0.0.1"
 
 [[patch.unused]]
 name = "wasmnest-wasm-core"
-version = "0.1.2"
+version = "0.0.1"

@@ -2,7 +2,7 @@
 //!
 //! 2026-11-02 新建：桌面端经
 //! `tauri-plugin-clipboard-manager` 读写系统剪贴板，WIT 契约真源在能力仓
-//! `wasmnest-clipboard-engine/wit/clipboard.wit`（双端 caps.clipboard 直接消费）。
+//! `wasmnest-os-contract/wit/clipboard.wit`（双端 caps.clipboard 直接消费）。
 //!
 //! 权限：`clipboard:read` / `clipboard:write` **有权限门**（fail-closed，未声明即拒）。
 //! 剪贴板是用户隐私面——跨应用数据泄露风险高，读 / 写分域授权：「只需粘贴」的

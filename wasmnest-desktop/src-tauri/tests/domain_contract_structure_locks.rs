@@ -136,10 +136,10 @@ const DOMAIN_CONTRACT_HOUSES: &[(&str, &str)] = &[
     ("peer", "../wasmnest-lib/wasmnest-server-peer-net/wit/peer.wit"),
     ("http", "../wasmnest-lib/wasmnest-server-http/wit/http.wit"),
     ("ws", "../wasmnest-lib/wasmnest-ws-client-engine/wit/ws.wit"),
-    ("notify", "../wasmnest-lib/wasmnest-notify-engine/wit/notify.wit"),
+    ("notify", "../wasmnest-lib/wasmnest-os-contract/wit/notify.wit"),
     (
         "clipboard",
-        "../wasmnest-lib/wasmnest-clipboard-engine/wit/clipboard.wit",
+        "../wasmnest-lib/wasmnest-os-contract/wit/clipboard.wit",
     ),
 ];
 
@@ -318,6 +318,9 @@ const SHARED_DOMAIN_INTERFACES: &[&str] = &[
     "host-http",
     "host-websocket",
     "host-notify",
+    // 系统剪贴板：clipboard + notify 合并为 os-contract 契约房后，clipboard
+    // 分片随同一 crate 进入域分片扫描；interface 仍是双端共享的机制面。
+    "host-clipboard",
     // 内网穿透通道（T05/T19）：域分片住能力仓 peer-net crate，双端共用同一
     // 通道原语面；端 UI / 设置表单仍留应用仓，故按共享域 interface 登记。
     "host-tunnel",
@@ -350,8 +353,8 @@ const COMMON_HOST_CRATES: &[&str] = &[
 ];
 
 /// 另两个能力域 crate：无 `common-host` 绑定层（ws-client-engine 是纯引擎；
-/// notify-engine 是轻量契约房）——仍需域分片白名单扫描
-const WIT_ONLY_DOMAIN_CRATES: &[&str] = &["wasmnest-ws-client-engine", "wasmnest-notify-engine"];
+/// os-contract 是轻量契约房）——仍需域分片白名单扫描
+const WIT_ONLY_DOMAIN_CRATES: &[&str] = &["wasmnest-ws-client-engine", "wasmnest-os-contract"];
 
 /// 递归收集 `*.rs`
 fn collect_rs(dir: &Path, out: &mut Vec<PathBuf>) {

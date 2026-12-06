@@ -68,18 +68,18 @@ const SCANNED_CRATES: &[&str] = &[
     // 自移动端 fork crate 抽根的 WS 出站连接引擎（ADR 0043）：句柄表 / 心跳 /
     // 退避重连 / 帧信封，全是传输机制，无任何产品语义。与上者同理——抽根即入扫描面。
     "wasmnest-ws-client-engine",
+    // 链路加密协议（纯字节协议：HTTP 信封 / WS 握手 IKM / 二进制帧），零产品语义；
+    // 2026-11 引入，补登记进扫描面。
+    "wasmnest-link-crypto",
     // 仓库级插件组件化工具（file-transfer 单产物后双端共用同一编码路径，2026-10-13
     // 自移动 SDK rust/tools/ 提升）：core module → Component 编码（等价
     // wasm-tools component new），零产品语义。随桌面 SDK 发布工具链（54fe8d3）
     // 迁桌面 SDK 包 `packages/plugin-sdk-desktop/tools/componentize`（目录名去掉
     // wasmnest- 前缀，落点见 `crate_dir`）。
     "wasmnest-componentize",
-    // 通知域轻量契约房（2026-10-13 domain-owned-contracts 票 04）：只持 WIT 契约
-    // （实现按端住宿主），零产品语义；抽根即入扫描面。
-    "wasmnest-notify-engine",
-    // 系统剪贴板契约房（a426faf）：WIT 契约 + 权限词汇，实现按端住宿主，零产品语义；
-    // 新建即入扫描面（本锁 2026-11-07 补登记，ADR 0061 拆包时发现漏桶）。
-    "wasmnest-clipboard-engine",
+    // OS 能力契约房（2026-12-04 clipboard + notify 合并）：只持 WIT 契约
+    // （实现按端住宿主），零产品语义；合并后单个 crate 入扫描面。
+    "wasmnest-os-contract",
     // CLI 能力域机制骨架（3a811f1）：CLI 调用契约 / manifest cli 段，零产品语义；
     // 同上补登记。
     "wasmnest-cli-engine",

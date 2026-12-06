@@ -3,7 +3,7 @@
 //! 2026-10-13 功能级统一（ADR 0052 D3 / domain-owned-contracts 票 04）：原桌面
 //! `HostEvents::notify`（WIT `host-events-desktop`）与移动 `HostNotify::notify`
 //! 是同一功能 → 统一为双端共享契约 `host-notify`
-//! （真源 `packages/wasmnest-notify-engine/wit/notify.wit`）。
+//! （真源 `wasmnest-os-contract/wit/notify.wit`）。
 //!
 //! **平台不支持的选项静默忽略**（桌面无震动 / 提示音通道）：调用方按同一份代码
 //! 跨端调用，不需要按端裁剪 options；非法 JSON / 字段类型错误由宿主显性 `Err`。
