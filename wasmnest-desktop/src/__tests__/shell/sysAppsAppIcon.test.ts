@@ -6,7 +6,8 @@
  *   协议解析，与主屏 / 多任务图块同一组件 ShellAppTile），不得退化成壳内通用
  *   glyph 导致「主屏有图标、管理页没有」两套观感；
  * - 应用 id（`com.wasmnest.bedcode` 这类装配标识）是给排障看的内部键，不是用户
- *   语汇：卡面不得再原样显示（卡头有名称、副行有来源与版本已足够）。
+ *   语汇：卡面不得再原样显示；来源（`WASM` / `内置`）与版本号（`0.0.x`）同属装配期
+ *   噪声，2026-12-05 用户裁决一并从副行删除。
  *
  * 只锁这两点：卡片其余动作面（启停 / 卸载 / 更新）由 sysAppsServiceGroup /
  * sysAppsInstall / sysAppsUpdateVersion 各自承载，不在此重复。
@@ -134,8 +135,8 @@ describe('应用管理页卡头图标', () => {
   })
 })
 
-describe('应用管理页不显示应用 id', () => {
-  it('卡面文本不出现原样 pluginId（名称 / 来源 / 版本仍在）', async () => {
+describe('应用管理页副行文案', () => {
+  it('卡面文本不出现原样 pluginId，也不出现来源与版本标签', async () => {
     mocks.plugins.value = [
       entry({ id: 'com.wasmnest.bedcode', pluginId: 'com.wasmnest.bedcode', name: 'BedCode' }),
       entry({
@@ -152,9 +153,10 @@ describe('应用管理页不显示应用 id', () => {
     const text = wrapper.text()
     expect(text).not.toContain('com.wasmnest.bedcode')
     expect(text).not.toContain('com.wasmnest.file-transfer')
-    // 去掉的只是装配 id，副行的可读信息不能被一起带走
+    // 2026-12-05 用户裁决：副行的来源（`WASM` / `内置`）与版本号（`0.0.x`）也是
+    // 装配期噪声，一并删除；只保留状态 chip 与启用 / 自启开关
+    expect(text).not.toContain('shell.apps.source.builtin')
+    expect(text).not.toContain('v1.0.0')
     expect(text).toContain('BedCode')
-    expect(text).toContain('shell.apps.source.builtin')
-    expect(text).toContain('v1.0.0')
   })
 })

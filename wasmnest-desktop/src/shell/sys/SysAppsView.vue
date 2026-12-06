@@ -46,9 +46,10 @@
       </template>
       <div class="sub-line">
         <span class="shell-chip" :class="chipMeta(app.state).cls">{{ chipMeta(app.state).text }}</span>
-        <!-- 应用 id（`com.wasmnest.bedcode`）是装配标识，不是用户语汇：卡头已有名称、
-             下方已有来源与版本，原样展示只会增加噪声（2026-11-11 用户裁决） -->
-        <span class="sub-note">{{ sourceText(app.source) }} · v{{ app.version }}</span>
+        <!-- 应用 id（`com.wasmnest.bedcode`）是装配标识，不是用户语汇：卡头已有名称，
+             原样展示只会增加噪声（2026-11-11 用户裁决）。
+             来源（`WASM` / `内置`）与版本号（`0.0.x`）同属装配期噪声，2026-12-05
+             用户裁决一并删除：用户关心的是能不能用，不是它由哪条链路装进来的。 -->
         <span class="grow"></span>
         <!-- 启用 = 主屏入口可见性（缺省可见；关闭后主屏 / 搜索隐藏入口）；自启 = boot
              自动激活偏好。两者都只写持久化偏好，不触发当前进程启停（方角开关，视觉同设置页） -->
@@ -100,7 +101,7 @@
         <template v-else>
           <button
             v-if="app.state === 'running' || app.state === 'degraded'"
-            class="shell-btn ghost"
+            class="shell-btn danger-outline"
             :disabled="busy(app.id)"
             @click="onStop(app)"
           >
@@ -117,8 +118,10 @@
             {{ app.route ? t('shell.apps.startOpen') : t('shell.apps.open') }}
           </button>
         </template>
+        <!-- 卸载与停用同属破坏性动作，共用 danger-outline 红字红框口径
+             （原 `danger ghost` 的 danger 在 .shell-btn 上无定义，实际是纯灰 ghost） -->
         <button
-          class="shell-btn danger ghost"
+          class="shell-btn danger-outline"
           :disabled="busy(app.id) || app.state === 'running' || app.state === 'degraded'"
           :title="t('shell.apps.uninstallDisabled')"
           @click="onUninstall(app)"
@@ -225,16 +228,6 @@ function busy(id: string): boolean {
 
 function riskCount(app: ShellAppEntry): number {
   return app.permissions.filter((p) => isHighRisk(p)).length
-}
-
-function sourceText(source: string): string {
-  const map: Record<string, string> = {
-    builtin: t('shell.apps.source.builtin'),
-    scanned: t('shell.apps.source.scanned'),
-    wasm: t('shell.apps.source.wasm'),
-    'user-installed': t('shell.apps.source.user'),
-  }
-  return map[source] ?? source
 }
 
 /** 展示态 chip 展示（单表真源 = state.ts `CHIP_META`；文案走 i18n 保持语言响应式） */

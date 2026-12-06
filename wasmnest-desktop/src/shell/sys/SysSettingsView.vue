@@ -4,31 +4,31 @@
        「外观」二级页（SysAppearanceView，/sys/settings/appearance，同一张系统页卡
        内切子路由），本页只留入口卡与功能分组。 -->
   <ShellCard :title="t('shell.settings.appearanceEntry.title')" icon="shirt">
-    <template #action>
+    <div class="row-sw">
       <button class="shell-mini" @click="state.openSys('settings', 'appearance')">
         <ShellIcon name="shirt" :size="12" />
         {{ t('shell.settings.appearanceEntry.open') }}
       </button>
-    </template>
+    </div>
   </ShellCard>
 
   <!-- ==================== 快捷键入口（2026-10-28） ====================
        壳层键盘快捷键的查看 / 录制 / 恢复默认在二级页（/sys/settings/shortcuts，
        同一张系统页卡内切子路由），与外观入口同构。 -->
   <ShellCard :title="t('shell.settings.shortcutsEntry.title')" icon="bolt">
-    <template #action>
+    <div class="row-sw">
       <button class="shell-mini" @click="state.openSys('settings', 'shortcuts')">
         <ShellIcon name="bolt" :size="12" />
         {{ t('shell.settings.shortcutsEntry.open') }}
       </button>
-    </template>
+    </div>
   </ShellCard>
 
   <!-- ==================== 导航（悬浮导航开关，与移动端「导航」分组同构） ====================
        液体玻璃的回主屏 / 多任务胶囊，默认关闭；开关直写壳偏好（floatingNav），
        落地渲染由 ShellHost 的 ShellFloatingNav 承担。 -->
   <ShellCard :title="t('shell.settings.nav.title')" icon="recents">
-    <template #action>
+    <div class="row-sw">
       <label class="shell-sw">
         <input
           type="checkbox"
@@ -40,7 +40,7 @@
         />
         <span class="track"></span><span class="knob"></span>
       </label>
-    </template>
+    </div>
   </ShellCard>
 
   <!-- ==================== 应用设置模块区域（通用机制） ====================
@@ -60,11 +60,11 @@
 
   <!-- 授权管理入口（一级系统页互切，spec-c §3） -->
   <ShellCard :title="t('shell.settings.permsEntry.title')" icon="shield">
-    <template #action>
+    <div class="row-sw">
       <button class="shell-mini" @click="state.openSys('perms')">
         <ShellIcon name="shield" :size="12" /> {{ t('shell.settings.permsEntry.open') }}
       </button>
-    </template>
+    </div>
   </ShellCard>
 
   <!-- 恢复初始设置（破坏性操作：清授权记录 + 还原默认配置，弹窗确认） -->
