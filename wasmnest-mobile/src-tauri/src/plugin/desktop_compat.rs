@@ -1,4 +1,4 @@
-//! 桌面兼容面桩（双端共享产物的桌面独有 import 闭合，2026-10-13 起）
+//! 桌面兼容面适配（双端共享产物的桌面独有 import 闭合，2026-10-13 起）
 //!
 //! ## 为什么移动宿主要实现「桌面专属」interface
 //!
@@ -9,15 +9,18 @@
 //!
 //! 当前登记（按产物逐个累加）：
 //!
-//! - file-transfer：`host-api-call`（auth_center 互调认证中心）+
-//!   `host-platform-desktop`（reveal-in-dir 等桌面平台事实）；
+//! - 全部共享产物：`host-api-call`——**真实现**，转发内核共享的互调编排
+//!   （`wasmnest_wasm_core::host_api::api::api_call`）：按调用方插件 id 发布
+//!   `wasmnest.api.<api>` 请求并等待声明属主的回复。互调门禁仍由宿主
+//!   `ApiRegistry` 裁决（插件激活时登记 manifest `api` 声明、停用时注销）；
+//! - file-transfer：`host-platform-desktop`（reveal-in-dir 等桌面平台事实）；
 //! - news：`host-clipboard`（复制链接）+ `host-timer`（15 分钟刷新）——
 //!   移动分支经 `host-platform.platform()` 探测后不调用它们（复制走前端
 //!   `navigator.clipboard`、刷新由前台事件驱动）；
 //! - assistant：`host-fs-desktop`（附件读取前的文件大小预检）——预检失败被
 //!   附件读取路径容忍（跳过大小门禁），内容仍经共享 `host-fs.read` 读取。
 //!
-//! 故本模块为这些 interface 提供 **fail-visible 桩**：全部函数显性
+//! 除 `host-api-call` 外的 interface 仍为 **fail-visible 桩**：函数显性
 //! `Err("unsupported on mobile: …")`。桩的存在只是为了 import 闭合，**不是
 //! 「移动端实现桌面能力」**；若哪天真被调用（= 平台探测失效 / 产物误走桌面分支），
 //! 错误文案会当场点名，不会静默走空实现。
@@ -59,10 +62,19 @@ fn unsupported(api: &str) -> String {
 }
 
 impl wasmnest::api_call::host_api_call::Host for WasmPluginState {
-    /// 插件互调（桌面认证中心路径）：移动不提供——共享产物的 `ConsentGate`
-    /// 移动实现走宿主原语直答，不经互调
-    fn call(&mut self, _request_topic: String, _payload_json: String, _timeout_ms: u64) -> Result<String, String> {
-        Err(unsupported("host-api-call.call"))
+    /// 插件互调：转发内核共享的回复道编排。调用方身份取宿主按 Caller state
+    /// 落章的 plugin id；目标 api 是否已由激活插件声明由 `ApiRegistry` 门禁裁决。
+    fn call(&mut self, request_topic: String, payload_json: String, timeout_ms: u64) -> Result<String, String> {
+        let ctx = crate::plugin::bindings::ctx_of(self);
+        wasmnest_wasm_core::host_api::api::api_call(
+            ctx,
+            ctx,
+            ctx,
+            &self.plugin_id,
+            &request_topic,
+            &payload_json,
+            timeout_ms,
+        )
     }
 }
 
@@ -134,7 +146,8 @@ pub const MODULE_INTERFACES: &[&str] = &[
     "wasmnest:fs-desktop@0.0.1/host-fs-desktop",
 ];
 
-/// 本模块读写的权限位：**空**——桩不放行任何能力，调用即拒
+/// 本模块读写的权限位：**空**——`host-api-call` 的准入由 `ApiRegistry` 的
+/// api 声明门禁裁决；其余桩不放行任何能力，调用即拒。
 pub const MODULE_PERMISSIONS: &[&str] = &[];
 
 /// 能力模块描述符（机制面：接口路径 / 权限位 / ABI 下界；禁带产品名词）

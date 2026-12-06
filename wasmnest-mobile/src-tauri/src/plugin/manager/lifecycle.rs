@@ -263,6 +263,32 @@ impl PluginManager {
 
         match activation_result {
             Ok(state) => {
+                // 登记互调 api 清单（与桌面 PluginHost 同口径）：激活后
+                // `wasmnest.api.*` 请求才能按 manifest 声明路由到本插件。
+                // 未声明 api 的插件登记空清单，幂等无操作；登记冲突（同名 api 已被
+                // 其它激活插件占用）必须 fail-closed，避免插件仍在运行却静默不可达。
+                let register_error = self.wasm_host_ctx.get().and_then(|ctx| {
+                    ctx.api_registry()
+                        .register(plugin_id, &plugin.manifest.api)
+                        .err()
+                        .map(|error| format!("插件 '{}' 登记互调 api 失败: {}", plugin_id, error))
+                });
+                if let Some(message) = register_error {
+                    plugin.state = PluginState::Error { error: message.clone() };
+                    // 登记失败时 guest activate / on_startup 已成功，wasm 实例仍在
+                    // 运行；先释放 map 写锁，再按激活路径回滚 guest 生命周期，
+                    // 避免 Error 终态残留实例（后续 deactivate_inner 不再回收它）。
+                    drop(plugins);
+                    let mut loaded = wasm_plugin.lock().await;
+                    if let Err(e) = loaded.deactivate() {
+                        tracing::warn!(
+                            plugin_id = %plugin_id,
+                            error = %e,
+                            "WASM plugin rollback deactivate failed after api registration failure"
+                        );
+                    }
+                    return Err(crate::AppError::Plugin(message));
+                }
                 plugin.state = state.clone();
                 match state {
                     PluginState::Activated => {
@@ -308,6 +334,12 @@ impl PluginManager {
         // mDNS 基础能力服务：插件停用即回收其全部浏览 + 广播
         // 句柄（host-mdns v2 生命周期随属主；只碰本人，宿主/它插件登记不受影响）
         crate::plugin::host_domains::purge_for_plugin(plugin_id);
+
+        // 互调 api 清单随停用注销：停用后目标调用被门禁拒绝。先于状态判断执行，
+        // 保证「激活后前端 mark_error」之类的残留登记也能清掉（幂等）。
+        if let Some(ctx) = self.wasm_host_ctx.get() {
+            ctx.api_registry().unregister(plugin_id);
+        }
 
         // 1. 检查状态与插件类型（短锁）
         let (plugin_type, was_active) = {
