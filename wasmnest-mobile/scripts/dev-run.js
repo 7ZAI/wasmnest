@@ -265,6 +265,18 @@ const PLUGIN_WATCH_CMDS = [
     wasmFile: 'rust/target/wasm32-unknown-unknown/release/wasmnest_plugin_speech.wasm',
   },
   {
+    // Vision（服务型 wasm，L2）：工程住应用仓 `servers/` 分组，自有 rust。
+    group: 'servers',
+    slug: 'vision',
+    id: 'com.wasmnest.vision',
+    args: [
+      resolve(ROOT, 'packages/plugin-sdk-mobile/bin/cli.js'),
+      'build', '--watch',
+      '--resources-dir', resolve(ROOT, 'src-tauri/resources/plugins/mobile'),
+    ],
+    wasmFile: 'target/wasm-apps/wasm32-unknown-unknown/release/wasmnest_plugin_vision.wasm',
+  },
+  {
     // Nest 助手（服务型 wasm，L2）：工程住应用仓 `servers/assistant`，双端单产物
     // （共享 rust crate + componentize），构建路径同 news。
     group: 'servers',

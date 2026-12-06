@@ -429,10 +429,10 @@
       </header>
 
       <div class="filter-bar" role="group" data-i18n-aria-label="apps.filterLabel" aria-label="筛选应用">
-        <button class="filter is-active" type="button" data-filter="all" aria-pressed="true"><span data-i18n="apps.filterAll">全部</span><span class="count">10</span></button>
+        <button class="filter is-active" type="button" data-filter="all" aria-pressed="true"><span data-i18n="apps.filterAll">全部</span><span class="count">11</span></button>
         <button class="filter" type="button" data-filter="app" aria-pressed="false"><span data-i18n="apps.filterApps">业务应用</span><span class="count">5</span></button>
-        <button class="filter" type="button" data-filter="service" aria-pressed="false"><span data-i18n="apps.filterServices">系统服务</span><span class="count">5</span></button>
-        <button class="filter" type="button" data-filter="dual" aria-pressed="false"><span data-i18n="apps.filterDual">双端</span><span class="count">6</span></button>
+        <button class="filter" type="button" data-filter="service" aria-pressed="false"><span data-i18n="apps.filterServices">系统服务</span><span class="count">6</span></button>
+        <button class="filter" type="button" data-filter="dual" aria-pressed="false"><span data-i18n="apps.filterDual">双端</span><span class="count">8</span></button>
       </div>
 
       <div class="app-grid" id="appGrid">
@@ -517,6 +517,17 @@
           </div>
         </article>
 
+        <article class="app-card" data-kind="service" data-ends="desktop mobile">
+          <div class="app-head">
+            <img class="app-icon" src="assets/apps/vision.svg" width="44" height="44" alt="" loading="lazy">
+            <div class="app-title"><h3 data-i18n="app.vision.name">图像识别</h3><span class="app-kind app-kind--service" data-i18n="apps.kindService">系统服务</span></div>
+            <span class="app-version mono">v0.0.1</span>
+          </div>
+          <p class="app-desc" data-i18n="app.vision.desc">图像识别服务：图片 + 提示词 → 文本，本地 Ollama 通道优先，本地失败绝不静默上传云端；远端内置四家国内视觉供应商预设。</p>
+          <div class="app-meta"><span class="chip" data-i18n="apps.endsBoth">桌面 + 移动</span><span class="chip"><span>7</span> <span data-i18n="apps.caps">项能力</span></span></div>
+          <div class="app-links app-links--muted"><span class="bundled"><span class="dot"></span><span data-i18n="apps.bundled">随宿主提供</span></span></div>
+        </article>
+
         <article class="app-card" data-kind="service" data-ends="desktop">
           <div class="app-head">
             <img class="app-icon" src="assets/apps/auth-center.svg" width="44" height="44" alt="" loading="lazy">
@@ -530,14 +541,14 @@
           </div>
         </article>
 
-        <article class="app-card" data-kind="service" data-ends="desktop">
+        <article class="app-card" data-kind="service" data-ends="desktop mobile">
           <div class="app-head">
             <img class="app-icon" src="assets/apps/net-config.svg" width="44" height="44" alt="" loading="lazy">
-            <div class="app-title"><h3 data-i18n="app.netcfg.name">网络配置</h3><span class="app-kind app-kind--service" data-i18n="apps.kindService">系统服务</span></div>
+            <div class="app-title"><h3 data-i18n="app.netcfg.name">远程服务</h3><span class="app-kind app-kind--service" data-i18n="apps.kindService">系统服务</span></div>
             <span class="app-version mono">v0.0.2</span>
           </div>
-          <p class="app-desc" data-i18n="app.netcfg.desc">穿透配置的跨应用唯一真源：中继地址导入、按插件的外网注册表与部署文本生成。</p>
-          <div class="app-meta"><span class="chip" data-i18n="apps.endsDesktop">仅桌面</span><span class="chip"><span>2</span> <span data-i18n="apps.caps">项能力</span></span></div>
+          <p class="app-desc" data-i18n="app.netcfg.desc">本机远程能力配置的唯一入口：当前支持内网穿透（中继地址导入、按插件的远程访问注册表与部署文本生成）。</p>
+          <div class="app-meta"><span class="chip" data-i18n="apps.endsBoth">桌面 + 移动</span><span class="chip"><span>2</span> <span data-i18n="apps.caps">项能力</span></span></div>
           <div class="app-links">
             <a class="app-link" href="https://github.com/7ZAI/wasmnest-apps/releases/download/net-config-v0.0.2/net-config-desktop-v0.0.2.zip" target="_blank" rel="noopener"><span data-i18n="apps.desktopZip">桌面 ZIP</span><span class="size">283 KB</span></a>
           </div>

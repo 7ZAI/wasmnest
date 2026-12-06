@@ -305,7 +305,7 @@ wasmnest-relay print-addrs --config /data/config.toml --json
 wasmnest-relay print-addrs --config /data/config.toml
 ```
 
-桌面端路径：应用「网络配置」（`com.wasmnest.net-config`，内部名 `net-config`，装配层 L2）——四张卡片：**当前中转配置**（地址 / PeerId / 本地复算指纹 / 准入模式 / 配额 / 版本 / 导入时间）、**导入 relay 地址**、**生成部署命令**（只产文本，不执行远端命令、不碰凭据、不带 token）、**检测连通性**（目前按钮**禁用**：宿主尚未提供 relay 拨号探测能力，卡片如实给出服务器侧 `doctor` 命令作为替代路径）；下方是**业务外网注册表**（`allowWan` 开关）。
+桌面 / 移动端路径：应用「远程服务」（`com.wasmnest.net-config`，内部名 `net-config`，装配层 L2；双端同一份 Rust 单产物）——四张卡片：**当前内网穿透配置**（地址 / PeerId / 本地复算指纹 / 准入模式 / 配额 / 版本 / 导入时间）、**导入内网穿透中继地址**（移动端另支持扫码导入配置分享）、**生成内网穿透中继部署命令**（只产文本，不执行远端命令、不碰凭据、不带 token）、**检测中继连通性**（`tunnel:probe` 只读探测：未配置时禁用，已配置时可点，结果给出可达结论 / PeerId / RTT / 检查时间）；下方是**远程访问注册表**（`allowWan` 开关）。
 
 ### 5.3 WAN 策略：`network.wanPolicy`
 
@@ -347,7 +347,7 @@ wasmnest-server-peer-net = { …, features = ["common-host", "relay"] }
 ## 6. 端到端使用流程
 
 1. **部署中继**（§4）：`init` → `up -d` → `print-addrs --json`；云安全组放行 TCP 4001。
-2. **导入地址**：桌面端「网络配置」应用 →「导入 relay 地址」卡片，粘贴 `print-addrs` 的 JSON 或文本形地址；卡片顶部的「当前中转配置」会显示本地复算的指纹，与服务器 `healthz` 的 `peer_id_sha256` 一致才算导入成功。
+2. **导入地址**：桌面端「远程服务」应用 →「导入内网穿透中继地址」卡片，粘贴 `print-addrs` 的 JSON 或文本形地址；卡片顶部的「当前内网穿透配置」会显示本地复算的指纹，与服务器 `healthz` 的 `peer_id_sha256` 一致才算导入成功。
 3. **放行业务**：在同一页的 WAN 策略里为需要的应用打开 `allowWan`（服务端要暴露的一方必须开）。
 4. **业务侧建立入口**：应用调 `tunnel.configure`（`allowWan = true` + 地址）与 `tunnel.expose`（`kind = "http"` 或 `"tcp"`）。
 5. **对端接入**：对端拿到含 `peer.addrs`（LAN + relay 两种地址）的 QR / 连接串，`tunnel.connect` 多地址拨号；LAN 可达走 `lan-direct`，否则走 `wan-relay`。

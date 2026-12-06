@@ -139,6 +139,18 @@
         }
       }
     },
+    "com.wasmnest.vision": {
+      "path": "servers/vision",
+      "version": "0.0.1",
+      "ends": {
+        "desktop": {
+          "artifact": "wasmnest_plugin_vision.wasm"
+        },
+        "mobile": {
+          "artifact": "wasmnest_plugin_vision.wasm"
+        }
+      }
+    },
     "com.wasmnest.auth-center": {
       "path": "servers/auth-center",
       "version": "0.0.3",
@@ -158,6 +170,9 @@
           "artifact": "wasmnest_plugin_net_config.wasm",
           "package": "net-config-desktop-v0.0.2.zip",
           "sha256": "46b69367cdaf2d136d10171ad2d4ebaca5b9b2c6fa61a613e50e8fd8fb22d01d"
+        },
+        "mobile": {
+          "artifact": "wasmnest_plugin_net_config.wasm"
         }
       }
     },

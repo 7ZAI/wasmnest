@@ -50,11 +50,12 @@ wasmnest/                                   # 平台仓根（本文件所在）
 | file-transfer | `com.wasmnest.file-transfer` | desktop + mobile | 双端单产物（移动经 `desktop-compat` 桩） |
 | news | `com.wasmnest.news` | desktop + mobile | 双端单产物（应用级共享 rust） |
 | monitor | `com.wasmnest.monitor` | desktop + mobile | 挂载包 / 壳运行面（只读运行指标） |
+| vision | `com.wasmnest.vision` | desktop + mobile | 挂载包 / 壳运行面（图像识别服务） |
 | lanbitou | `com.wasmnest.lanbitou` | desktop | 挂载包 |
 | speech | `com.wasmnest.speech` | desktop + mobile | 挂载包 / 壳运行面（语音识别服务） |
 | assistant | `com.wasmnest.assistant` | desktop + mobile | 挂载包 / 壳运行面（Nest 助手） |
 | auth-center | `com.wasmnest.auth-center` | desktop | 挂载包（认证中心服务） |
-| net-config | `com.wasmnest.net-config` | desktop | 挂载包（网络配置中心服务） |
+| net-config | `com.wasmnest.net-config` | desktop + mobile | 挂载包 / 壳运行面（远程服务） |
 | ai-chatbox | `com.wasmnest.ai-chatbox` | — | **不随包**：apps 开发范例（worker / 多语言 wasm 测试；默认不自动构建，显式 `--plugin` 可构建；`release-manifest.unbundledApps`）。长期路线见应用仓 `docs/adr/0012-ai-chatbox-multilanguage-backends-and-worker-reference.md` |
 
 **产物流向**（应用源码住应用仓，产物落本仓宿主资源目录；`resources/plugins/**` 不入库）：

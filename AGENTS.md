@@ -50,7 +50,7 @@
 
 平台仓 = 双端宿主 + 端内 SDK + 根工具；Rust **无根 workspace**。能力仓 `../wasmnest-lib` 是全部内部依赖 crate 的真源，平台经 Cargo path（`../../../wasmnest-lib/<crate>`）直接消费，版本由 `release-manifest.json` 的 `repos.lib.tag` 钉住；平台仓不复制、不镜像能力仓源码。应用源码住应用仓、产物落本仓 `resources/plugins/**`（不入库）。**双端一句话**：桌面 = 同窗口全屏挂载独立构建的应用包（机制 B）；移动 = 宿主壳运行面（`registerSurface` 等运行时注册），每个运行面由宿主建成**独立 Vue 应用**（`surfaceAppRegistry` 容器注册表承载，2026-10-24），共享模块外置宿主全局与桌面不同。
 
-**应用清单**（真源 = 各端构建注册表 + `release-manifest.json`；随包 9 个）：`bedcode`（显示名 BedCode，双端）、`file-transfer`（双端单产物，移动经 `desktop-compat` 桩）、`news`（双端）、`monitor`（双端，只读运行指标）、`lanbitou`（桌面）、`speech`（双端）、`assistant`（Nest 助手，双端）、`auth-center`（桌面）、`net-config`（桌面）。`ai-chatbox` **不随宿主安装包分发**：产品默认 AI 助手由 Nest 助手承担；该应用作为 apps 开发范例保留（worker / 多语言 wasm 测试工程参考），默认不自动构建，显式 `--plugin com.wasmnest.ai-chatbox` 仍可构建，`release-manifest.json` 的 `unbundledApps` 显式登记。长期路线（多语言 wasm 后端：现 Rust / Go，后续评估 Python / C++ / .NET；worker 机制的首个应用验证载体）见应用仓 `docs/adr/0012-ai-chatbox-multilanguage-backends-and-worker-reference.md`。
+**应用清单**（真源 = 各端构建注册表 + `release-manifest.json`；随包 10 个）：`bedcode`（显示名 BedCode，双端）、`file-transfer`（双端单产物，移动经 `desktop-compat` 桩）、`news`（双端）、`monitor`（双端，只读运行指标）、`lanbitou`（桌面）、`speech`（双端）、`vision`（图像识别服务，双端）、`assistant`（Nest 助手，双端）、`auth-center`（桌面）、`net-config`（远程服务，双端）。`ai-chatbox` **不随宿主安装包分发**：产品默认 AI 助手由 Nest 助手承担；该应用作为 apps 开发范例保留（worker / 多语言 wasm 测试工程参考），默认不自动构建，显式 `--plugin com.wasmnest.ai-chatbox` 仍可构建，`release-manifest.json` 的 `unbundledApps` 显式登记。长期路线（多语言 wasm 后端：现 Rust / Go，后续评估 Python / C++ / .NET；worker 机制的首个应用验证载体）见应用仓 `docs/adr/0012-ai-chatbox-multilanguage-backends-and-worker-reference.md`。
 
 ## 2. 强制红线：宿主薄壳（动宿主前必读）
 

@@ -70,6 +70,11 @@ const PLUGINS = {
     group: 'servers',
     slug: 'speech',
   },
+  // 服务型 wasm（L2 内部业务）：图像识别服务。工程住应用仓 `servers/` 分组。
+  'com.wasmnest.vision': {
+    group: 'servers',
+    slug: 'vision',
+  },
   'com.wasmnest.bedcode': {
     group: 'apps',
     slug: 'bedcode',

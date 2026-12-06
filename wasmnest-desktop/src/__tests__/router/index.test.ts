@@ -68,6 +68,7 @@ describe('Router Configuration（静态表）', () => {
       expect(routeByName('app-auth-center').path).toBe('/auth')
       expect(routeByName('app-net-config').path).toBe('/network')
       expect(routeByName('app-speech').path).toBe('/speech')
+      expect(routeByName('app-vision').path).toBe('/vision')
       expect(routeByName('app-assistant').path).toBe('/nest')
       // 全部指向 AppMountSlot（机制 B 挂载槽）
       for (const name of [
@@ -84,6 +85,7 @@ describe('Router Configuration（静态表）', () => {
         'app-auth-center',
         'app-net-config',
         'app-speech',
+        'app-vision',
         'app-assistant',
       ]) {
         const comp = routeByName(name).components?.default

@@ -136,12 +136,12 @@ export interface ShellAppEntry {
 /**
  * 宿主挂载运行面路由表（桌面 UI 宿主修正 2026-10-17）：应用前端由壳经挂载槽承载
  * 其独立构建的前端整包（机制 B，非贡献面）。每个有前端界面的挂载包都在此登记
- * （随包 9 个：bedcode / file-transfer / monitor / auth-center / net-config /
- * lanbitou / news / speech / assistant；另保留 ai-chatbox 的 /chat——该应用不随
+ * （随包 10 个：bedcode / file-transfer / monitor / auth-center / net-config /
+ * lanbitou / news / speech / vision / assistant；另保留 ai-chatbox 的 /chat——该应用不随
  * 宿主安装包分发，保留为 apps 开发范例，但用户已安装 / 手动构建的包仍需可运行；
  * agent-hub 已并入
  * bedcode 的 Agent 管理域）；`auth-center` / `net-config` / `monitor` / `speech` /
- * `assistant` 住应用仓 `servers/` 分组（服务型 wasm）；无前端界面的应用无挂载路由。
+ * `vision` / `assistant` 住应用仓 `servers/` 分组（服务型 wasm）；无前端界面的应用无挂载路由。
  * registerSurface 契约为多应用扩展预留（防回接锁保持）。
  *
  * 插件 id 家族随 ADR 0056 全改 `com.wasmnest`（bedcode 应用豁免仅显示名 / rust
@@ -164,6 +164,8 @@ export const LANBITOU_PLUGIN_ID = 'com.wasmnest.lanbitou'
 export const NEWS_PLUGIN_ID = 'com.wasmnest.news'
 /** 语音识别服务（服务型 wasm：L2 内部业务；应用仓 `servers/speech`，本地 host-stt 与远端供应商调度） */
 export const SPEECH_PLUGIN_ID = 'com.wasmnest.speech'
+/** 图像识别服务（服务型 wasm：L2 内部业务；应用仓 `servers/vision`，本地 Ollama 与国内 VLM 供应商调度） */
+export const VISION_PLUGIN_ID = 'com.wasmnest.vision'
 /** Nest 助手（服务型 wasm：L2 内部业务；应用仓 `servers/assistant`，对话 / 记忆 / 应用调度） */
 export const ASSISTANT_PLUGIN_ID = 'com.wasmnest.assistant'
 
@@ -190,6 +192,7 @@ export const SURFACE_ROUTES: Readonly<Record<string, string>> = {
   [LANBITOU_PLUGIN_ID]: '/notes',
   [NEWS_PLUGIN_ID]: '/news',
   [SPEECH_PLUGIN_ID]: '/speech',
+  [VISION_PLUGIN_ID]: '/vision',
   [ASSISTANT_PLUGIN_ID]: '/nest',
 }
 
@@ -216,6 +219,7 @@ const APP_ROUTE_PREFIXES: Readonly<Record<string, string[]>> = {
   [LANBITOU_PLUGIN_ID]: ['/notes'],
   [NEWS_PLUGIN_ID]: ['/news'],
   [SPEECH_PLUGIN_ID]: ['/speech'],
+  [VISION_PLUGIN_ID]: ['/vision'],
   [ASSISTANT_PLUGIN_ID]: ['/nest'],
 }
 

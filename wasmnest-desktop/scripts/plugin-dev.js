@@ -59,6 +59,10 @@ const PLUGINS = {
     group: 'servers',
     slug: 'speech',
   },
+  'com.wasmnest.vision': {
+    group: 'servers',
+    slug: 'vision',
+  },
   'com.wasmnest.auth-center': {
     group: 'servers',
     slug: 'auth-center',

@@ -25,6 +25,7 @@
  * - com.wasmnest.net-config：/network（服务型 wasm，应用仓 servers/net-config；T18）
  * - com.wasmnest.lanbitou：/notes（应用仓 apps/lanbitou）
  * - com.wasmnest.speech：/speech（服务型 wasm，应用仓 servers/speech）
+ * - com.wasmnest.vision：/vision（服务型 wasm，应用仓 servers/vision）
  * - com.wasmnest.assistant：/nest（服务型 wasm，应用仓 servers/assistant）
  */
 import { createRouter, createWebHistory } from 'vue-router'
@@ -42,6 +43,7 @@ import {
   LANBITOU_PLUGIN_ID,
   NEWS_PLUGIN_ID,
   SPEECH_PLUGIN_ID,
+  VISION_PLUGIN_ID,
   ASSISTANT_PLUGIN_ID,
 } from '@/shell/composables/useShellApps'
 
@@ -209,6 +211,13 @@ const router = createRouter({
       name: 'app-speech',
       component: AppMountSlot,
       props: { appId: SPEECH_PLUGIN_ID, route: '/speech' },
+    },
+    {
+      // 图像识别服务（服务型 wasm，应用仓 `servers/vision`）：设置 / 记录 / 诊断面
+      path: '/vision',
+      name: 'app-vision',
+      component: AppMountSlot,
+      props: { appId: VISION_PLUGIN_ID, route: '/vision' },
     },
     {
       // Nest 助手（服务型 wasm，应用仓 `servers/assistant`）：对话 / 记忆 / 应用调度面
