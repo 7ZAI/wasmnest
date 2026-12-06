@@ -2,12 +2,12 @@
  * 应用图标 URL 解析（壳机制面）
  *
  * 图标是**应用包自带的资源**（manifest `icon` 字段，例如 `icon.svg`，由构建脚本随
- * 整包复制到 `plugins/desktop/<appId>/` 下），不属于宿主资产——宿主不 import 任何
- * wasm-app 源码（hostAppBoundaryLock 钉住），因此只能经 asset 协议按路径加载：
- * `<plugin_get_asset_dir>/<appId>/<icon 文件>`。
+ * 整包复制到应用目录下），不属于宿主资产——宿主不 import 任何 wasm-app 源码
+ * （hostAppBoundaryLock 钉住），因此只能经 asset 协议按路径加载：
+ * `<plugin_get_asset_dir(appId)>/<icon 文件>`。
  *
  * 判据与 AppMountSlot 的整包装载同源：目录唯一真源 = 宿主命令
- * `plugin_get_asset_dir`（含 dev 回退，前端不拼 `resources/plugins/desktop`）。
+ * `plugin_get_asset_dir`（按 appId 解析内置 / 用户安装目录，前端不拼任何落点）。
  *
  * 失败口径：目录取不到 / 平台不支持（浏览器预览无 asset 协议）→ 返回 undefined，
  * 调用方回退壳内通用图标（ShellAppTile 的 tone + glyph），不显性报错——图标缺失是
@@ -24,24 +24,25 @@ const DEFAULT_ICON_FILE = 'icon.svg'
 const urlCache = new Map<string, string>()
 
 /**
- * 整包根目录（一次取用后缓存）。
+ * 应用整包目录（按 appId 解析并缓存）。
  *
- * **失败不缓存**：首次解析可能早于产物就绪（构建中 / 刚清理），重试必须能重新问
- * 宿主，否则一次失败会被钉成「本进程永远没有图标」。
+ * **失败不缓存**：首次解析可能早于产物就绪（构建中 / 刚清理 / 安装未完成），重试
+ * 必须能重新问宿主，否则一次失败会被钉成「本进程永远没有图标」。
  */
-let dirPromise: Promise<string | null> | null = null
+const dirPromises = new Map<string, Promise<string | null>>()
 
-function assetDir(): Promise<string | null> {
-  if (!dirPromise) {
-    dirPromise = invoke<string>('plugin_get_asset_dir')
-      .then((dir) => dir)
-      .catch((e) => {
-        dirPromise = null
-        logger.warn('[Shell] app asset dir unavailable, falling back to shell glyphs', e)
-        return null
-      })
-  }
-  return dirPromise
+function assetDir(appId: string): Promise<string | null> {
+  const cached = dirPromises.get(appId)
+  if (cached) return cached
+  const pending = invoke<string>('plugin_get_asset_dir', { appId })
+    .then((dir) => dir)
+    .catch((e) => {
+      dirPromises.delete(appId)
+      logger.warn('[Shell] app asset dir unavailable, falling back to shell glyphs', e)
+      return null
+    })
+  dirPromises.set(appId, pending)
+  return pending
 }
 
 /**
@@ -70,7 +71,7 @@ async function inlineIconSvg(appId: string, file: string): Promise<string | unde
  * 应用图标 URL（appId 维度缓存）；解析不出来 → undefined。
  *
  * 路径用字符串拼接而不是 `@tauri-apps/api/path` 的 join：join 每次都要过一次 IPC，
- * 而这里只是把宿主给出的目录与 `<appId>/<file>` 接起来；Windows 反斜杠先归一到 `/`
+ * 而这里只是把宿主给出的应用目录与 `<file>` 接起来；Windows 反斜杠先归一到 `/`
  * （Win32 与 asset 协议都接受正斜杠），避免转义差异导致 404。
  */
 export async function appIconUrl(
@@ -90,14 +91,14 @@ export async function appIconUrl(
     return inlined
   }
 
-  const dir = await assetDir()
+  const dir = await assetDir(appId)
   if (!dir) {
     logger.warn(`[Shell] app icon: asset dir null, appId=${appId} file=${file}`)
     return undefined
   }
   try {
     const base = dir.replace(/\\/g, '/').replace(/\/+$/, '')
-    const url = convertFileSrc(`${base}/${appId}/${file}`)
+    const url = convertFileSrc(`${base}/${file}`)
     urlCache.set(key, url)
     logger.debug(`[Shell] app icon resolved: appId=${appId} file=${file} -> ${url}`)
     return url
@@ -111,5 +112,5 @@ export async function appIconUrl(
 /** 清空缓存（测试隔离；目录变更时也可用） */
 export function clearAppIconCache(): void {
   urlCache.clear()
-  dirPromise = null
+  dirPromises.clear()
 }

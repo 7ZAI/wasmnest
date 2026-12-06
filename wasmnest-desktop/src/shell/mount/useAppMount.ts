@@ -743,33 +743,39 @@ export function notifyAppOverlayState(
 }
 
 /**
- * 应用整包根目录（路径真源 = 宿主 `plugin_get_asset_dir`）。
+ * 应用整包目录（路径真源 = 宿主 `plugin_get_asset_dir`，**按 appId 解析**）。
  *
- * 一次取用后缓存：每个 app 挂载都问一次宿主是多余 IPC，且同一进程内该目录不会变。
- * **失败不缓存**——第一次挂载可能早于产物就绪（构建中 / 刚清理），重试必须能重新
- * 问宿主，否则一次失败会被钉成「本进程永远挂不上」。
+ * 应用整包可能住内置目录（随包）或用户 zip 安装目录（`app_data_dir/plugins`），
+ * 只有宿主知道内核实际加载的是哪一份（同 id 更新副本由版本裁决胜出），前端不得
+ * 自己拼根目录。
+ *
+ * 按 appId 缓存：同一应用重复挂载 / 重试不重复 IPC；**失败不缓存**——第一次挂载
+ * 可能早于产物就绪（构建中 / 刚清理 / 安装尚未完成），重试必须能重新问宿主，
+ * 否则一次失败会被钉成「本进程永远挂不上」。
  */
-let bundleDirPromise: Promise<string> | null = null
+const bundleDirPromises = new Map<string, Promise<string>>()
 
-function appBundleDir(): Promise<string> {
-  if (!bundleDirPromise) {
-    bundleDirPromise = invoke<string>('plugin_get_asset_dir').catch((e) => {
-      bundleDirPromise = null
-      throw e
-    })
-  }
-  return bundleDirPromise
+function appBundleDir(appId: string): Promise<string> {
+  const cached = bundleDirPromises.get(appId)
+  if (cached) return cached
+  const pending = invoke<string>('plugin_get_asset_dir', { appId }).catch((e) => {
+    bundleDirPromises.delete(appId)
+    throw e
+  })
+  bundleDirPromises.set(appId, pending)
+  return pending
 }
 
 /**
- * app 前端整包 URL：`<宿主给出的整包根目录>/<appId>/index.js`。
+ * app 前端整包 URL：`<宿主给出的应用整包目录>/index.js`（目录已含 appId）。
  *
- * 目录由宿主解析（含 dev 回退），前端不拼任何 `resources/plugins` 字面量——
- * 同一份路径约定只留一处，避免再次出现「后端对、前端少一层」的静默 404。
+ * 目录由宿主解析（含 dev 回退 / 用户安装目录），前端不拼任何
+ * `resources/plugins` 字面量——同一份路径约定只留一处，避免再次出现
+ * 「后端对、前端少一层 / 用户安装的应用挂不上」的静默 404。
  */
 async function appBundleUrl(appId: string): Promise<string> {
-  const dir = await appBundleDir()
-  return convertFileSrc(await join(dir, appId, 'index.js'))
+  const dir = await appBundleDir(appId)
+  return convertFileSrc(await join(dir, 'index.js'))
 }
 
 /** 动态 import 带超时（装载挂死 = 显性报错，不白屏） */

@@ -270,6 +270,15 @@ pub fn run() {
                 }
             };
 
+            // 用户插件目录（app_data_dir/plugins）：zip 安装的插件所在地（可卸载），
+            // 与只读的内置目录（resource_dir/resources/plugins/desktop）分离。
+            // 应用整包同样要从这里经 asset 协议装载 / 读图标，故与内置目录一起放行。
+            let user_plugins_dir = app_handle
+                .path()
+                .app_data_dir()
+                .expect("Failed to get app data dir")
+                .join("plugins");
+
             // ==================== 应用整包目录进 asset protocol 作用域 ====================
             //
             // 壳前端装载应用前端经 asset 协议取件，两处同源：
@@ -294,23 +303,24 @@ pub fn run() {
             //
             // 目录先 canonicalize：作用域匹配时请求路径也会被 canonicalize（解符号链接），
             // 模式串必须用同一形态才匹配得上（路径含符号链接时不 canonicalize 会 403）。
-            let asset_scope_dir = plugins_dir
-                .canonicalize()
-                .unwrap_or_else(|_| plugins_dir.clone());
-            if let Err(e) = app
-                .asset_protocol_scope()
-                .allow_directory(&asset_scope_dir, true)
-            {
-                // fail-visible：放行失败 = 应用前端与图标必然 403，必须喊出来
-                tracing::error!(
-                    "asset protocol scope: failed to allow plugins dir {:?}: {e}",
-                    asset_scope_dir
-                );
-            } else {
-                tracing::info!(
-                    "asset protocol scope: plugins dir allowed {:?}",
-                    asset_scope_dir
-                );
+            // 两个根都要放行：内置（随包）与用户 zip 安装目录。漏掉后者时，
+            // 「安装成功、后端运行、界面加载失败」会再次出现（整包 index.js 403）。
+            for (label, dir) in [("builtin", &plugins_dir), ("user", &user_plugins_dir)] {
+                let asset_scope_dir = dir.canonicalize().unwrap_or_else(|_| dir.clone());
+                match app
+                    .asset_protocol_scope()
+                    .allow_directory(&asset_scope_dir, true)
+                {
+                    // fail-visible：放行失败 = 应用前端与图标必然 403，必须喊出来
+                    Err(e) => tracing::error!(
+                        "asset protocol scope: failed to allow {label} plugins dir {:?}: {e}",
+                        asset_scope_dir
+                    ),
+                    Ok(()) => tracing::info!(
+                        "asset protocol scope: {label} plugins dir allowed {:?}",
+                        asset_scope_dir
+                    ),
+                }
             }
 
             let ws_port = app_config.network.port;
@@ -439,13 +449,7 @@ pub fn run() {
             wasmnest_server_peer_net::tunnel::TunnelService::register(&service_registry, tunnel_manager)
                 .expect("register net.tunnel service (duplicate key = assembly bug)");
 
-            // 用户插件目录（app_data_dir/plugins）：zip 安装的插件所在地（可卸载），
-            // 与只读的内置目录（resource_dir/resources/plugins/desktop）分离
-            let user_plugins_dir = app_handle
-                .path()
-                .app_data_dir()
-                .expect("Failed to get app data dir")
-                .join("plugins");
+
             // PluginHost::new 返回 Arc<Self>（属主失败回报端口需要宿主弱引用）
             // 对等网络上下文装配端口由 lib 注入（peer_net_cmds::peer_ctx
             // 读 tauri managed state + server 端口装配；无头 harness 不传 → HEADLESS_UNAVAILABLE）
@@ -456,7 +460,10 @@ pub fn run() {
             let first_party_dirs = crate::first_party_dirs::first_party_dirs();
             // 应用整包目录（= 插件目录）：路径真源与 PluginHost 装配无关，提前托管——
             // 图标 / 整包路径命令在后台装配期间即可用。
-            app.manage(plugin::assets::AppAssetsDir(plugins_dir.clone()));
+            app.manage(plugin::assets::AppAssetsDir::new(
+                plugins_dir.clone(),
+                user_plugins_dir.clone(),
+            ));
 
             // ==================== 宿主装配后台化 ====================
             //

@@ -103,9 +103,19 @@ fn terminal_bg_command_takes_no_frontend_path() {
         .map(|i| sig_at + i)
         .expect("找不到 set_terminal_bg_image 函数体起点");
     let signature = &commands[sig_at..sig_end];
+    // 只看**参数列表**：返回类型 `Result<Option<String>>`（背景图路径回执）不是
+    // 前端输入路径，旧断言扫整段签名会把返回类型误判成入参（2026-12-06 修正）。
+    let params_start = signature
+        .find('(')
+        .map(|i| i + 1)
+        .expect("set_terminal_bg_image 必须有参数列表");
+    let params_end = signature
+        .find(')')
+        .expect("set_terminal_bg_image 参数列表必须以 ) 结束");
+    let params = &signature[params_start..params_end];
     assert!(
-        !signature.contains("source_path") && !signature.contains("String"),
-        "set_terminal_bg_image 不得接受前端路径参数（#44）：{signature}"
+        !params.contains("source_path") && !params.contains("String"),
+        "set_terminal_bg_image 不得接受前端路径参数（#44）：{params}"
     );
     assert!(
         commands.contains("fn clear_terminal_bg_image"),

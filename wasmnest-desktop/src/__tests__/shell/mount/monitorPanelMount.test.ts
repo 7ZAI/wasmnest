@@ -27,7 +27,12 @@ vi.mock('@tauri-apps/api/core', () => ({
 vi.mock('@tauri-apps/api/path', () => ({
   join: async (...parts: string[]) => parts.join('/'),
 }))
-vi.mock('@/utils/invoke', () => ({ invoke: vi.fn(async () => asset.root) }))
+// 目录命令按 appId 返回该应用整包目录（2026-12-06：宿主命令返回应用目录，不再是根目录）
+vi.mock('@/utils/invoke', () => ({
+  invoke: vi.fn(
+    async (_command: string, args?: { appId?: string }) => `${asset.root}/${args?.appId ?? ''}`,
+  ),
+}))
 
 import { MOUNT_CONTRACT, mountAppMonitorPanel } from '@/shell/mount/useAppMount'
 

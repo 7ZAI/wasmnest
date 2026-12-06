@@ -19,7 +19,10 @@ import type { AppMountEnv } from '@/shell/mount/useAppMount'
 const asset = vi.hoisted(() => ({
   root: '',
   sources: new Map<string, string>(),
-  invoke: vi.fn(async (_command: string, _args?: unknown) => asset.root),
+  // 目录命令按 appId 返回该应用整包目录（2026-12-06：不再是单一根目录）
+  invoke: vi.fn(
+    async (_command: string, args?: { appId?: string }) => `${asset.root}/${args?.appId ?? ''}`,
+  ),
 }))
 
 vi.mock('@tauri-apps/api/core', () => ({

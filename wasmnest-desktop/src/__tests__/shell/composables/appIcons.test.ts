@@ -8,8 +8,9 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
  *
  * 主通道：宿主 `plugin_get_asset_text` 读出 SVG 文本 → data URL（WebKitGTK 自定义
  * asset 协议不把 SVG 交给 `<img>` 渲染，2026-11-14 实机全量回退 glyph）。
- * 回退通道：旧宿主无该命令时，仍按 `<asset 目录>/<appId>/<icon>` 拼 asset URL；
- * 目录唯一真源 = `plugin_get_asset_dir`（与整包装载同源）。
+ * 回退通道：旧宿主无该命令时，仍按 `<应用整包目录>/<icon>` 拼 asset URL；
+ * 目录唯一真源 = `plugin_get_asset_dir`（**按 appId** 解析内置 / 用户安装目录，
+ * 与整包装载同源；2026-12-06 修复 zip 安装应用挂载）。
  */
 
 const TEXT_CMD = 'plugin_get_asset_text'
@@ -29,57 +30,63 @@ import { appIconUrl, clearAppIconCache } from '@/shell/composables/appIcons'
 
 const mockedInvoke = vi.mocked(invoke)
 
-/** 模拟旧宿主：内联命令不可用 → 走 asset URL 回退 */
-function mockLegacyHost(dir: string) {
-  mockedInvoke.mockImplementation(((cmd: string) =>
+/** 模拟旧宿主：内联命令不可用 → 走 asset URL 回退；目录命令按 appId 返回整包目录 */
+function mockLegacyHost(appDirOf: (appId: string) => string) {
+  mockedInvoke.mockImplementation(((cmd: string, args?: { appId?: string }) =>
     cmd === TEXT_CMD
       ? Promise.reject(new Error('no inline command'))
-      : Promise.resolve(dir)) as never)
+      : Promise.resolve(appDirOf(args?.appId ?? ''))) as never)
+}
+
+function dirCalls() {
+  return mockedInvoke.mock.calls.filter(([cmd]) => cmd === DIR_CMD)
 }
 
 describe('应用图标 URL 解析', () => {
   beforeEach(() => {
     mockedInvoke.mockReset()
     clearAppIconCache()
-    mockLegacyHost('/res/plugins/desktop')
+    mockLegacyHost((appId) => `/res/plugins/desktop/${appId}`)
   })
 
-  it('按 <asset 目录>/<appId>/<manifest icon> 组装（Windows 反斜杠归一）', async () => {
-    mockLegacyHost('C:\\res\\plugins\\desktop\\')
+  it('按 <应用整包目录>/<manifest icon> 组装（Windows 反斜杠归一）', async () => {
+    mockLegacyHost(() => 'C:\\res\\plugins\\desktop\\com.x\\')
     await expect(appIconUrl('com.x', 'icon.svg')).resolves.toBe(
       'asset://C:/res/plugins/desktop/com.x/icon.svg',
     )
   })
 
   it('manifest 未声明 icon → 约定 icon.svg（反例：不拿空文件名去拼）', async () => {
-    mockLegacyHost('/res/plugins/desktop')
+    mockLegacyHost(() => '/res/plugins/desktop/com.x')
     await expect(appIconUrl('com.x', '   ')).resolves.toBe(
       'asset:///res/plugins/desktop/com.x/icon.svg',
     )
   })
 
-  it('目录只问一次 + URL 按 appId 缓存（同一进程内不重复 IPC）', async () => {
-    mockLegacyHost('/res/plugins/desktop')
+  it('目录按 appId 询问一次并缓存（同一应用不重复 IPC）', async () => {
     await appIconUrl('a')
     await appIconUrl('a')
     await appIconUrl('b')
-    const dirCalls = mockedInvoke.mock.calls.filter(([cmd]) => cmd === DIR_CMD)
-    expect(dirCalls).toHaveLength(1)
-    expect(dirCalls[0][0]).toBe(DIR_CMD)
+    const calls = dirCalls()
+    expect(calls).toHaveLength(2)
+    expect(calls.map(([, args]) => (args as { appId: string }).appId).sort()).toEqual([
+      'a',
+      'b',
+    ])
   })
 
   it('目录取不到 → undefined（回退壳内 glyph），且失败不缓存（下次能重试）', async () => {
-    let dirCalls = 0
+    let attempts = 0
     mockedInvoke.mockImplementation(((cmd: string) => {
       if (cmd === TEXT_CMD) return Promise.reject(new Error('no inline command'))
-      dirCalls += 1
-      return dirCalls === 1
+      attempts += 1
+      return attempts === 1
         ? Promise.reject(new Error('no asset dir'))
-        : Promise.resolve('/res')
+        : Promise.resolve('/res/plugins/desktop/a')
     }) as never)
     await expect(appIconUrl('a')).resolves.toBeUndefined()
-    await expect(appIconUrl('a')).resolves.toBe('asset:///res/a/icon.svg')
-    expect(mockedInvoke.mock.calls.filter(([cmd]) => cmd === DIR_CMD)).toHaveLength(2)
+    await expect(appIconUrl('a')).resolves.toBe('asset:///res/plugins/desktop/a/icon.svg')
+    expect(dirCalls()).toHaveLength(2)
   })
 
   it('空 appId → undefined，且不打扰宿主（反例）', async () => {
@@ -111,7 +118,9 @@ describe('应用图标 URL 解析', () => {
     mockedInvoke.mockImplementation(((cmd: string) =>
       cmd === TEXT_CMD
         ? Promise.resolve('not an svg')
-        : Promise.resolve('/res')) as never)
-    await expect(appIconUrl('com.x')).resolves.toBe('asset:///res/com.x/icon.svg')
+        : Promise.resolve('/res/plugins/desktop/com.x')) as never)
+    await expect(appIconUrl('com.x')).resolves.toBe(
+      'asset:///res/plugins/desktop/com.x/icon.svg',
+    )
   })
 })
