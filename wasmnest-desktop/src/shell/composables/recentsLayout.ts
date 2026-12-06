@@ -55,9 +55,15 @@ export const RECENTS_GRID_TRACKS = 6
  * 「还没量到任何实例」的首帧与单测（`.ts-card` 的 CSS 兜底也用它）。
  */
 export const RECENTS_PREVIEW_ASPECT = 16 / 10
-/** 允许的缩略区比例区间：异常实测值（0 / 极端窄高）不得把卡片解算成怪形状 */
-export const RECENTS_PREVIEW_ASPECT_MIN = 1.2
-export const RECENTS_PREVIEW_ASPECT_MAX = 2.6
+/**
+ * 允许的缩略区比例区间。
+ *
+ * 区间只用来挡住荒谬实测值（0 / 负数 / 极端窄高），**不能**把真实窗口形状夹掉：
+ * 缩略区比例一旦不等于应用区比例，contain 必然留边（用户看到的「比例不对 + 没铺满」）。
+ * 窄高窗口（应用区比例 < 1.2）就该配竖版缩略区——那正是页面本来的形状。
+ */
+export const RECENTS_PREVIEW_ASPECT_MIN = 0.5
+export const RECENTS_PREVIEW_ASPECT_MAX = 4
 
 /**
  * 缩略区之外的高度（px）：卡片信息条 + 卡片上下描边。

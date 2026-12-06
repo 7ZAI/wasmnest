@@ -27,9 +27,10 @@
  * 就把 8775 关掉」。
  *
  * 多任务卡片（2026-10-30 用户裁决）：卡片缩略区展示**真实实例的当前页面**——宿主把
- * 保活实例的容器搬进卡片，按整幅尺寸等比缩放（不重排 / 不 resize 终端 / 滚动与输入
- * 原样），不再要求应用自绘预览面；卡片里的实例 inert，收起后回后台（脱离文档不渲染）。
- * 代价：多任务层打开期间所有运行中应用都会重新渲染（见 `ShellTaskSwitcher` 注释）。
+ * 保活实例的容器搬进卡片，按**当前应用区整幅尺寸**重排后等比缩放（与应用区同源 →
+ * 缩略区比例一致 → contain 正好铺满），不再要求应用自绘预览面；卡片里的实例 inert，
+ * 收起后回后台（脱离文档不渲染）。代价：多任务层打开期间所有运行中应用都会重新渲染
+ * （见 `ShellTaskSwitcher` 注释）。
  *
  * 返回（2026-11-21）：平台返回键（工具栏 / 悬浮导航）在应用全屏态先问应用
  * `AppMountHandle.back()`——应用内部逐页回退，到应用根页面返回 false 才由平台退面
@@ -415,6 +416,10 @@ let lastSlotEl: HTMLElement | null = null
 /** 挂载槽最近一次**可见时**的实测尺寸（主屏打开多任务时槽隐藏，量不到布局） */
 let lastViewportSize: { width: number; height: number } | null = null
 
+/** 正在被观察的槽元素（与 `slotObserver` 一一对应） */
+let observedSlotEl: HTMLElement | null = null
+let slotObserver: ResizeObserver | null = null
+
 /**
  * 记下槽的可见尺寸。
  *
@@ -429,18 +434,46 @@ function rememberViewport(slotEl: HTMLElement | null): void {
   if (width > 0 && height > 0) lastViewportSize = { width, height }
 }
 
+/**
+ * 盯着槽的尺寸变化：窗口 / 工具栏变化后应用区几何就变了，而后台实例与多任务卡
+ * 都不会再经过 `attachAppSurface`（那条路径才顺手记一次尺寸）。不盯的话缓存会停在
+ * 上一次 attach 的旧值，卡片比例与预览布局尺寸一起过期。
+ */
+function observeSlot(slotEl: HTMLElement): void {
+  if (observedSlotEl === slotEl) return
+  slotObserver?.disconnect()
+  slotObserver = null
+  observedSlotEl = slotEl
+  if (typeof ResizeObserver === 'undefined') return
+  slotObserver = new ResizeObserver(() => rememberViewport(observedSlotEl))
+  slotObserver.observe(slotEl)
+}
+
+/** 槽节点被拆除（壳重挂 / 测试回收）：缓存与观察器随之失效 */
+function forgetSlot(): void {
+  lastSlotEl = null
+  lastViewportSize = null
+  slotObserver?.disconnect()
+  slotObserver = null
+  observedSlotEl = null
+}
+
 /** 把保活实例放回挂载槽（切回来）；返回 false = 没有实例（应走 mountAppBundle） */
 export function attachAppSurface(slotEl: HTMLElement, appId: string): boolean {
   if (!appSurfaces.attach(appId, slotEl)) return false
   lastSlotEl = slotEl
+  observeSlot(slotEl)
   rememberViewport(slotEl)
   return true
 }
 
 /**
- * 多任务卡：把实例搬进卡片缩略区（真实实例、按整幅尺寸等比缩放）。
+ * 多任务卡：把实例搬进卡片缩略区（真实实例、按应用区整幅尺寸等比缩放）。
  *
  * 卡片不是前台：实例在预览期间不收到 `setActive(true)`，收起后仍是后台实例。
+ *
+ * 布局尺寸取 `appViewportSize()`（当前应用区几何），不取实例自己的旧实测：
+ * 窗口变过之后旧尺寸与缩略区比例脱钩，contain 只会留边（比例不对 + 没铺满）。
  *
  * @returns false = 没有保活实例（例如装载失败 / 已被停用）→ 卡片回退品牌卡
  */
@@ -449,12 +482,12 @@ export function presentAppSurfaceInPreview(
   boxEl: HTMLElement,
   boxSize?: PreviewBoxSize,
 ): boolean {
-  return appSurfaces.attachPreview(appId, boxEl, boxSize)
+  return appSurfaces.attachPreview(appId, boxEl, boxSize, appViewportSize() ?? undefined)
 }
 
-/** 卡片尺寸变化（窗口缩放 / 卡片数变化）：重算等比缩放 */
+/** 卡片尺寸 / 应用区几何变化（窗口缩放 / 卡片数变化）：重算布局尺寸与等比缩放 */
 export function fitAppSurfacePreview(appId: string, boxSize?: PreviewBoxSize): boolean {
-  return appSurfaces.fitPreview(appId, boxSize)
+  return appSurfaces.fitPreview(appId, boxSize, appViewportSize() ?? undefined)
 }
 
 /** 卡片卸载：把实例从卡片摘下（保留实例，回后台不渲染） */
@@ -469,10 +502,7 @@ export function returnAppSurfaceToSlot(appId: string): boolean {
 }
 
 /**
- * 应用区整幅的宽高比（宽 / 高）。
- *
- * 多任务卡片用它定缩略区形状（`recentsLayout.RecentsCardMetrics.aspect`）：缩略区比例
- * 与应用页一致时，卡片里的实例按 contain 缩放正好铺满、不留边也不裁切。
+ * 应用区整幅尺寸（px）——卡片缩略区形状与预览布局尺寸的**共同真源**。
  *
  * 取**挂载槽**的实测尺寸，不是某个实例的缓存尺寸：
  * - 多任务打开时前台实例已经被搬进卡片（`location = 'preview'`），按实例找「前台」
@@ -482,22 +512,32 @@ export function returnAppSurfaceToSlot(appId: string): boolean {
  *
  * 槽可见时用实时尺寸（顺手刷新缓存）；主屏隐藏时用最近一次可见尺寸。
  *
- * @returns 0 = 还没量到任何实例（首帧 / 全部已停用）→ 调用方用默认 16:10
+ * @returns null = 还没量到任何几何（首帧 / 全部已停用）→ 调用方回退实例实测 / 默认值
  */
-export function appViewportAspect(): number {
+export function appViewportSize(): { width: number; height: number } | null {
   // 槽节点被拆除（壳重挂 / 测试回收）：缓存随之失效，不能拿上一份壳的尺寸去算比例
-  if (lastSlotEl && !lastSlotEl.isConnected) {
-    lastSlotEl = null
-    lastViewportSize = null
-  }
+  if (lastSlotEl && !lastSlotEl.isConnected) forgetSlot()
   rememberViewport(lastSlotEl)
-  if (lastViewportSize) return lastViewportSize.width / lastViewportSize.height
+  if (lastViewportSize) return { ...lastViewportSize }
   // 还没有槽尺寸（首帧 / 从未挂载）：退回任一实例的最近实测
   for (const appId of appSurfaces.list()) {
     const size = appSurfaces.get(appId)?.size
-    if (size && size.width > 0 && size.height > 0) return size.width / size.height
+    if (size && size.width > 0 && size.height > 0) return { ...size }
   }
-  return 0
+  return null
+}
+
+/**
+ * 应用区整幅的宽高比（宽 / 高）。
+ *
+ * 多任务卡片用它定缩略区形状（`recentsLayout.RecentsCardMetrics.aspect`）：缩略区比例
+ * 与应用页一致时，卡片里的实例按 contain 缩放正好铺满、不留边也不裁切。
+ *
+ * @returns 0 = 还没量到任何实例（首帧 / 全部已停用）→ 调用方用默认 16:10
+ */
+export function appViewportAspect(): number {
+  const size = appViewportSize()
+  return size ? size.width / size.height : 0
 }
 
 /**

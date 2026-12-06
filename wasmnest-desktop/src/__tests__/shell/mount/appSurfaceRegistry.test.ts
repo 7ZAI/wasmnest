@@ -295,6 +295,40 @@ describe('多任务卡预览态：真实实例搬运（2026-10-30）', () => {
     expect(host.style.transform).toBe('translate(480px, 0px) scale(0.5)')
   })
 
+  it('宿主给的权威应用区尺寸优先于实例实测：预览按当前应用区重排并正好铺满', () => {
+    // 回归（2026-12-05）：实例实测是 1280×800（切走那一刻的槽），当前应用区已变成
+    // 1600×900。预览若按旧尺寸排版，缩略区比例（按当前应用区解算）就对不上——
+    // contain 只能留边，用户看到的就是「比例不对 + 没铺满」。
+    fakeSize(box, 800, 450)
+
+    expect(registry.attachPreview(APP, box, undefined, { width: 1600, height: 900 })).toBe(true)
+
+    expect(host.style.width).toBe('1600px')
+    expect(host.style.height).toBe('900px')
+    expect(host.style.transform, '比例一致 → contain 零留边').toBe('translate(0px, 0px) scale(0.5)')
+  })
+
+  it('后台实例（已脱文档）的旧尺寸不参与预览布局', () => {
+    registry.detach(APP)
+    fakeSize(box, 800, 450)
+
+    expect(registry.attachPreview(APP, box, undefined, { width: 1600, height: 900 })).toBe(true)
+
+    expect(host.style.width).toBe('1600px')
+    expect(host.style.transform).toBe('translate(0px, 0px) scale(0.5)')
+  })
+
+  it('fitPreview 重新应用布局尺寸：应用区几何变了，预览跟着重排并重新铺满', () => {
+    registry.attachPreview(APP, box, undefined, { width: 1600, height: 900 })
+    fakeSize(box, 400, 225)
+
+    expect(registry.fitPreview(APP, undefined, { width: 1280, height: 720 })).toBe(true)
+
+    expect(host.style.width).toBe('1280px')
+    expect(host.style.height).toBe('720px')
+    expect(host.style.transform).toBe('translate(0px, 0px) scale(0.3125)')
+  })
+
   it('detachPreview 摘回后台：清掉缩放内联样式，实例与记账保留', () => {
     registry.attachPreview(APP, box)
 

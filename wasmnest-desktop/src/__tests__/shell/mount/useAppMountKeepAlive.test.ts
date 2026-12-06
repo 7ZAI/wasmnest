@@ -39,8 +39,10 @@ import {
   attachAppSurface,
   detachAppBundle,
   disposeAppBundle,
+  fitAppSurfacePreview,
   listAppSurfaces,
   mountAppBundle,
+  presentAppSurfaceInPreview,
 } from '@/shell/mount/useAppMount'
 import { appSurfaces } from '@/shell/mount/appSurfaceRegistry'
 
@@ -244,5 +246,35 @@ describe('应用区比例（多任务卡片形状的来源）', () => {
 
     // 若按注册顺序 / 实例缓存取第一个，会拿到 1280/432 ≈ 2.96，整批卡片被解算成扁卡
     expect(appViewportAspect()).toBeCloseTo(1.6, 5)
+  })
+})
+
+describe('多任务卡预览：布局尺寸取应用区当前几何（不是实例旧尺寸）', () => {
+  it('窗口变过之后按槽的当前尺寸重排，卡片尺寸变化时内容跟着重缩', async () => {
+    const appId = 'com.wasmnest.lifecycle.preview'
+    writeBundle(appId)
+    const slot = createSlot()
+    fakeSize(slot, 1280, 800)
+    await mountAppBundle(slot, mountEnv(appId))
+    detachAppBundle(appId)
+
+    // 窗口变大：应用区几何变了，后台实例自己的实测还停在 1280×800
+    fakeSize(slot, 1600, 900)
+    const box = document.createElement('div')
+    document.body.appendChild(box)
+    fakeSize(box, 800, 450)
+
+    expect(presentAppSurfaceInPreview(appId, box)).toBe(true)
+    const host = box.querySelector('.app-instance-host') as HTMLElement
+    expect(host.style.width, '预览按当前应用区重排，不沿用切走那一刻的旧尺寸').toBe('1600px')
+    expect(host.style.height).toBe('900px')
+    expect(host.style.transform, '与缩略区同比例 → contain 零留边').toBe(
+      'translate(0px, 0px) scale(0.5)',
+    )
+
+    // 卡片尺寸动态变化（关掉一张卡 / 窗口缩放）：内容跟着重缩，仍然铺满
+    fakeSize(box, 400, 225)
+    expect(fitAppSurfacePreview(appId)).toBe(true)
+    expect(host.style.transform).toBe('translate(0px, 0px) scale(0.25)')
   })
 })

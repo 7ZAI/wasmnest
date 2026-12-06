@@ -11,10 +11,10 @@
  *   收起 `detachPreview` 回后台；
  * - **停用 / 卸载**：`dispose` —— 才真正 `unmount` 并释放界面租约。
  *
- * 卡片的缩放不改实例的布局尺寸：容器用固定像素尺寸 + transform 等比缩小，
- * 整幅画面居中放进卡片缩略区（比例不一致时上下或左右留边，见 `fitPreviewStyle`）。
- * transform 同时成为 fixed 后代的包含块，应用弹层跟着缩进卡片
- * （Teleport 到 body 的层不在其中，属已知边界）。
+ * 卡片的缩放不改实例的**语义**（不销毁、不谎报前台），但预览的布局尺寸必须跟
+ * **当前应用区几何**走（`layoutSize`）：窗口 / 工具栏变化后实例若还按切走那一刻的
+ * 旧尺寸排版，缩略区比例（按新应用区解算）与实例比例就会脱钩，contain 只能留边——
+ * 用户看到的就是「比例不对 + 没铺满」。宿主给不出权威尺寸时才退回实例自己的旧实测。
  *
  * 本模块只做纯 DOM 记账（可单测），不 import Tauri / 应用模块；应用整包的装载与
  * 传输面租约在 `useAppMount.ts`。
@@ -77,9 +77,14 @@ export interface AppSurfaceRegistry {
   /** 把实例容器放回挂载槽（幂等）；返回 false = 没有该实例 */
   attach(appId: string, slotEl: HTMLElement): boolean
   /** 把实例容器搬进多任务卡缩略区（等比缩放、不改前台语义）；返回 false = 没有该实例 */
-  attachPreview(appId: string, boxEl: HTMLElement, boxSize?: PreviewBoxSize): boolean
-  /** 卡片尺寸变化后重算缩放；返回 false = 实例不在预览态 */
-  fitPreview(appId: string, boxSize?: PreviewBoxSize): boolean
+  attachPreview(
+    appId: string,
+    boxEl: HTMLElement,
+    boxSize?: PreviewBoxSize,
+    layoutSize?: AppSurfaceSize,
+  ): boolean
+  /** 卡片尺寸 / 应用区几何变化后重算布局尺寸与缩放；返回 false = 实例不在预览态 */
+  fitPreview(appId: string, boxSize?: PreviewBoxSize, layoutSize?: AppSurfaceSize): boolean
   /** 把实例容器从卡片缩略区摘下（不销毁）；返回 false = 实例不在预览态 */
   detachPreview(appId: string): boolean
   /** 把实例容器从挂载槽移除（不销毁）；返回 false = 没有该实例 */
@@ -176,18 +181,40 @@ export function computePreviewTransform(
   }
 }
 
+/**
+ * 预览态的布局尺寸：宿主给的**当前应用区整幅尺寸**优先，缺省才退回实例自己的旧实测。
+ *
+ * 后台实例的 `size` 是它切走那一刻的槽尺寸；窗口 / 工具栏之后变过就和当前应用区
+ * 不一致了。缩略区比例由当前应用区解算（`recentsLayout`），布局尺寸必须同源，
+ * 否则 contain 只能留边。
+ */
+function resolvePreviewSize(
+  surface: AppSurfaceRecord,
+  layoutSize?: AppSurfaceSize,
+): AppSurfaceSize | null {
+  if (layoutSize && layoutSize.width > 0 && layoutSize.height > 0) return layoutSize
+  return surface.size
+}
+
 function fitPreviewStyle(
   surface: AppSurfaceRecord,
   boxEl: HTMLElement,
   boxSize?: PreviewBoxSize,
+  layoutSize?: AppSurfaceSize,
 ): void {
-  const size = surface.size
+  const size = resolvePreviewSize(surface, layoutSize)
   if (!size) return
+  const host = surface.host
+  // 布局尺寸跟着应用区走：卡片尺寸动态变化时预览必须重排到新尺寸，
+  // 否则缩略区比例与实例比例脱钩，contain 只能留边
+  host.style.width = `${size.width}px`
+  host.style.height = `${size.height}px`
+  host.style.transformOrigin = '0 0'
   const boxWidth = boxSize && boxSize.width > 0 ? boxSize.width : boxEl.clientWidth
   const boxHeight = boxSize && boxSize.height > 0 ? boxSize.height : boxEl.clientHeight
   if (!(boxWidth > 0) || !(boxHeight > 0)) return
   const { x, y, scale } = computePreviewTransform(size, boxWidth, boxHeight)
-  surface.host.style.transform = `translate(${x}px, ${y}px) scale(${scale})`
+  host.style.transform = `translate(${x}px, ${y}px) scale(${scale})`
 }
 
 /** 进入预览态：固定整幅尺寸 + 内联缩放 + inert（卡片里的实例不可交互 / 不可聚焦） */
@@ -195,18 +222,14 @@ function applyPreviewStyle(
   surface: AppSurfaceRecord,
   boxEl: HTMLElement,
   boxSize?: PreviewBoxSize,
+  layoutSize?: AppSurfaceSize,
 ): void {
   const host = surface.host
   host.style.position = 'absolute'
   host.style.left = '0'
   host.style.top = '0'
-  if (surface.size) {
-    host.style.width = `${surface.size.width}px`
-    host.style.height = `${surface.size.height}px`
-    host.style.transformOrigin = '0 0'
-  }
   host.inert = true
-  fitPreviewStyle(surface, boxEl, boxSize)
+  fitPreviewStyle(surface, boxEl, boxSize, layoutSize)
 }
 
 /** 离开预览态：清掉预览内联样式，让 `.app-instance-host` 的 100% 尺寸规则重新生效 */
@@ -256,14 +279,15 @@ export function createAppSurfaceRegistry(): AppSurfaceRegistry {
       return true
     },
 
-    attachPreview(appId, boxEl, boxSize) {
+    attachPreview(appId, boxEl, boxSize, layoutSize) {
       const surface = surfaces.get(appId)
       if (!surface) return false
-      // 前台实例仍在槽里：先量整幅尺寸，再改写容器尺寸（否则量到的是卡片盒子）
-      measureInDocument(surface)
+      // 前台实例仍在槽里：先量整幅尺寸（退回路径用），再改写容器尺寸（否则量到的是卡片盒子）。
+      // 已在预览态的实例父元素是上一张卡片盒子，量它没有意义。
+      if (surface.location === 'slot') measureInDocument(surface)
       boxEl.appendChild(surface.host)
       surface.location = 'preview'
-      applyPreviewStyle(surface, boxEl, boxSize)
+      applyPreviewStyle(surface, boxEl, boxSize, layoutSize)
       if (surface.active) {
         surface.active = false
         notifyActive(surface.handle, false)
@@ -271,12 +295,12 @@ export function createAppSurfaceRegistry(): AppSurfaceRegistry {
       return true
     },
 
-    fitPreview(appId, boxSize) {
+    fitPreview(appId, boxSize, layoutSize) {
       const surface = surfaces.get(appId)
       if (!surface || surface.location !== 'preview') return false
       const boxEl = surface.host.parentElement
       if (!boxEl) return false
-      fitPreviewStyle(surface, boxEl, boxSize)
+      fitPreviewStyle(surface, boxEl, boxSize, layoutSize)
       return true
     },
 
