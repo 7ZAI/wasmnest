@@ -47,7 +47,7 @@
   },
   "hostRuntime": {
     "version": "0.0.4",
-    "sourceCommit": "d7191314fcca4512c2eba1916784ccd2a97b2610",
+    "sourceCommit": "81eb90edc07b328c9bcc494034ce115354e1e718",
     "libTag": "lib-v0.2.1",
     "witVersion": "0.1.0",
     "sdkVersion": "0.0.4",
@@ -93,7 +93,7 @@
         "desktop": {
           "artifact": "wasmnest_plugin_news.wasm",
           "package": "news-desktop-v0.0.1.zip",
-          "sha256": "9b07a4fa8c73d9ff097e2bba4fe3b64933d6e8284a9f5f3efb939774315b93b0"
+          "sha256": "98be2b1038f213e78ddb01635d1bd77cf790d2bb407d87cd6998940274b5d08b"
         },
         "mobile": {
           "artifact": "wasmnest_plugin_news.wasm"
