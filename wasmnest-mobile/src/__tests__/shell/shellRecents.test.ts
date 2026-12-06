@@ -1127,16 +1127,54 @@ describe('C-S25 关闭渐隐（单关 / 全关两种语义）', () => {
     expect(rendered.every((card) => card.classes().includes('is-closing'))).toBe(true)
     expect(
       wrapper.find('.shell-recents-grid').classes(),
-      '清场变体（下沉更多 / 时长更短）',
+      '清场变体（依次向上飞出）',
     ).toContain('shell-recents-grid--clearing')
     expect(rendered[0]!.attributes('style'), '第一张不延迟').toContain('--recents-close-delay: 0ms')
-    expect(rendered[1]!.attributes('style'), '第二张按序 +22ms').toContain(
-      '--recents-close-delay: 22ms',
+    expect(rendered[1]!.attributes('style'), '第二张按序 +40ms').toContain(
+      '--recents-close-delay: 40ms',
     )
 
     stopFor('a')
     release(true)
     await flushPromises()
+  })
+
+  it('should_keepClearingVariant_untilLastGhostLeaves', async () => {
+    // 数据层（停用 + clearRecent）完成时动画仍在飞：clearing 变体提前撤销会让
+    // 卡片飞出中途切回单关的向下规则（2026-12-06 双端动效中断的回归锁）。
+    pushRecent('b')
+    pushRecent('a')
+    apps.value = [app('a', 'running', 'AppA'), app('b', 'stopped', 'AppB')]
+    mockStop.mockImplementationOnce(async (id: string) => {
+      stopFor(id)
+      return true
+    })
+    const wrapper = mount(ShellSwitcherScreen)
+
+    const closeAll = wrapper
+      .findAll('button')
+      .find((b) => b.text().includes('shell.switcher.closeAll'))!
+    await closeAll.trigger('click')
+    await flushPromises()
+
+    const grid = wrapper.find('.shell-recents-grid')
+    expect(
+      wrapper.findAll('article.shell-recents-card.is-closing').length,
+      '数据层已离场，幽灵继续占位',
+    ).toBeGreaterThan(0)
+    expect(grid.classes(), '飞出动画窗口内保持清场变体').toContain('shell-recents-grid--clearing')
+
+    await new Promise((resolve) => setTimeout(resolve, 380))
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.findAll('article.shell-recents-card'), '最后一个幽灵离场后才落位').toHaveLength(
+      0,
+    )
+    // 移动端卡片区是 v-if：幽灵全部释放后网格整体移除，清场变体随元素一起消失。
+    expect(
+      wrapper.find('.shell-recents-grid').exists(),
+      '无卡片后网格（含清场变体）整体离场',
+    ).toBe(false)
   })
 
   it('should_continueUpward_when_swipeDismissed', async () => {
@@ -1166,13 +1204,23 @@ describe('C-S25 关闭渐隐（单关 / 全关两种语义）', () => {
     expect(block, '只动合成层属性').not.toMatch(/\b(width|height|margin|padding|top|left):/)
 
     // 全关 / 单关必须真有差异：不是同一条规则换个注释
-    expect(cssBlock(css, '.shell-recents-grid--clearing .shell-recents-card.is-closing')).toContain(
-      'scale(0.94)',
+    const clearingBlock = cssBlock(
+      css,
+      '.shell-recents-grid--clearing .shell-recents-card.is-closing',
+    )
+    expect(clearingBlock, '全关依次向上飞出（负 Y 120%）').toContain('translate3d(0, -120%, 0)')
+    expect(clearingBlock, '飞出时轻微收束').toContain('scale(0.92)')
+    expect(clearingBlock, '遵循移动端 240ms 动效节奏').toContain('var(--shell-dur-base)')
+    expect(clearingBlock, '旧版「向下 16px / 时长更短」不得回来').not.toContain(
+      'var(--recents-close-y, 16px)',
     )
     expect(block).toContain('scale(0.96)')
 
     const reduce = css.slice(css.lastIndexOf('@media (prefers-reduced-motion: reduce)'))
     expect(reduce, '关闭渐隐必须有 reduce 分支').toContain('.shell-recents-card.is-closing')
+    expect(reduce, '全关飞出必须同样被 reduced-motion 压平').toContain(
+      '.shell-recents-grid--clearing .shell-recents-card.is-closing',
+    )
     expect(reduce, '减弱动态不等交错延迟').toContain('transition-delay: 0ms !important')
     expect(reduce).toContain('.shell-recents-empty')
   })

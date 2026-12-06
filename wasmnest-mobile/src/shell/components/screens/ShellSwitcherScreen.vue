@@ -314,12 +314,13 @@ function step(delta: number): void {
 
 // ==================== 关闭渐隐（退出动效） ====================
 /**
- * 两种关闭语义（2026-11-12 用户裁决「单关 / 全关各有对应的渐隐」）
+ * 两种关闭语义（2026-11-12 / 2026-12-06 用户裁决「双端全部关闭各有终端动效」）
  *
  * - **单关（卡片 × / 上滑关闭）**：只有这一张原地淡出（240ms，强减速曲线），其余卡
  *   不动；上滑关闭的卡从手指位置继续往上走（不先弹回再淡出）。
- * - **全部关闭**：同一条渐隐，按卡片顺序逐张 +22ms（封顶 5 步）错峰、每张下沉 / 缩小
- *   多一点、时长收到 150ms——整组读成「一次清场」。
+ * - **全部关闭**：卡片按排列顺序依次**向上飞出 + 渐隐**（每张 +40ms，封顶 4 步），
+ *   遵循移动端 240ms 的动效节奏（`--shell-dur-base`）——整组读成手机 clearing-all
+ *   的「逐张上滑扫走」，而不是桌面同一套参数。
  *
  * 关闭中的卡靠**幽灵占位**留在渲染清单里（数据层已不再有它）：点击那一刻真停用就
  * 开跑了（不 gate 生命周期，docs/frontend.md §4.3.5），DOM 只按快照多留一个渐隐窗口；
@@ -327,9 +328,10 @@ function step(delta: number): void {
  * 不变，窗口结束后整组一次性落位。
  */
 const CLOSE_FADE_MS = 240
-const CLOSE_ALL_FADE_MS = 150
-const CLOSE_ALL_STEP_MS = 22
-const CLOSE_ALL_MAX_STEPS = 5
+/** 与 CSS `--shell-dur-base` 同值（CSS 不读 JS，改这里必须同步样式） */
+const CLOSE_ALL_FADE_MS = 240
+const CLOSE_ALL_STEP_MS = 40
+const CLOSE_ALL_MAX_STEPS = 4
 const GHOST_TAIL_MS = 30
 /** 幽灵兜底释放：数据层迟迟没把卡移走时也不能让卡永远隐身（fail-visible） */
 const GHOST_SAFETY_MS = 1600
@@ -347,7 +349,7 @@ interface ClosingCard {
 
 /** 关闭中的卡（数据层已离开或正在离开，DOM 仍在渐隐） */
 const closing = ref(new Map<string, ClosingCard>())
-/** 本次是否为「全部关闭」：只影响整组的下沉幅度与时长（CSS 的 clearing 变体） */
+/** 本次是否为「全部关闭」：驱动整组的飞出方向 / 时长（CSS 的 clearing 变体） */
 const clearingAll = ref(false)
 const closingTimers = new Map<string, number>()
 
@@ -452,6 +454,10 @@ function scheduleClosingRelease(id: string, afterMs: number): void {
 function releaseClosing(id: string): void {
   clearClosingTimer(id)
   if (closing.value.has(id)) closing.value.delete(id)
+  // 「全部关闭」的飞出规则必须保留到最后一个幽灵离场：数据层在动画途中就已经
+  // 清空（停用 / clearRecent），过早撤销 clearing 变体会让过渡中途切回单关规则
+  // （向下位移），视觉上就是卡片飞一半又落回来。单关不涉及该标记。
+  if (closing.value.size === 0) clearingAll.value = false
 }
 
 /** 卸载时清场：幽灵 / 定时器不能留给下一轮挂载 */
@@ -806,22 +812,20 @@ async function closeAll(): Promise<void> {
     const delay = list.length > 1 ? Math.min(index, CLOSE_ALL_MAX_STEPS) * CLOSE_ALL_STEP_MS : 0
     return [card.app.id, markClosing(card.app.id, index, delay, CLOSE_ALL_FADE_MS)]
   })
-  try {
-    const running = apps.value.filter((a) => a.state === 'running')
-    for (const app of running) {
-      await stop(app.id)
-    }
-    clearRecent()
-    await nextTick()
-    for (const [id, until] of deadlines) {
-      // 停用失败被保留的卡：立刻撤回幽灵（卡回来）；已关闭的跑到渐隐结束
-      if (cards.value.some((c) => c.app.id === id)) releaseClosing(id)
-      else scheduleClosingRelease(id, until - performance.now())
-    }
-    if (cards.value.length === 0) nav.goHome()
-  } finally {
-    clearingAll.value = false
+  const running = apps.value.filter((a) => a.state === 'running')
+  for (const app of running) {
+    await stop(app.id)
   }
+  clearRecent()
+  await nextTick()
+  for (const [id, until] of deadlines) {
+    // 停用失败被保留的卡：立刻撤回幽灵（卡回来）；已关闭的跑到飞出 / 渐隐结束
+    if (cards.value.some((c) => c.app.id === id)) releaseClosing(id)
+    else scheduleClosingRelease(id, until - performance.now())
+  }
+  if (cards.value.length === 0) nav.goHome()
+  // 不在这里撤销 clearingAll：由最后一个 releaseClosing 收口，保证整批卡片
+  // 用同一条「向上飞出」规则播完（见 releaseClosing 注释）。
 }
 
 /** 进入应用：先回主屏重置栈，再走统一入口（未运行的会先启动，待审批落详情页） */

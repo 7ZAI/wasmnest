@@ -863,12 +863,13 @@
 }
 
 /* ============================================================================
-   关闭渐隐（单关 / 全关 两种语义，2026-11-12）
+   关闭动效（单关渐隐 / 全关依次飞出，2026-11-12 / 2026-12-06 双端裁决）
    ----------------------------------------------------------------------------
    单关 = 只有这一张原地淡出（基础时长，强减速曲线——关闭是「已经决定了」的动作，
-   不留拖尾）；全部关闭 = 同一条渐隐 + 按序错峰（+22ms/张，封顶 5 步）+ 下沉 / 缩小
-   多一点 + 时长收到 fast，整组读成「一次清场」。位移只走 transform / opacity；
-   交错延迟与上滑方向由组件内联注入（--recents-close-delay / --recents-close-y）。
+   不留拖尾）；全部关闭 = 卡片按排列顺序依次**向上飞出 + 渐隐**（+40ms/张，封顶
+   4 步，240ms 移动端节奏），整组读成手机 clearing-all 的「逐张上滑扫走」。
+   位移只走 transform / opacity；交错延迟与上滑方向由组件内联注入
+   （--recents-close-delay / --recents-close-y）。
    渐隐期间卡片仍是渲染清单里的一个 flex 项（幽灵占位）：布局不在卡还看得见时
    收拢，窗口结束后整组一次性落位。
    ============================================================================ */
@@ -883,11 +884,15 @@
     transform var(--shell-dur-base) var(--shell-ease-out);
   transition-delay: var(--recents-close-delay, 0ms);
 }
-/* 全部关闭：整组一起退场，每张多下沉 / 多缩一点，时长收到 fast——张数多时逐张
-   240ms 会读成「排队」 */
+/* 全部关闭：依次向上飞出（负 Y 120% 自身高度，飞出后裁在网格上沿之外），
+   配 scale(0.92) 轻微收束 + 强减速曲线（与桌面同一动效族，移动端节奏更慢：
+   240ms / +40ms 一步，符合 `--shell-dur-base` 与手机的清场观感）。
+   交错延迟仍由内联变量给出；时长与 CLOSE_ALL_FADE_MS 同值。 */
 .shell-recents-grid--clearing .shell-recents-card.is-closing {
-  transform: translate3d(0, var(--recents-close-y, 16px), 0) scale(0.94);
-  transition-duration: var(--shell-dur-fast);
+  transform: translate3d(0, -120%, 0) scale(0.92);
+  transition:
+    opacity var(--shell-dur-base) var(--shell-ease-out),
+    transform var(--shell-dur-base) var(--shell-ease-out);
 }
 /* 关闭中的缩略区：实例已停用，品牌卡回退也跟着熄掉——只留缩略区底色，像屏幕熄灭；
    不遮的话会在渐隐中途闪一张明亮的品牌渐变卡 */
@@ -1120,6 +1125,7 @@
   .shell-recents-grid-inner,
   .shell-recents-card,
   .shell-recents-card.is-closing,
+  .shell-recents-grid--clearing .shell-recents-card.is-closing,
   .shell-recents-empty,
   .shell-live-fallback,
   .shell-live-surface,
@@ -1129,8 +1135,11 @@
     transition-duration: 0.01ms;
     animation: none;
   }
-  /* 关闭渐隐也不能等交错延迟（delay 是内联变量，只有 !important 压得住） */
-  .shell-recents-card.is-closing {
+  /* 关闭动效也不能等交错延迟（delay 是内联变量，只有 !important 压得住）；
+     全关选择器必须并列写出，否则基础规则的 transform: none 会被更高优先级的
+     飞出规则覆盖。 */
+  .shell-recents-card.is-closing,
+  .shell-recents-grid--clearing .shell-recents-card.is-closing {
     transition-delay: 0ms !important;
     transform: none;
   }
