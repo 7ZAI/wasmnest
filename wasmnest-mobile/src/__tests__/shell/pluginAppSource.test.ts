@@ -261,7 +261,11 @@ describe('启动与停止', () => {
     await source.launch('com.test.app')
 
     expect(cmds.pluginPreauthorize).toHaveBeenCalledWith('com.test.app')
-    expect(pluginLoader.activate).toHaveBeenCalledWith('com.test.app')
+    // info 与预授权并行取后传给 loader 复用（省掉激活链上的第二次 plugin_get_info）
+    expect(pluginLoader.activate).toHaveBeenCalledWith(
+      'com.test.app',
+      expect.objectContaining({ id: 'com.test.app' }),
+    )
     // 带前端模块的插件不能走裸 pluginActivate，否则扩展点不会注册
     expect(cmds.pluginActivate).not.toHaveBeenCalled()
   })

@@ -162,6 +162,12 @@ pub struct PluginManager {
     /// revoke」——内部拆解路径（uninstall 内部 deactivate、重激活前 teardown）同样要收。
     /// 与桌面 `PluginHost::frontend_channel` 的位置与语义一致。
     frontend_channel: OnceLock<Arc<wasmnest_wasm_core::security::frontend_channel::FrontendChannelRegistry>>,
+    /// 每插件 WASM 装载串行门（编译 / 实例化是 CPU 密集段）
+    ///
+    /// 启动后台预载与用户首次激活可能同时要求同一插件的 WASM 实例；
+    /// 锁内二次检查 `wasm_plugins`，保证只编译一次。**按插件分锁**而不是
+    /// 一把全局锁：用户点开的应用不必排在后台预载队列里前面 7 个插件之后。
+    wasm_load_locks: TokioMutex<HashMap<String, Arc<TokioMutex<()>>>>,
 }
 
 impl PluginManager {
@@ -223,6 +229,7 @@ impl PluginManager {
             message_bus,
             service_registry,
             frontend_channel: OnceLock::new(),
+            wasm_load_locks: TokioMutex::new(HashMap::new()),
         }
     }
 

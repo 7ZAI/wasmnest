@@ -171,17 +171,18 @@ export function createPluginAppSource(): ShellAppSource {
 
     async launch(appId: string): Promise<void> {
       // 预授权独立前置：未批准的插件在此弹出审批（授权弹窗需可交互，
-      // 不能压在 loading 之下），用户拒绝即抛出、启动失败
-      await pluginPreauthorize(appId)
+      // 不能压在 loading 之下），用户拒绝即抛出、启动失败。
+      // 与清单查询并行：两者互不依赖，串行只是多一个 IPC 往返的等待。
+      const [, info] = await Promise.all([pluginPreauthorize(appId), pluginGetInfo(appId)])
 
       // backend 形态（语言无关三形态，2026-10-26 词汇）没有前端模块入口，
       // loader 会尝试 import 不存在的入口而失败，因此这类插件只做后端激活
-      const info = await pluginGetInfo(appId)
       if (info?.pluginType === 'backend') {
         await pluginActivate(appId)
         return
       }
-      await pluginLoader.activate(appId)
+      // info 交给 loader 复用，避免激活链上第二次 plugin_get_info
+      await pluginLoader.activate(appId, info ?? undefined)
     },
 
     async stop(appId: string): Promise<void> {

@@ -81,6 +81,26 @@ class PluginAssetExtractor(private val activity: Activity) : Plugin(activity) {
         // 必须删除，否则已下架插件在升级后依然出现在应用里
         cleanupRemovedPlugins(pluginIds)
 
+        // 本次解压的新鲜度键。release 按应用版本刷新；debug 再叠加 APK
+        // lastUpdateTime——每次重装 / 更新 APK 都会变，重建插件后必然重新解压，
+        // 而单纯重启 app（不重装）保持不变 → 跳过解压。
+        //
+        // 这一步是启动性能的关键：debug 过去每次启动都全量重写 9 个插件目录，
+        // 文件 mtime 全部刷新 → wasm-core 的 AOT `.cwasm` 缓存全部失效 →
+        // 每次冷启动都要重新编译 8 个 WASM 组件（真机实测 ~8s，期间应用宫格为空）。
+        @Suppress("DEPRECATION")
+        val apkUpdateTime = try {
+            activity.packageManager.getPackageInfo(activity.packageName, 0).lastUpdateTime
+        } catch (e: Exception) {
+            Log.w(TAG, "Cannot read APK lastUpdateTime; debug builds will re-extract every start", e)
+            0L
+        }
+        val freshnessTag = if (BuildConfig.DEBUG) {
+            "$SOURCE_APK_ASSET:$appVersion:u$apkUpdateTime"
+        } else {
+            "$SOURCE_APK_ASSET:$appVersion"
+        }
+
         var extracted = 0
         for (id in pluginIds) {
             // 已卸载标记只对 release 生效（用户卸载的应用不该随宿主更新自己回来）。
@@ -99,11 +119,6 @@ class PluginAssetExtractor(private val activity: Activity) : Plugin(activity) {
             val assetDir = "$pluginsRoot/$id"
             val destDir = File(pluginsBaseDir, id)
 
-            // 已解压、版本一致且 manifest 是真实文件 → 跳过（升级后按版本刷新）。
-            // manifest 必须是文件：历史 bug 曾把 plugin.json 解压成目录，
-            // 仅凭标记跳过会让损坏产物永远无法自愈。
-            // debug 构建（tauri:android:dev）：插件重构建而应用版本未变时标记仍匹配，
-            // 会一直加载旧产物 —— debug 下始终重新解压保证 dev 看到最新构建。
             val marker = File(destDir, MARKER_FILE)
             val manifestOk = File(destDir, PLUGIN_MANIFEST_FILE).isFile
             // 用户经应用更新安装的副本（file-install / remote-download）优先于
@@ -116,16 +131,21 @@ class PluginAssetExtractor(private val activity: Activity) : Plugin(activity) {
                     continue
                 }
             }
-            if (!BuildConfig.DEBUG &&
-                manifestOk &&
+
+            // 已解压、新鲜度键一致且 manifest 是真实文件 → 跳过（升级后按版本刷新）。
+            // manifest 必须是文件：历史 bug 曾把 plugin.json 解压成目录，
+            // 仅凭标记跳过会让损坏产物永远无法自愈。
+            // debug 也走同一判据（新鲜度键含 lastUpdateTime）：APK 重建后 stamp 变，
+            // 依旧能看到最新产物；单纯重启不再重写，AOT 缓存得以命中。
+            if (manifestOk &&
                 marker.exists() &&
-                marker.readText().trim() == "$SOURCE_APK_ASSET:$appVersion"
+                marker.readText().trim() == freshnessTag
             ) continue
 
             if (destDir.exists()) destDir.deleteRecursively()
             if (copyAssetDir(assetDir, destDir) && File(destDir, PLUGIN_MANIFEST_FILE).isFile) {
                 marker.parentFile?.mkdirs()
-                marker.writeText("$SOURCE_APK_ASSET:$appVersion")
+                marker.writeText(freshnessTag)
                 extracted++
                 Log.i(TAG, "Extracted bundled plugin: $id -> $destDir")
             } else {

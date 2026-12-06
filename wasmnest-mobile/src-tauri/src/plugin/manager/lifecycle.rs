@@ -186,6 +186,18 @@ impl PluginManager {
             return Ok(());
         }
 
+        // 1.9 按需补齐 WASM 实例：启动时的后台编译（`load_wasm_backends`）可能尚未
+        // 轮到本插件——清单已可见、用户已点击，这里是「清单/后端解耦」的等待点。
+        // 失败必须显式报错：走下方「缺失实例只做前端激活」分支会让应用
+        // 点击成功、功能全无（静默降级）。
+        if let Err(e) = self.ensure_wasm_backend(plugin_id).await {
+            let mut plugins = self.plugins.write().await;
+            if let Some(plugin) = plugins.get_mut(plugin_id) {
+                plugin.state = PluginState::Error { error: e.to_string() };
+            }
+            return Err(e);
+        }
+
         // 2. WASM 插件：置中间态 Activating（列表可见激活进行中）
         {
             let mut plugins = self.plugins.write().await;

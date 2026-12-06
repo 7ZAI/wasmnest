@@ -180,21 +180,13 @@ impl PluginManager {
         Ok(())
     }
 
-    /// 扫描并加载所有插件
+    /// 启动第一段：扫描清单（不编译 WASM）
     ///
-    /// 在 APK assets 解压后调用，扫描 plugins_dir 下的所有 plugin.json
-    /// 需要 WASM 运行时已初始化（调用 init_wasm_runtime 后）
-    pub async fn scan_and_load(&self) {
-        let Some(wasm_runtime) = self.wasm_runtime.get() else {
-            tracing::warn!("[PluginManager] WASM runtime not initialized, skipping scan");
-            return;
-        };
-        let Some(wasm_host_ctx) = self.wasm_host_ctx.get() else {
-            tracing::warn!("[PluginManager] WASM host context not initialized, skipping scan");
-            return;
-        };
-
-        let (plugins, wasm_plugins) = PluginLoader::load_all(&self.plugins_dir, wasm_runtime, wasm_host_ctx);
+    /// 在 APK assets 解压后调用，读 `plugin.json` + 身份 / 权限校验后立即把清单
+    /// 交给壳——应用宫格不再等 8 个 WASM 组件串行编译（真机实测 8s）。
+    /// 不依赖 WASM 运行时，可在 `init_wasm_runtime` 之前执行。
+    pub async fn scan_manifests(&self) {
+        let plugins = PluginLoader::scan_manifests(&self.plugins_dir);
 
         let mut current_plugins = self.plugins.write().await;
         for (id, plugin) in plugins {
@@ -204,15 +196,113 @@ impl PluginManager {
         }
         drop(current_plugins);
 
-        let mut current_wasm = self.wasm_plugins.write().await;
-        for (id, wasm_plugin) in wasm_plugins {
-            current_wasm.insert(id, Arc::new(TokioMutex::new(wasm_plugin)));
-        }
-        drop(current_wasm);
-
-        // 装载 / 重扫后立刻刷新监控元数据：动态安装与重扫不走 `load_all`，
+        // 装载 / 重扫后立刻刷新监控元数据：动态安装与重扫不走启动两段式，
         // 若只在那里同步，新插件的 name / kind / monitorPanels 要到下次启动才出现。
         self.sync_plugin_meta().await;
+    }
+
+    /// 启动第二段：加载全部插件的 WASM 后端
+    ///
+    /// 后台预载（boot）与按需激活共用 [`Self::ensure_wasm_backend`]——
+    /// 单个插件编译失败只记录，不阻断其它插件（与拆分前语义一致）。
+    pub async fn load_wasm_backends(&self) {
+        let mut ids: Vec<String> = self.plugins.read().await.keys().cloned().collect();
+        // 稳定顺序（HashMap 迭代序不定）：日志里的预载顺序与应用「先开谁」可预期
+        ids.sort();
+        for id in ids {
+            if let Err(e) = self.ensure_wasm_backend(&id).await {
+                tracing::error!(plugin_id = %id, error = %e, "[PluginManager] WASM backend preload failed");
+            }
+        }
+    }
+
+    /// 确保指定插件的 WASM 后端已编译并实例化（幂等，并发去重）
+    ///
+    /// 启动时由 [`Self::load_wasm_backends`] 后台调用；用户首次打开尚未编译的应用时
+    /// 由 `activate` 按需调用——把「清单可见」与「后端就绪」解耦后，首次点击的等待
+    /// 上限 = 单插件编译时长，而不是全部插件串行编译时长。
+    ///
+    /// 编译放在 `spawn_blocking`：组件编译是 CPU 密集段，不能占住 async worker。
+    /// 失败一律上抛（activate 据此置 Error），不静默降级成「仅前端激活」。
+    pub async fn ensure_wasm_backend(&self, plugin_id: &str) -> Result<()> {
+        let plugin_snapshot = {
+            let plugins = self.plugins.read().await;
+            match plugins.get(plugin_id) {
+                Some(p) => {
+                    if !p.manifest.plugin_type.has_backend() || p.manifest.rust_library.is_empty() {
+                        return Ok(());
+                    }
+                    (p.extension_path.clone(), p.manifest.rust_library.clone())
+                }
+                None => {
+                    return Err(crate::AppError::Plugin(format!("Plugin not found: {}", plugin_id)));
+                }
+            }
+        };
+
+        if self.wasm_plugins.read().await.contains_key(plugin_id) {
+            return Ok(());
+        }
+
+        let Some(wasm_runtime) = self.wasm_runtime.get().cloned() else {
+            return Err(crate::AppError::Plugin("WASM runtime not initialized".to_string()));
+        };
+        let Some(wasm_host_ctx) = self.wasm_host_ctx.get().cloned() else {
+            return Err(crate::AppError::Plugin("WASM host context not initialized".to_string()));
+        };
+
+        // 按插件的串行门内二次检查：两个入口（后台预载 / 首次激活）撞同一插件
+        // 时只编译一次；不同插件互不排队——用户点开的应用立即开始编译，
+        // 不必等后台预载队列里排在前面的插件。
+        let load_gate = {
+            let mut locks = self.wasm_load_locks.lock().await;
+            match locks.get(plugin_id) {
+                Some(gate) => Arc::clone(gate),
+                None => {
+                    let gate = Arc::new(TokioMutex::new(()));
+                    locks.insert(plugin_id.to_string(), Arc::clone(&gate));
+                    gate
+                }
+            }
+        };
+        let _gate = load_gate.lock().await;
+        if self.wasm_plugins.read().await.contains_key(plugin_id) {
+            return Ok(());
+        }
+
+        let (extension_path, rust_library) = plugin_snapshot;
+        let id = plugin_id.to_string();
+        let loaded = tokio::task::spawn_blocking(move || {
+            PluginLoader::load_wasm_backend(
+                std::path::Path::new(&extension_path),
+                &id,
+                &rust_library,
+                &wasm_runtime,
+                &wasm_host_ctx,
+            )
+        })
+        .await
+        .map_err(|e| crate::AppError::Plugin(format!("WASM load task failed for '{}': {}", plugin_id, e)))??;
+
+        tracing::info!(plugin_id = %plugin_id, "[PluginManager] WASM backend ready");
+        self.wasm_plugins
+            .write()
+            .await
+            .insert(plugin_id.to_string(), Arc::new(TokioMutex::new(loaded)));
+        Ok(())
+    }
+
+    /// 扫描并一次加载全部插件（热重载 / 单测入口）
+    ///
+    /// 启动主链不走这里——boot 用 `scan_manifests` + `load_wasm_backends` 两段式，
+    /// 让壳在 WASM 编译开始前就拿到清单。
+    pub async fn scan_and_load(&self) {
+        if self.wasm_runtime.get().is_none() {
+            tracing::warn!("[PluginManager] WASM runtime not initialized, skipping scan");
+            return;
+        }
+        self.scan_manifests().await;
+        self.load_wasm_backends().await;
     }
 
     /// 存量兼容：迁移后首启，对「已启用且无审批记录」的非内置插件自动批准一次
@@ -329,11 +419,15 @@ impl PluginManager {
         candidates
     }
 
-    /// 应用启动时：扫描已完成（`scan_and_load`），此处只对「启动时自动激活」的应用
+    /// 应用启动时：清单已扫描（`scan_manifests`），此处只对「启动时自动激活」的应用
     /// 做自动激活（`plugin.autostart.{id}`；缺省按角色：基础服务 / 内部业务默认开、业务应用默认关）
     ///
     /// 其余应用保持 Loaded 态，等用户在宿主壳里点击启动（`plugin_activate`）。
     pub async fn load_all(&self) {
+        // 自启应用需要 WASM 实例；此处幂等确保（启动主链已在 scan 之后调用过
+        // `load_wasm_backends`，按需激活路径也可能已补齐部分实例）
+        self.load_wasm_backends().await;
+
         let plugin_ids: Vec<String> = self.plugins.read().await.keys().cloned().collect();
 
         // 存量兼容：迁移后首启自动批准（一次性，见 auto_approve_legacy）

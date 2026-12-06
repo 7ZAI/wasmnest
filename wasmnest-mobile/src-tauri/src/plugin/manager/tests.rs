@@ -15,6 +15,7 @@
 use super::events::PluginManagerDispatcher;
 use super::*;
 use crate::plugin::wasm_runtime::LoadedWasmPlugin;
+use crate::system::constants::plugin::PLUGIN_MANIFEST_FILE;
 use crate::test_fixtures::build_test_component;
 use std::sync::Arc as StdArc;
 use tempfile::TempDir;
@@ -1061,4 +1062,99 @@ async fn test_service_leases_released_on_deactivate_activation_failure_and_error
     let snapshot = registry.snapshot().await;
     assert!(snapshot[0].holders.is_empty(), "Error 态必须释放租约");
     assert!(!snapshot[0].running, "Error 态不得继续对外提供服务");
+}
+
+/// 启动两段式：清单扫描不编译 WASM，宫格数据先就位
+///
+/// 「主界面已显示、应用还没加载完」的直接修复点：`scan_manifests` 只读
+/// `plugin.json`，清单立刻可见；WASM 后端由 `ensure_wasm_backend` 在后台或
+/// 首次激活时按需加载（幂等，不重复编译）。
+#[tokio::test(flavor = "multi_thread")]
+async fn test_scan_manifests_lists_apps_before_wasm_backend() {
+    let (manager, tmp) = setup_manager().await;
+    let pid = "com.wasmnest.test.mgr-manifest-only";
+    let plugin_dir = tmp.path().join(PLUGIN_DATA_DIR).join(pid);
+    std::fs::create_dir_all(&plugin_dir).expect("create plugin dir");
+    std::fs::write(
+        plugin_dir.join(PLUGIN_MANIFEST_FILE),
+        format!(
+            r#"{{
+                "id": "{pid}",
+                "name": "Manifest Only",
+                "version": "0.1.0",
+                "platform": "mobile",
+                "pluginType": "full",
+                "rustLibrary": "mgr_manifest_only",
+                "permissions": []
+            }}"#
+        ),
+    )
+    .expect("write plugin.json");
+    std::fs::write(plugin_dir.join("mgr_manifest_only.wasm"), build_test_component(&[])).expect("write component wasm");
+
+    manager.scan_manifests().await;
+
+    // 清单可见（壳宫格数据就位），但 WASM 尚未编译
+    assert_eq!(manager.list_loaded().await.len(), 1, "清单应立即可见");
+    assert!(
+        manager.wasm_plugins.read().await.is_empty(),
+        "scan_manifests 不得编译 WASM 后端"
+    );
+
+    // 按需加载成功且幂等：第二次命中已有实例，不重复编译
+    manager.ensure_wasm_backend(pid).await.expect("ensure wasm backend");
+    assert_eq!(manager.wasm_plugins.read().await.len(), 1);
+    manager.ensure_wasm_backend(pid).await.expect("ensure idempotent");
+    assert_eq!(manager.wasm_plugins.read().await.len(), 1, "重复调用不得重复编译");
+}
+
+/// `ensure_wasm_backend` 对未初始化运行时的调用必须显式报错
+///
+/// 旧 `activate` 在缺失 WASM 实例时静默「仅前端激活」——按需加载把这条路径
+/// 改成 fail-visible：清单可见但后端不可用，激活必须失败而不是点击成功、功能全无。
+#[tokio::test(flavor = "multi_thread")]
+async fn test_ensure_wasm_backend_fails_visible_without_runtime() {
+    let tmp = TempDir::new().expect("tempdir");
+    let app_data_dir = tmp.path().to_path_buf();
+    let settings = StdArc::new(SettingsManager::new(&app_data_dir).expect("settings"));
+    let plugin_db = StdArc::new(std::sync::Mutex::new(Database::from_connection(
+        rusqlite::Connection::open_in_memory().expect("in-memory sqlite"),
+    )));
+    plugin_db
+        .lock()
+        .expect("schema lock")
+        .init_schema()
+        .expect("init plugin db schema");
+    let manager = PluginManager::new(&app_data_dir, settings, plugin_db, None);
+
+    let pid = "com.wasmnest.test.mgr-no-runtime";
+    let plugin_dir = app_data_dir.join(PLUGIN_DATA_DIR).join(pid);
+    std::fs::create_dir_all(&plugin_dir).expect("create plugin dir");
+    std::fs::write(
+        plugin_dir.join(PLUGIN_MANIFEST_FILE),
+        format!(
+            r#"{{
+                "id": "{pid}",
+                "name": "No Runtime",
+                "version": "0.1.0",
+                "platform": "mobile",
+                "pluginType": "full",
+                "rustLibrary": "mgr_no_runtime",
+                "permissions": []
+            }}"#
+        ),
+    )
+    .expect("write plugin.json");
+    std::fs::write(plugin_dir.join("mgr_no_runtime.wasm"), build_test_component(&[])).expect("write wasm");
+
+    manager.scan_manifests().await;
+    assert_eq!(manager.list_loaded().await.len(), 1);
+    let err = manager
+        .ensure_wasm_backend(pid)
+        .await
+        .expect_err("runtime 未初始化时必须显式报错");
+    assert!(
+        err.to_string().contains("WASM runtime not initialized"),
+        "错误信息应点名运行时未初始化，实际: {err}"
+    );
 }

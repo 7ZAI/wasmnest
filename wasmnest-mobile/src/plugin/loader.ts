@@ -158,10 +158,12 @@ class PluginLoaderClass {
    * 前端加载失败的对称拆解（clearPlugin + 后端停用 + markError）由 loadFrontend
    * 内部完成，此处不重复处理
    */
-  async activate(pluginId: string): Promise<void> {
+  async activate(pluginId: string, knownInfo?: PluginInfo): Promise<void> {
     if (this.plugins.has(pluginId)) return
 
-    const info = await pluginCmds.pluginGetInfo(pluginId)
+    // 壳数据源（pluginAppSource.launch）已取过同一份 info 时直接复用：
+    // 打开应用的链路上每多一次全量清单查询就多一段等待
+    const info = knownInfo ?? (await pluginCmds.pluginGetInfo(pluginId))
     if (!info) {
       logger.error(`[PluginLoader] Plugin ${pluginId} not found`)
       return

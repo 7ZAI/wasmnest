@@ -208,7 +208,10 @@ async function launch(appId: string): Promise<boolean> {
     await source.launch(appId)
     pushRecent(appId)
     lastError.value = null
-    await refresh()
+    // 清单刷新不阻塞打开：activate 后的真实状态（Activated / Degraded）由后台
+    // refresh 收敛即可。此前同步 await 一次全量清单 IPC，把「点击 → 运行面」
+    // 又拉长数百毫秒（真机冷启动清单 8 条含目录统计）。
+    void refresh().catch((e) => logger.error('[Shell] post-launch refresh failed', e))
     return true
   } catch (e) {
     const message = actionErrorText(e)

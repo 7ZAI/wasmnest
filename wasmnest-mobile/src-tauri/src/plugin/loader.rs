@@ -105,26 +105,20 @@ impl PluginLoader {
         Ok(())
     }
 
-    /// 扫描插件目录并加载所有 plugin.json
+    /// 扫描插件目录，只解析清单（不编译 WASM）
     ///
-    /// 对携带 wasm 后端的形态（pluginType: "backend" / "full"）的插件，编译 +
-    /// 实例化 WASM 组件（Component Model，
-    /// 一次性切割无共存：产物必须为组件，core module 加载报错即检查员）
-    /// 对纯前端（pluginType: "frontend"）插件，仅注册 manifest
-    pub(crate) fn load_all(
-        plugins_dir: &Path,
-        wasm_runtime: &WasmRuntime,
-        wasm_host_ctx: &Arc<WasmHostContext>,
-    ) -> (HashMap<String, LoadedPlugin>, HashMap<String, LoadedWasmPlugin>) {
+    /// 启动主链的第一段：读 `plugin.json` + 身份 / 权限校验后立刻把清单交给壳，
+    /// 应用宫格不必等 8 个 WASM 组件全部编译完成。WASM 后端由
+    /// [`Self::load_wasm_backend`] 在后台（启动）或按需（首次激活）加载。
+    pub(crate) fn scan_manifests(plugins_dir: &Path) -> HashMap<String, LoadedPlugin> {
         tracing::info!("[PluginLoader] Scanning plugin directory: {:?}", plugins_dir);
 
         if !plugins_dir.exists() {
             tracing::warn!("[PluginLoader] Plugin directory does not exist: {:?}", plugins_dir);
-            return (HashMap::new(), HashMap::new());
+            return HashMap::new();
         }
 
         let mut plugins = HashMap::new();
-        let mut wasm_plugins = HashMap::new();
         // 已加载 id 集合：重复 id 先到先得，后出现的目录拒绝加载，
         // 防止冒名插件顶替已加载插件（HashMap insert 覆盖语义是漏洞本体）
         let mut seen_ids: HashSet<String> = HashSet::new();
@@ -133,12 +127,17 @@ impl PluginLoader {
             Ok(entries) => entries,
             Err(e) => {
                 tracing::error!("[PluginLoader] Failed to read plugin directory: {}", e);
-                return (HashMap::new(), HashMap::new());
+                return HashMap::new();
             }
         };
 
+        // 排序：目录读取顺序在文件系统层不保证稳定，清单顺序同时决定后台
+        // WASM 编译顺序（日志与「先开哪个应用先就绪」都应可预期）
+        let mut entries: Vec<_> = entries.flatten().collect();
+        entries.sort_by_key(|entry| entry.file_name());
+
         let mut dir_count = 0;
-        for entry in entries.flatten() {
+        for entry in entries {
             let path = entry.path();
             if !path.is_dir() {
                 continue;
@@ -217,13 +216,12 @@ impl PluginLoader {
 
                     let source = Self::detect_source(&path);
 
-                    // WASM 插件：编译 + 实例化（组件路径；core module 在此编译失败，
-                    // 报错信息明确——旧 ABI 产物残留在切换期即暴露）
+                    // WASM 产物路径校验提前到扫描期（不编译）：符号链接可把目录内
+                    // 路径指到目录外，canonicalize 后必须仍在插件目录下——伪装的
+                    // 条目不能进入清单（否则应用可见却永远激活失败）。
                     if manifest.plugin_type.has_backend() && !manifest.rust_library.is_empty() {
                         let wasm_file = path.join(format!("{}{}", manifest.rust_library, WASM_FILE_EXT));
                         if wasm_file.exists() && !wasm_file_inside_plugin_dir(&path, &wasm_file) {
-                            // 双保险（第一道 = manifest 校验）：符号链接可把目录内路径
-                            // 指到目录外，canonicalize 后必须仍在插件目录下。
                             tracing::error!(
                                 "[PluginLoader] Rejecting plugin {:?}: wasm file escapes plugin dir: {:?}",
                                 plugin_id,
@@ -232,46 +230,7 @@ impl PluginLoader {
                             seen_ids.remove(&plugin_id);
                             continue;
                         }
-                        if wasm_file.exists() {
-                            match wasm_runtime.compile_component_from_file(&wasm_file) {
-                                Ok(component) => {
-                                    // 统一 instantiate（单形态）：宿主上下文按插件共享同一份（权限真源 =
-                                    // 内核 `PermissionManager`，激活时授予/停用时撤销）；
-                                    // preopen 声明与资源覆盖移动无桌面 worker 通道 / manifest 覆盖面 ⇒ 传空与 None
-                                    let plugin_ctx = wasm_host_ctx.clone();
-                                    match wasm_runtime.instantiate_component(
-                                        &component,
-                                        &plugin_id,
-                                        plugin_ctx,
-                                        &[],
-                                        None,
-                                    ) {
-                                        Ok(loaded_wasm) => {
-                                            tracing::info!(
-                                                "[PluginLoader] WASM plugin loaded: {} v{}",
-                                                manifest.id,
-                                                manifest.version
-                                            );
-                                            wasm_plugins.insert(plugin_id.clone(), loaded_wasm);
-                                        }
-                                        Err(e) => {
-                                            tracing::error!(
-                                                "[PluginLoader] WASM instantiation failed for '{}': {}",
-                                                manifest.id,
-                                                e
-                                            );
-                                        }
-                                    }
-                                }
-                                Err(e) => {
-                                    tracing::error!(
-                                        "[PluginLoader] WASM compilation failed for '{}': {}",
-                                        manifest.id,
-                                        e
-                                    );
-                                }
-                            }
-                        } else {
+                        if !wasm_file.exists() {
                             tracing::warn!(
                                 "[PluginLoader] WASM file not found for '{}': {:?}",
                                 manifest.id,
@@ -297,14 +256,46 @@ impl PluginLoader {
         }
 
         tracing::info!(
-            "[PluginLoader] Scanned {} dir(s), loaded {} plugin(s), {} WASM instance(s)",
+            "[PluginLoader] Scanned {} dir(s), loaded {} plugin manifest(s)",
             dir_count,
-            plugins.len(),
-            wasm_plugins.len()
+            plugins.len()
         );
 
-        (plugins, wasm_plugins)
+        plugins
     }
+
+    /// 编译 + 实例化单个插件的 WASM 后端（组件形态）
+    ///
+    /// 与 [`Self::scan_manifests`] 分离：清单可见性与 WASM 编译解耦——
+    /// 启动时先出清单，后端在后台逐个编译；用户首次打开尚未编译的应用时
+    /// 由 `PluginManager::ensure_wasm_backend` 按需调用本函数。
+    pub(crate) fn load_wasm_backend(
+        plugin_dir: &Path,
+        plugin_id: &str,
+        rust_library: &str,
+        wasm_runtime: &WasmRuntime,
+        wasm_host_ctx: &Arc<WasmHostContext>,
+    ) -> crate::Result<LoadedWasmPlugin> {
+        let wasm_file = plugin_dir.join(format!("{}{}", rust_library, WASM_FILE_EXT));
+        if !wasm_file.exists() {
+            return Err(crate::AppError::Plugin(format!(
+                "WASM file not found for '{}': {:?}",
+                plugin_id, wasm_file
+            )));
+        }
+        if !wasm_file_inside_plugin_dir(plugin_dir, &wasm_file) {
+            return Err(crate::AppError::Plugin(format!(
+                "Rejecting plugin {:?}: wasm file escapes plugin dir: {:?}",
+                plugin_id, wasm_file
+            )));
+        }
+        let component = wasm_runtime.compile_component_from_file(&wasm_file)?;
+        // 统一 instantiate（单形态）：宿主上下文按插件共享同一份（权限真源 =
+        // 内核 `PermissionManager`，激活时授予/停用时撤销）；
+        // preopen 声明与资源覆盖移动无桌面 worker 通道 / manifest 覆盖面 ⇒ 传空与 None
+        wasm_runtime.instantiate_component(&component, plugin_id, wasm_host_ctx.clone(), &[], None)
+    }
+
 
     /// 根据 .wasmnest-source 标记判断插件来源
     fn detect_source(plugin_dir: &Path) -> PluginSource {
@@ -416,13 +407,13 @@ fn copy_dir_all(src: &Path, dest: &Path) -> crate::Result<()> {
 mod tests {
     use super::*;
 
-    /// 生产加载路径（PluginLoader::load_all）直接吃组件产物
+    /// 生产加载路径（`scan_manifests` + `load_wasm_backend`）直接吃组件产物
     ///
-    /// 覆盖 manifest 解析 → 组件编译（AOT 缓存）→ instantiate_component → 实例落表；
-    /// 再经实例调用 activate 导出（SDK wasm_entry! 宏产物）。
+    /// 覆盖 manifest 解析（不编译）→ 组件编译（AOT 缓存）→ instantiate_component
+    /// → 实例落表；再经实例调用 activate 导出（SDK wasm_entry! 宏产物）。
     /// 与 component.rs 的 instantiate 直测互补：此处验证 loader/manager 接线本身。
     #[test]
-    fn test_load_all_loads_component_plugin() {
+    fn test_scan_then_load_wasm_backend_loads_component_plugin() {
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async move {
             let tmp = tempfile::tempdir().expect("tempdir");
@@ -458,15 +449,18 @@ mod tests {
                 .expect("wasm runtime");
             let host_ctx = wasmnest_wasm_core::test_support::build_host_ctx();
 
-            let (plugins, wasm_plugins) = PluginLoader::load_all(tmp.path(), &runtime, &host_ctx);
-
-            // manifest 注册 + 组件实例落表
-            assert!(plugins.contains_key("com.wasmnest.bedcode"));
-            let mut loaded = wasm_plugins
-                .into_iter()
-                .find(|(id, _)| id == "com.wasmnest.bedcode")
-                .expect("bedcode 组件必须被 loader 实例化")
-                .1;
+            let plugins = PluginLoader::scan_manifests(tmp.path());
+            let plugin = plugins
+                .get("com.wasmnest.bedcode")
+                .expect("bedcode manifest 必须被扫描到（此阶段不编译）");
+            let mut loaded = PluginLoader::load_wasm_backend(
+                Path::new(&plugin.extension_path),
+                "com.wasmnest.bedcode",
+                &plugin.manifest.rust_library,
+                &runtime,
+                &host_ctx,
+            )
+            .expect("bedcode 组件必须被 loader 实例化");
 
             // 实例可用：activate 导出调用（宏内 HostLog 接线走真实 host 日志）
             assert_eq!(loaded.activate().expect("activate"), 0);

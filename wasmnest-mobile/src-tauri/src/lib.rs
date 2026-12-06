@@ -262,6 +262,11 @@ pub fn run() {
                         tracing::warn!("Failed to extract bundled plugins: {}", e);
                     }
 
+                    // 先扫描清单、再初始化运行时：应用宫格的数据只来自 plugin.json，
+                    // 不能等 8 个 WASM 组件串行编译完（真机冷启动实测 ~8s）。清单落表后
+                    // 壳的下一次 refresh 即可拿到全部应用，WASM 后端在后台继续编译。
+                    pm.scan_manifests().await;
+
                     // 在 Tokio 运行时上下文中初始化 WASM 运行时
                     if let Err(e) = pm.init_wasm_runtime().await {
                         tracing::error!("Failed to init WASM runtime: {}", e);
@@ -273,10 +278,14 @@ pub fn run() {
                     // 免弹窗走授权记录 / 弹窗记忆（首次访问弹一次，用户可记住），
                     // 启动不再需要种子步骤。
 
-                    pm.scan_and_load().await;
                     // 平台资源预热（设备名 / 下载目录）：过去由节点启动顺手完成，
                     // 节点改由服务租约按需拉起后必须在 boot 显式预热带一次
                     crate::peer::ports::prewarm_platform(&ah).await;
+
+                    // 清单已可见后，后台逐个编译 / 实例化 WASM 后端；用户先点开
+                    // 尚未编译的应用时由 activate 的 `ensure_wasm_backend` 按需等待
+                    pm.load_wasm_backends().await;
+                    // 自启应用（服务型缺省开）激活 + AppStartup 生命周期事件
                     pm.load_all().await;
                 });
             }
