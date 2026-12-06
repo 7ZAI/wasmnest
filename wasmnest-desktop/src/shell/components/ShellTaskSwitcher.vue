@@ -237,12 +237,13 @@ const metrics = computed<RecentsCardMetrics>(() => {
   }
 })
 /**
- * 关闭渐隐（两种语义，2026-11-12 用户裁决「单关 / 全关各有对应的渐隐」）
+ * 关闭渐隐（两种语义，2026-11-12 / 2026-12-06 用户裁决「全部关闭依次飞出」）
  *
  * - **单关（卡片 ×）**：只有这一张原地淡出（200ms，强减速曲线），其余卡纹丝不动；
  *   卡片在渐隐窗口内继续占位，窗口结束后整组一次性落到新尺寸。
- * - **全部关闭**：沿用同一条渐隐，但按卡片顺序逐张 +22ms（封顶 5 步）错峰，每张多
- *   下沉 / 多缩一点、时长收到 130ms——读起来是「一次清场」，不是「连按 N 次单关」。
+ * - **全部关闭**：卡片按排列顺序依次**向上飞出 + 渐隐**（每张 +45ms，封顶 4 步），
+ *   200ms 加速曲线；data 层先离场，DOM 由幽灵占位把飞出窗口播完。读起来是
+ *   「一次清场、逐张离开」，不是「连按 N 次单关」。
  *
  * 为什么用「幽灵占位」而不是等动画走完再卸载：数据层的真停用（`useShellState`）在
  * 点击那一刻就开跑，DOM 只是按快照多留一个渐隐窗口——动效不 gate 生命周期
@@ -250,9 +251,10 @@ const metrics = computed<RecentsCardMetrics>(() => {
  * 自然空成卡片底（= 熄屏），不需要额外的占位 DOM。
  */
 const CLOSE_FADE_MS = 200
-const CLOSE_ALL_FADE_MS = 130
-const CLOSE_ALL_STEP_MS = 22
-const CLOSE_ALL_MAX_STEPS = 5
+/** 与 CSS `--motion-duration-base` 同值（CSS 不读 JS，改这里必须同步样式） */
+const CLOSE_ALL_FADE_MS = 200
+const CLOSE_ALL_STEP_MS = 45
+const CLOSE_ALL_MAX_STEPS = 4
 const GHOST_TAIL_MS = 30
 /** 幽灵兜底释放：数据层迟迟没把卡移走时也不能让卡永远隐身（fail-visible） */
 const GHOST_SAFETY_MS = 1600
@@ -268,7 +270,7 @@ interface GhostCard {
 
 /** 关闭中的卡（数据层已离开或正在离开，DOM 仍在渐隐） */
 const ghosts = ref(new Map<CardKey, GhostCard>())
-/** 本次是否为「全部关闭」：只影响整组的下沉幅度与时长（CSS 的 is-clearing） */
+/** 本次是否为「全部关闭」：驱动整组的飞出方向 / 时长（CSS 的 is-clearing） */
 const clearingAll = ref(false)
 const ghostTimers = new Map<CardKey, number>()
 
@@ -342,6 +344,10 @@ function scheduleGhostRelease(key: CardKey, afterMs: number): void {
 function releaseGhost(key: CardKey): void {
   clearGhostTimer(key)
   if (ghosts.value.has(key)) ghosts.value.delete(key)
+  // 「全部关闭」的飞出规则必须保留到最后一个幽灵离场：数据层在动画途中就已经
+  // 完成（逐张摘卡），过早撤销 is-clearing 会让过渡在中途切回单关规则（向下 6px），
+  // 视觉上就是卡片飞一半又落回来。单关不涉及该标记。
+  if (ghosts.value.size === 0) clearingAll.value = false
 }
 
 /** 收起 / 卸载时清场：重开多任务不能再看到上一轮的幽灵卡 */
@@ -685,11 +691,12 @@ function closeAll(): void {
   })
   void Promise.resolve(state.stopAllCards()).then(() => {
     for (const [key, until] of deadlines) {
-      // 停用失败被保留的卡：立刻撤回幽灵（卡回来）；已关闭的跑到渐隐结束
+      // 停用失败被保留的卡：立刻撤回幽灵（卡回来）；已关闭的跑到飞出 / 渐隐结束
       if (state.cards.value.includes(key)) releaseGhost(key)
       else scheduleGhostRelease(key, until - performance.now())
     }
-    clearingAll.value = false
+    // 不在数据层完成时撤销 is-clearing：由最后一个 releaseGhost 收口，保证整批
+    // 卡片用同一条「向上飞出」规则播完（见 releaseGhost 注释）。
   })
 }
 function close(): void {
@@ -1048,10 +1055,10 @@ function close(): void {
 .ts-fade-enter-from .ts-cards {
   transform: translateY(10px);
 }
-/* ==================== 关闭渐隐（单关 / 全关 两种语义） ==================== */
+/* ==================== 关闭动效（单关渐隐 / 全关依次飞出） ==================== */
 /* 单关：只有这一张原地淡出，其余卡不动。强减速曲线让前 1/3 时长就落掉大部分
    透明度（关闭是「已经决定了」的动作，不留拖尾）；位移只走 transform / opacity。
-   交错延迟由 `cardStyle` 内联给出（全关按序 +22ms，单关恒 0）。
+   交错延迟由 `cardStyle` 内联给出（全关按序 +45ms，单关恒 0）。
    渐隐期间卡片仍是网格项（幽灵占位），布局不会在卡还看得见时塌陷。 */
 .ts-card.is-closing {
   opacity: 0;
@@ -1061,11 +1068,18 @@ function close(): void {
     opacity var(--motion-duration-base) var(--motion-ease),
     transform var(--motion-duration-base) var(--motion-ease);
 }
-/* 全关：整组一起退场，每张多下沉 / 多缩一点，时长收到 fast——张数多时逐张 200ms
-   会读成「排队」，而清场是一次动作 */
+/* 全关：卡片按排列顺序依次**向上飞出 + 渐隐**（2026-12-06 用户裁决）。
+   - 位移取自身高度的 120%：卡片飞出卡片带上沿后被 overflow 裁掉，不遮挡标题；
+   - scale(0.92) 让卡片在离开时轻微收束，读作「被抽走」而不是「掉下去」；
+   - 强减速曲线（与单关同一动效族）：起飞瞬间最快、离场前收住，符合退出类
+     动画的观感（不用 ease-in——它会把用户最该看到的前半段拖慢）；
+   - 交错延迟由 `cardStyle` 内联给出（+45ms/张，封顶 4 步）。
+   时长与 CLOSE_ALL_FADE_MS 同值（200ms），改这里必须同步脚本常量。 */
 .ts-cards.is-clearing .ts-card.is-closing {
-  transform: scale(0.94) translateY(12px);
-  transition-duration: var(--motion-duration-fast);
+  transform: translate3d(0, -120%, 0) scale(0.92);
+  transition:
+    opacity var(--motion-duration-base) var(--motion-ease),
+    transform var(--motion-duration-base) var(--motion-ease);
 }
 /* 空态：清场 / 关掉最后一张后淡入，避免一片空白突然出现 */
 .ts-empty {
@@ -1085,9 +1099,11 @@ function close(): void {
 
 /* 多任务层 Teleport 到 body，壳根的统一 reduced-motion 规则够不到这里 */
 @media (prefers-reduced-motion: reduce) {
-  /* 关闭渐隐同样收敛为瞬时：只保留状态变化，不做位移 / 缩放，也不等交错延迟
-     （delay 是内联 style，只有 !important 压得住它） */
-  .ts-card.is-closing {
+  /* 关闭动效同样收敛为瞬时：只保留状态变化，不做位移 / 缩放，也不等交错延迟
+     （delay 是内联 style，只有 !important 压得住它）。全关选择器必须并列写出，
+     否则基础规则的 transform: none 会被更高优先级的飞出规则覆盖。 */
+  .ts-card.is-closing,
+  .ts-cards.is-clearing .ts-card.is-closing {
     transition-duration: 0.01ms;
     transition-delay: 0ms !important;
     transform: none;

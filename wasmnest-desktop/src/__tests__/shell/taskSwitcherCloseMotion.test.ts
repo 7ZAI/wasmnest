@@ -163,7 +163,7 @@ describe('CM-3 渐隐期间占位（布局不在卡还看得见时塌陷）', ()
   })
 })
 
-describe('CM-4 全部关闭：整组错峰', () => {
+describe('CM-4 全部关闭：依次向上飞出', () => {
   it('should_staggerEveryCard_when_closeAllTapped', async () => {
     const pending = deferred<void>()
     shellState.stopAllCards = vi.fn(() => pending.promise)
@@ -174,10 +174,31 @@ describe('CM-4 全部关闭：整组错峰', () => {
     expect(closingCards(), '整组一起进入关闭态').toHaveLength(2)
     expect(document.body.querySelector('.ts-cards')!.classList.contains('is-clearing')).toBe(true)
     expect(cards()[0]!.style.transitionDelay, '第一张不延迟').toBe('0ms')
-    expect(cards()[1]!.style.transitionDelay, '第二张按序 +22ms').toBe('22ms')
+    expect(cards()[1]!.style.transitionDelay, '第二张按序 +45ms').toBe('45ms')
 
     pending.resolve()
     await flushPromises()
+  })
+
+  it('should_keepClearingClass_untilLastGhostLeaves', async () => {
+    // 数据层完成（逐张摘卡）后动画仍在飞：is-clearing 提前撤销会让卡片飞出
+    // 一半又切回单关的向下渐隐规则（2026-12-06 实机动效中断的回归锁）。
+    shellState.stopAllCards = vi.fn(async () => {
+      shellState.cards.value = []
+    })
+
+    document.body.querySelector<HTMLButtonElement>('.shell-mini.danger')!.click()
+    await flushPromises()
+    await nextTick()
+
+    const band = document.body.querySelector<HTMLElement>('.ts-cards')!
+    expect(cards(), '数据层已离场，幽灵继续占位').toHaveLength(2)
+    expect(band.classList.contains('is-clearing'), '飞出动画窗口内保持整组规则').toBe(true)
+
+    await wait(400)
+    await nextTick()
+    expect(cards(), '最后一个幽灵离场后才落位').toHaveLength(0)
+    expect(band.classList.contains('is-clearing'), '动画结束后复位整组标记').toBe(false)
   })
 })
 
@@ -195,9 +216,24 @@ describe('CM-5/CM-6 动效边界', () => {
     expect(block, '只动合成层属性').not.toMatch(/\b(width|height|margin|padding|top|left):/)
   })
 
+  it('should_flyCardsUpward_withAcceleratingCurve_when_clearingAll', () => {
+    const start = source.indexOf('.ts-cards.is-clearing .ts-card.is-closing {')
+    expect(start, '全关必须有独立的飞出规则').toBeGreaterThan(-1)
+    const block = source.slice(start, source.indexOf('}', start))
+    expect(block, '向上飞出（负 Y）').toContain('translate3d(0, -120%, 0)')
+    expect(block, '飞出时轻微收束').toContain('scale(0.92)')
+    expect(block, '退出用强减速曲线，不用 ease-in').toContain('var(--motion-ease)')
+    expect(block, 'ease-in 会拖慢用户最该看到的前半段').not.toContain('var(--motion-ease-in)')
+    expect(block, '旧版「向下 12px」不得回来').not.toContain('translateY(12px)')
+    expect(block, '动画只走合成层属性').not.toMatch(/\b(width|height|margin|padding|top|left):/)
+  })
+
   it('should_shipReducedMotionBranch_when_motionAdded', () => {
     const reduce = source.slice(source.lastIndexOf('@media (prefers-reduced-motion: reduce)'))
     expect(reduce).toContain('.ts-card.is-closing')
+    expect(reduce, '全关飞出必须同样被 reduced-motion 压平').toContain(
+      '.ts-cards.is-clearing .ts-card.is-closing',
+    )
     expect(reduce, '减弱动态不等交错延迟').toContain('transition-delay: 0ms !important')
     expect(reduce).toContain('.ts-empty')
   })

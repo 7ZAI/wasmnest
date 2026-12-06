@@ -505,6 +505,69 @@ describe('useShellState（主屏 + 全屏面 + 卡片 MRU + 覆层 + 通知 + �
       expect(s.screen.value).toBe('card')
     })
 
+    it('stopAllCards：单飞——并发调用复用同一批停用（防连点重复命令）', async () => {
+      const s = useShellState()
+      const OTHER = 'com.wasmnest.lanbitou'
+      apps.plugins.value = [
+        { id: TERMINAL_PLUGIN_ID, name: 'BedCode', route: '/sessions', state: 'running' },
+        { id: OTHER, name: 'Lanbitou', route: '/notes', state: 'running' },
+      ]
+      await s.openApp(TERMINAL_PLUGIN_ID)
+      await s.openApp(OTHER)
+
+      let release!: () => void
+      const gate = new Promise<boolean>((resolve) => {
+        release = () => resolve(true)
+      })
+      vi.mocked(apps.deactivate).mockReturnValue(gate)
+
+      const first = s.stopAllCards()
+      const second = s.stopAllCards()
+      expect(second, '进行中重复点击必须复用同一单飞句柄').toBe(first)
+      await vi.waitFor(() => expect(apps.deactivate).toHaveBeenCalled())
+      release()
+      await first
+      expect(
+        apps.deactivate,
+        '一批只停用每张卡一次；第二次点击不得再产生第二批命令',
+      ).toHaveBeenCalledTimes(2)
+      expect(s.cards.value).toEqual([])
+    })
+
+    it('stopAllCards：逐张摘卡——首张成功即移除，不等整批 IPC 结束', async () => {
+      const s = useShellState()
+      const OTHER = 'com.wasmnest.lanbitou'
+      apps.plugins.value = [
+        { id: TERMINAL_PLUGIN_ID, name: 'BedCode', route: '/sessions', state: 'running' },
+        { id: OTHER, name: 'Lanbitou', route: '/notes', state: 'running' },
+      ]
+      await s.openApp(TERMINAL_PLUGIN_ID)
+      await s.openApp(OTHER)
+      // MRU：Lanbitou 在前 → 它是第一张被停用的卡
+      expect(s.cards.value[0]).toBe(`app:${OTHER}`)
+
+      let releaseSecond!: () => void
+      vi.mocked(apps.deactivate)
+        .mockResolvedValueOnce(true)
+        .mockImplementationOnce(
+          () =>
+            new Promise<boolean>((resolve) => {
+              releaseSecond = () => resolve(true)
+            }),
+        )
+      const pending = s.stopAllCards()
+      await vi.waitFor(() => expect(apps.deactivate).toHaveBeenCalledTimes(2))
+      expect(
+        s.cards.value.includes(`app:${OTHER}`),
+        '第一张已成功停用 → 卡片必须立即消失（不能等第二批 IPC 跑完）',
+      ).toBe(false)
+      expect(s.cards.value).toContain(`app:${TERMINAL_PLUGIN_ID}`)
+
+      releaseSecond()
+      await pending
+      expect(s.cards.value).toEqual([])
+    })
+
     it('退出已确认：Esc/返回不得收起退出确认面（进度面）', () => {
       const s = useShellState()
       s.screen.value = 'card'

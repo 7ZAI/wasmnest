@@ -15,7 +15,7 @@
  *   系统页二级页回父页 → 服务面回进入前的面 → 主屏。应用返回到自己的根页面后
  *   再返回才由平台退面，分工与移动端系统返回一致。
  */
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { useToast } from '@/composables/useToast'
 import { invoke } from '@/utils/invoke'
 import { showUserError } from '@/utils/userError'
@@ -486,43 +486,76 @@ const canGoBack = computed(() => {
  * 全部关闭：一键清场——每个应用卡真停用（失败保留该卡并 toast），系统页卡直关；
  * 全部成功后回主屏 + 落一条事件通知。
  *
- * 逐张停用用 `refresh: false`，循环后统一刷一次清单：否则 N 张卡各触发一轮全量
- * 清单拉取（O(N²) 往返，且每轮都重建整张卡列表）。
+ * **为什么单飞（2026-12-06 实机问题）**：多任务层「全部关闭」没有跨实例的进行中
+ * 守卫时，快速连点会并发跑两批停用——日志表现为同一应用被两条命令线程同时
+ * `plugin_deactivate`，第二批在第一批已经撤销权限后继续触发 guest 清理，
+ * 卡片列表被两批结果互相覆盖，用户看到「点一次没反应，点第二次才关掉」。
+ * 进行中句柄放在模块级（`useShellState` 单例），第二次点击直接复用同一 Promise。
+ *
+ * **为什么逐张摘卡**：N 个应用串行停用要等 N 次 IPC + 一次清单刷新，期间卡片
+ * 一直可见，同样会被读成「没关掉」。每张成功停用后立即从 cards 移除（失败保留），
+ * 视觉与真实状态同拍；最后统一刷一次清单、收口事件通知与回主屏。
  */
-async function stopAllCards(): Promise<void> {
+let stopAllPromise: Promise<void> | null = null
+
+async function stopAllCardsInner(): Promise<void> {
   const keys = [...cards.value]
   if (!keys.length) return
   const apps = useShellApps()
   let closedCount = 0
   let stoppedAny = false
-  const remaining: CardKey[] = []
-  for (const key of keys) {
-    if (cardKind(key) === 'sys') {
-      closedCount += 1
-      continue
+  const closedKeys = new Set<CardKey>()
+  try {
+    for (const key of keys) {
+      // 迭代期间被单关 / 别的收口路径摘掉的卡：不重复停用
+      if (!cards.value.includes(key)) continue
+      if (cardKind(key) === 'sys') {
+        closedCount += 1
+        closedKeys.add(key)
+        cards.value = mruRemove(cards.value, key)
+        continue
+      }
+      const appId = cardId(key)
+      const ok = await apps.deactivate(appId, { refresh: false })
+      stoppedAny = true
+      if (ok) {
+        closedCount += 1
+        closedKeys.add(key)
+        // 实例停用 = 应用被关掉：页面记忆随之作废
+        forgetAppRoute(appId)
+        cards.value = mruRemove(cards.value, key)
+      }
     }
-    const appId = cardId(key)
-    const ok = await apps.deactivate(appId, { refresh: false })
-    stoppedAny = true
-    if (ok) {
-      closedCount += 1
-      // 实例停用 = 应用被关掉：页面记忆随之作废
-      forgetAppRoute(appId)
-    } else remaining.push(key)
+  } finally {
+    if (stoppedAny) await apps.refresh()
+    // 清单 watcher（syncRunningCards，「只增不删」）可能在 refresh 后按旧状态把
+    // 刚停用的卡补回：等 Vue 调度落地后，以本次真实关闭结果做最终收口。
+    await nextTick()
+    if (closedKeys.size > 0) {
+      cards.value = cards.value.filter((key) => !closedKeys.has(key))
+    }
+    if (closedCount > 0) {
+      pushNotif({
+        kind: 'event',
+        icon: 'layers',
+        source: t('shell.notif.hostSource'),
+        title: t('shell.notif.closeAll.title', { count: closedCount }),
+        body: t('shell.notif.closeAll.body'),
+      })
+      toast.success(t('shell.notif.closeAll.toast', { count: closedCount }))
+    }
+    if (!cards.value.length) goHome()
   }
-  if (stoppedAny) await apps.refresh()
-  cards.value = remaining
-  if (closedCount > 0) {
-    pushNotif({
-      kind: 'event',
-      icon: 'layers',
-      source: t('shell.notif.hostSource'),
-      title: t('shell.notif.closeAll.title', { count: closedCount }),
-      body: t('shell.notif.closeAll.body'),
-    })
-    toast.success(t('shell.notif.closeAll.toast', { count: closedCount }))
-  }
-  if (!cards.value.length) goHome()
+}
+
+/** 全部关闭（单飞：进行中重复调用复用同一 Promise，不产生第二批停用命令） */
+function stopAllCards(): Promise<void> {
+  if (stopAllPromise) return stopAllPromise
+  const pending = stopAllCardsInner().finally(() => {
+    if (stopAllPromise === pending) stopAllPromise = null
+  })
+  stopAllPromise = pending
+  return pending
 }
 
 /** 卡片标题（应用卡取应用名；系统页卡取系统页名） */
