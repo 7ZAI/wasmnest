@@ -50,6 +50,14 @@ wasmnest-plugin-desktop doctor             # 环境自检（Node / Rust / wasm32
 构建产物复制到宿主 `src-tauri/resources/plugins/desktop/{id}/` 后，在宿主应用管理页启用。
 用户侧安装走 zip 包（桌面端「插件」页 → 选 zip，落盘 `app_data_dir/plugins/{id}/`）。
 
+### 内嵌 worker（`workers[]`）
+
+声明 `workers` 的应用必须在自己的构建脚本里先把每个 worker wasm 构建到前端产物
+`dist/worker/<file>`（worker 与主插件是两种组件形状，通常由独立 cargo 目标产出）。
+通用 CLI 的 `--resources-dir` 会随 `dist/` 整体复制 `worker/` 目录，再按
+`worker/<file>` 注入 `wasmHash`；声明了 worker 却缺少 `dist/worker/<file>` 时构建
+显性失败（宿主装载期同样拒载），不会静默生成不可用的包。
+
 ## 手动创建插件
 
 一个最小插件只需两个文件：
