@@ -24,7 +24,7 @@
       'theme.light': '浅色',
       'theme.dark': '深色',
 
-      'hero.eyebrow': '0.0.3 Alpha · 四仓开源 · MIT',
+      'hero.eyebrow': '0.0.4 Alpha · 四仓开源 · MIT',
       'hero.title': '你的应用，<br><em>由你构建。</em>',
       'hero.lede': '双端 Wasm 应用宿主 —— 能力即权限，宿主保持极简。',
       'hero.sub': '宿主只提供运行时、安全闸门与装配机制。会话、终端、AI、文件传输……每个产品能力都是一个独立构建的 wasm 应用，写一次，桌面与 Android 都能装载。',
@@ -160,7 +160,7 @@
 
       'sdk.eyebrow': 'SDK',
       'sdk.title': '从依赖开始，<br>把能力装进巢。',
-      'sdk.lead': '端内 SDK 已在 npm 与 crates.io 发布（0.0.3，MIT）。前端负责挂载与运行面，Rust 负责 wasm Component 与类型安全的插件 API。',
+      'sdk.lead': '端内 SDK 已在 npm 与 crates.io 发布（0.0.4，MIT）。前端负责挂载与运行面，Rust 负责 wasm Component 与类型安全的插件 API。',
       'sdk.jsTitle': '前端 SDK',
       'sdk.jsText': '类型定义、运行时代理、Vite 构建插件与 CLI。桌面与移动各一个包，脚手架可直接生成工程。',
       'sdk.rustTitle': 'WASM 后端',
@@ -232,7 +232,7 @@
       'theme.dark': 'Dark',
       'nav.menuCloseLabel': 'Close menu',
 
-      'hero.eyebrow': '0.0.3 Alpha · Four open-source repos · MIT',
+      'hero.eyebrow': '0.0.4 Alpha · Four open-source repos · MIT',
       'hero.title': 'Your apps.<br><em>Built by you.</em>',
       'hero.lede': 'A dual-end Wasm app host — capability is permission, the host stays thin.',
       'hero.sub': 'The host provides only the runtime, security gates, and loading mechanics. Sessions, terminals, AI, file transfer — every product capability is a separately built wasm app that runs on both desktop and Android.',
@@ -368,7 +368,7 @@
 
       'sdk.eyebrow': 'SDK',
       'sdk.title': 'Start with a dependency.<br>Ship capability into the nest.',
-      'sdk.lead': 'The in-tree SDK is published on npm and crates.io (0.0.3, MIT). Frontend packages handle mounting and surfaces; Rust handles wasm Components and the typed plugin API.',
+      'sdk.lead': 'The in-tree SDK is published on npm and crates.io (0.0.4, MIT). Frontend packages handle mounting and surfaces; Rust handles wasm Components and the typed plugin API.',
       'sdk.jsTitle': 'Frontend SDK',
       'sdk.jsText': 'Type definitions, runtime proxies, a Vite build plugin, and a CLI. One package each for desktop and mobile; the scaffold generates a project for you.',
       'sdk.rustTitle': 'WASM backend',
