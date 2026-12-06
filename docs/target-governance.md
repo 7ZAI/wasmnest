@@ -169,13 +169,19 @@ find wasmnest/wasmnest-desktop/src-tauri/target wasmnest/wasmnest-mobile/src-tau
 2. 决定做到哪一级：**只要空间 → Tier 1 + Tier 3**（零风险；2026-11-04 实测这两级拿回 33.8 GiB / 85.5 GiB，剩余大头是三方依赖 rlib 与 `build/`，属刻意保留）；**宿主源码大改过或要做干净基线 → 再加 Tier 2**（记得 E2E 前重建 bin）。
 3. 逐级执行（§3.1 → §3.3），每级后 `du -sb` 记录实际回收量。
 4. 完成验证（§6）。
-5. 按模板记录：
+5. ~~按模板记录~~（2026-12-04 用户裁决：**不再逐轮追加记录表**，下表仅作历史校准数据；清理结论写进当次交付说明即可）。
+
+> 历史记录表（2026-12-04 起不再追加）：
 
 ```md
 | 时间 | 落点 | 前 | 后 | 回收 | 做的 Tier | 未做/理由 |
 | --- | --- | --- | --- | --- | --- | --- |
 | 2026-11-04 09:20 | 四仓全部 target | 85.5 GiB | 36 GiB | 49.5 GiB | 1+2+3 | 未动 deps/build/fixtures/wasm 产物 |
 | 2026-11-18 | 四仓 7 个主桶 + `target-shared`（另清能力仓自建 crate 的 incremental ≈0.2 GiB） | 67.2 GiB | 54.2 GiB | 13.0 GiB | 1+3 | 未动 deps/build/release 侧/fixtures/插件 wasm；Tier 2 未做（无需删宿主 bin）；磁盘 98% → 93% |
+| 2026-12-04 | 四仓全部 target（wasmnest/wasmnest-test 无 target；桌面/移动宿主 target 亦不存在） | 45.4 GiB | 19.5 GiB | 25.9 GiB | 1+3+legacy | 未动 deps/build/release 侧/fixtures/插件 wasm（12 个 wasm 产物验证在）；另整体删除 legacy `wasmnest-wasm-core/target`（2.55 GiB，已确认 config 重定向）；Tier 2 未做（避免下次 lib 全量重编）；磁盘 97% → 92% |
+| 2026-12-04（第二轮） | 四仓全部 target（期间另有会话/IDE 重建约 26 GiB，磁盘一度 100%） | 45.6 GiB | 33.1 GiB | 12.5 GiB | 2 | 按 crate `cargo clean -p`：lib host-kits 5 包 + server-libs 8 包 + 自建桶 7 包、apps 10 crate；三方依赖 rlib 与 build/ 未动；wasm 产物 14 个验证在；磁盘 100% → 96%（剩 13 G） |
+| 2026-12-04（第三轮） | 四仓全部 target | 28.4 GiB | 1.4 GiB | 27.0 GiB | 全量（重建环境例外） | lib 侧全量 `cargo clean`（host-kits 16.4 + server-libs 4.5 + 自建桶 ≈4.7 GiB）；apps 侧手动移除 `debug/` 整树 6.8 GiB——cargo clean 无「仅清 debug profile」开关且会连带删 §4 禁删的 release/wasm32 插件产物，故只删 debug（cargo 对缺失 debug 树的重建语义明确）；release 侧 + 14 个 wasm 产物验证在；磁盘 96% → 84%（剩 42 G） |
+| 2026-12-04（第四轮） | 桌面/移动宿主 target + server-libs + apps debug + lib 自建桶（**跳过 host-kits**：清理期间另一会话先后跑 `cargo test` 与 `cargo check --all-targets`，均写 host-kits） | 相关落点 ≈22.6 GiB（磁盘 9.9 G 空闲 / 97%） | 相关落点 ≈15.7 GiB（磁盘 15 G 空闲 / 95%） | ≈5 GiB | 1+3 | Tier 1 删 5 个测试可执行 0.77 GiB（移动 2 / server-libs 3）；Tier 3 删 incremental ≈4.3 GiB（移动 2.2 / server-libs 1.1 / apps 1.1 / 其余小头）；deps/build/release 侧/fixtures/14 个 wasm 产物未动；验证：移动 fixtures 在、desktop+mobile `cargo check --lib` 均 exit 0（期间一次 E0433 与在途构建竞态，重跑即过）；host-kits 待构建空闲后可再收 6.2 GiB incremental |
 ```
 
 ## 6. 完成验证（清理后必跑，贴结果）
