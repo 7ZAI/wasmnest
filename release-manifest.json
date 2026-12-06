@@ -6,7 +6,7 @@
       "tag": "lib-v0.2.1"
     },
     "apps": {
-      "tag": "apps-v0.0.4"
+      "tag": "apps-v0.0.5"
     }
   },
   "contract": {
@@ -47,7 +47,7 @@
   },
   "hostRuntime": {
     "version": "0.0.4",
-    "sourceCommit": "cae31d03c66f3d7a23349d8d8b841ce8e1a90bd8",
+    "sourceCommit": "d7191314fcca4512c2eba1916784ccd2a97b2610",
     "libTag": "lib-v0.2.1",
     "witVersion": "0.1.0",
     "sdkVersion": "0.0.4",
@@ -60,12 +60,12 @@
   "apps": {
     "com.wasmnest.bedcode": {
       "path": "apps/bedcode",
-      "version": "0.0.3",
+      "version": "0.0.4",
       "ends": {
         "desktop": {
           "artifact": "bedcode_plugin_terminal_session.wasm",
-          "package": "bedcode-desktop-v0.0.3.zip",
-          "sha256": "e4879dd97a3252ff5ab1a5f960103d29a7a45ca01565b4d866ad409c78b2b0d4"
+          "package": "bedcode-desktop-v0.0.4.zip",
+          "sha256": "0bf49b0b73466657f61e08e4136646d4a1ddb36a1b3989473ad6637c4a395188"
         },
         "mobile": {
           "artifact": "bedcode_plugin_terminal_session.wasm"
@@ -74,12 +74,12 @@
     },
     "com.wasmnest.file-transfer": {
       "path": "apps/file-transfer",
-      "version": "0.0.3",
+      "version": "0.0.4",
       "ends": {
         "desktop": {
           "artifact": "wasmnest_plugin_file_transfer.wasm",
-          "package": "file-transfer-desktop-v0.0.3.zip",
-          "sha256": "9c94f9aa9b87ae513c4d8b1481ac3a0a7bbb3e2ae18a2d9d3eda4321ec6ef64a"
+          "package": "file-transfer-desktop-v0.0.4.zip",
+          "sha256": "b217ee6fa9b74b46a47f51b6cc65f479ebecbb989cb17ad498275ba9926f2e85"
         },
         "mobile": {
           "artifact": "wasmnest_plugin_file_transfer.wasm"
@@ -127,12 +127,12 @@
     },
     "com.wasmnest.speech": {
       "path": "servers/speech",
-      "version": "0.0.1",
+      "version": "0.0.2",
       "ends": {
         "desktop": {
           "artifact": "wasmnest_plugin_speech.wasm",
-          "package": "speech-desktop-v0.0.1.zip",
-          "sha256": "5652436194d82cb9c6f5b1429efa0c3ed0ca665051ee98be7b089c544a518b51"
+          "package": "speech-desktop-v0.0.2.zip",
+          "sha256": "de027fc977ae9773166bc8a63baad5b01a787fb6d9616803233b51960c1fe2bb"
         },
         "mobile": {
           "artifact": "wasmnest_plugin_speech.wasm"
@@ -144,7 +144,9 @@
       "version": "0.0.1",
       "ends": {
         "desktop": {
-          "artifact": "wasmnest_plugin_vision.wasm"
+          "artifact": "wasmnest_plugin_vision.wasm",
+          "package": "vision-desktop-v0.0.1.zip",
+          "sha256": "7c4d8c741bf97b9b5bf071e961183b0143e2d96ac7dd93c7029e634fb6a103e3"
         },
         "mobile": {
           "artifact": "wasmnest_plugin_vision.wasm"
@@ -164,12 +166,12 @@
     },
     "com.wasmnest.net-config": {
       "path": "servers/net-config",
-      "version": "0.0.2",
+      "version": "0.0.3",
       "ends": {
         "desktop": {
           "artifact": "wasmnest_plugin_net_config.wasm",
-          "package": "net-config-desktop-v0.0.2.zip",
-          "sha256": "46b69367cdaf2d136d10171ad2d4ebaca5b9b2c6fa61a613e50e8fd8fb22d01d"
+          "package": "net-config-desktop-v0.0.3.zip",
+          "sha256": "ed789698f2df695a88da506f46b813c77ecbe6ebadcd52fbd3e6e7a93ce72346"
         },
         "mobile": {
           "artifact": "wasmnest_plugin_net_config.wasm"
@@ -178,12 +180,12 @@
     },
     "com.wasmnest.assistant": {
       "path": "servers/assistant",
-      "version": "0.0.1",
+      "version": "0.0.2",
       "ends": {
         "desktop": {
           "artifact": "wasmnest_plugin_assistant.wasm",
-          "package": "assistant-desktop-v0.0.1.zip",
-          "sha256": "4c7503c416ff9d4305f8a2b217bfe1e85a6a9f827f513fa493e1cc56eeeafdb2"
+          "package": "assistant-desktop-v0.0.2.zip",
+          "sha256": "6bfbc6b3fcb9ef800f2f0f45f9566056b5fa995728ca06fc2ca3bacc2a8a893d"
         },
         "mobile": {
           "artifact": "wasmnest_plugin_assistant.wasm"
