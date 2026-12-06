@@ -61,6 +61,11 @@ pub struct PluginContributes {
     /// 停用 / 卸载 / 未声明权限 / 用户关闭即消失。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub global_entries: Vec<GlobalEntryContribution>,
+    /// 全局浮层声明（`ui:globalEntry` 权限门控）：本应用在壳级常驻的悬浮球。
+    /// 壳负责开关、位置持久化与装载应用导出的 `mountOverlay`；浮球外观与
+    /// 点击行为归应用。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub global_overlay: Option<GlobalOverlayContribution>,
 }
 
 /// 自定义监控面板声明（只登记元数据；实现住提供方应用工程）
@@ -130,6 +135,29 @@ pub struct GlobalEntryContribution {
 
 fn default_global_entry_order() -> i32 {
     100
+}
+
+/// 全局浮层声明（`contributes.globalOverlay` 条目）
+///
+/// 只登记元数据；浮层实现由应用包导出 `mountOverlay`，壳按声明装载。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GlobalOverlayContribution {
+    /// 声明 id（应用内唯一，参与壳偏好键）
+    pub id: String,
+    pub title: String,
+    /// 壳内置图标名（具体词表由各端壳定义）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub glyph: Option<String>,
+    /// 应用自带图标文件名（壳回退用）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// 排序权重（小者靠前；缺省 100）
+    #[serde(default = "default_global_entry_order")]
+    pub order: i32,
+    /// 浮球直径（px；缺省 52）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ball_size: Option<f64>,
 }
 
 /// 生命周期扩展点声明
