@@ -37,7 +37,9 @@ export interface UpdateInfo {
   releaseNotes: string
 }
 
-const GITHUB_REPO = '7ZAI/BedCode'
+const GITHUB_REPO = '7ZAI/wasmnest'
+/** 平台仓地址；设置页「GitHub 仓库」入口复用此常量，避免地址漂移 */
+export const GITHUB_REPO_URL = `https://github.com/${GITHUB_REPO}`
 const GITHUB_API_LATEST = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`
 
 const status = ref<UpdateStatus>('idle')

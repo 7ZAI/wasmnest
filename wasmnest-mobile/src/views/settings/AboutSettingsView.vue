@@ -119,7 +119,7 @@ import { confirm } from '@tauri-apps/plugin-dialog'
 import SettingsSubPage from '@/components/SettingsSubPage.vue'
 import { clearAllData } from '@/composables/useClearAllData'
 import { useToast } from '@/composables/useToast'
-import { useUpdateChecker } from '@/composables/useUpdateChecker'
+import { useUpdateChecker, GITHUB_REPO_URL } from '@/composables/useUpdateChecker'
 
 const { t } = useI18n()
 const toast = useToast()
@@ -133,7 +133,7 @@ const showBrowserConfirm = ref(false)
 const pendingUrl = ref('')
 
 function openGitHub() {
-  pendingUrl.value = 'https://github.com/7ZAI/BedCode'
+  pendingUrl.value = GITHUB_REPO_URL
   showBrowserConfirm.value = true
 }
 
