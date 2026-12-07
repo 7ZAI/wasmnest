@@ -92,6 +92,7 @@ crates.io 精确版本；同场开发由平台仓根 `.cargo/config.toml` 的
 
 - **桌面随包应用不本地构建**：`vendor` job 跑 `node scripts/vendor-apps.mjs`，下载应用仓成品包并按清单 sha256 / libRef / plugin.json 三道校验后铺进 `resources/plugins/desktop/`（`resources/plugins/**` 只入库 `.gitkeep`，漏了就发空壳安装包）。
 - **移动端随包应用必须现场构建**：应用仓只发布 desktop zip（`apps.<id>.ends.mobile` 无 `package`），`android` job 按清单 `repos.apps.tag` 检出应用仓源码，由 APK 的 `beforeBuildCommand`（`pnpm run build:all` → `plugins:build`）构建移动插件（wasm32-unknown-unknown + componentize）后打进 APK assets；空壳判据 = APK 内至少一个 `assets/resources/plugins/**/plugin.json`。
+- **Windows 安装包随带 VC++ 运行库**：宿主 release 走 `x86_64-pc-windows-msvc`（Rust 对 MSVC target 默认**动态链接** CRT），`stt` 的 whisper.cpp 是 C++（cmake 默认 `/MD`）再叠 `msvcp140.dll`。Windows 10/11 只自带 `ucrtbase.dll`，干净机器装完启动即报「找不到 MSVCP140.dll」。故 `build` job 在 Windows runner 上先把 `vc_redist.x64.exe` 下载到 `wasmnest-desktop/src-tauri/resources/vcredist/`（不入库，`.gitignore` 按 `*.exe` 排除；缺目录 Tauri 构建会直接失败，故 `.gitkeep` 必须留着），由 `src-tauri/nsis/installer-hooks.nsh` 的 `NSIS_HOOK_POSTINSTALL` 检测后静默安装。本机 Windows 构建同理：手动放一份 `vc_redist.x64.exe` 进该目录，否则安装器只在安装详情 / 弹窗里给出下载地址（不静默产出起不来的包）。
 - 缺签名密钥（`TAURI_SIGNING_PRIVATE_KEY` / `WINDOWS_CERTIFICATE_*` / `ANDROID_KEYSTORE_*`）时构建**显性失败**，不产出未签名安装包；验证流水线用 `workflow_dispatch` 的 `unsigned=true`（Android 用一次性临时 keystore）。契约与密钥清单见 docs/contracts.md §7。
 
 ## 4. 移动端（`wasmnest-mobile/`）

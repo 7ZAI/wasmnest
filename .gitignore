@@ -49,6 +49,11 @@ CONTEXT.md
 !**/src-tauri/resources/plugins/.gitkeep
 **/src-tauri/gen/android/app/src/main/assets/resources/plugins/
 
+# Windows VC++ 运行库（msvcp140 / vcruntime140）：CI 构建前下载到
+# `resources/vcredist/`，由 NSIS 安装钩子静默安装（见该目录 README）。
+# 微软再分发件，~25MB 二进制不入库；目录本身必须存在（bundle.resources 声明了它）。
+**/src-tauri/resources/vcredist/*.exe
+
 # IDE and editors
 .idea/
 

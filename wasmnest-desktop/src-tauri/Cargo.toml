@@ -20,6 +20,9 @@ repository = "https://github.com/7ZAI/wasmnest"
 # （shell-dist/**）必须进包，否则 cargo install 后启动白屏或权限面缺失。
 # 构建期资源目录 `resources/plugins/` 是 gitignore 的运行期产物，不在发布包内
 # （宿主以 WASMNEST_PLUGINS_DIR 指定外部插件目录）。
+# `resources/vcredist/**` 是 Windows VC++ 运行库随带目录（CI 预置 vc_redist.x64.exe，
+# 由 `nsis/installer-hooks.nsh` 在安装期静默装上——缺它 Windows 干净机器首启报
+# 「找不到 MSVCP140.dll」）；本地无该 exe 时目录里只有 README / .gitkeep。
 include = [
   "src/**",
   "build.rs",
@@ -29,6 +32,7 @@ include = [
   "icons/**",
   "resources/config.properties",
   "resources/plugins/.gitkeep",
+  "resources/vcredist/**",
   "resources/deb/**",
   "nsis/**",
   "shell-dist/**",
