@@ -463,9 +463,10 @@ fn host_files_mentioning(needle: &str) -> Vec<String> {
                 continue;
             }
             // 锁自身与用例目录携带这些标识符（以字符串形式），不参与扫描；
+            // `_tests.rs` 是外置 `#[cfg(test)] mod`（如内核 backflow_lock_tests），同为测试面；
             // `tests/` 判定顺便跳过三端集成测试面（不是生产代码面）
             let rel = rel_key(&path);
-            if rel.ends_with("_test.rs") || rel.contains("/tests/") {
+            if rel.ends_with("_test.rs") || rel.ends_with("_tests.rs") || rel.contains("/tests/") {
                 continue;
             }
             let Ok(content) = std::fs::read_to_string(&path) else {

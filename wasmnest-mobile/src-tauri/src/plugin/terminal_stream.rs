@@ -401,12 +401,12 @@ mod tests {
         for i in 0..MAX_CHANNELS {
             let (channel, _) = collecting_channel();
             gw.page_subscribe(&format!("s-{i}"), channel)
-                .unwrap_or_else(|| panic!("第 {i} 个会话应能登记"));
+                .unwrap_or_else(|| panic!("第 {i} 个通道应能登记"));
         }
         let (overflow, _) = collecting_channel();
         assert!(
             gw.page_subscribe("s-overflow", overflow).is_none(),
-            "表满时新会话必须拒绝登记（不得静默成功）"
+            "表满时新通道必须拒绝登记（不得静默成功）"
         );
         // 已登记会话仍可换代（覆盖自己的槽位不受容量限制）
         let (again, _) = collecting_channel();

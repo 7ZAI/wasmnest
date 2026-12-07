@@ -537,6 +537,9 @@ jobs:
             exit 1
           fi
           rustup target add wasm32-unknown-unknown --toolchain "$nightly"
+          # worker 契约一期 wasip2：pinned nightly 不带该 target，应用仓 build.js
+          # 用 stable 编 worker，stable 侧必须显式补装（缺则为 E0463 can't find std）。
+          rustup target add wasm32-wasip2
           rustup override set "$nightly" --path ../wasmnest-apps
 
       - name: wasm unknown-unknown target（mobile 专用）

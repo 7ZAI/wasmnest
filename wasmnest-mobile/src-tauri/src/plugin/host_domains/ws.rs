@@ -659,7 +659,7 @@ mod tests {
         let headers = accepted_headers(&factory, &kd_private, "required");
         assert!(
             factory.complete(&headers).expect("accepted offer").is_some(),
-            "合法回执必须建立会话编解码器"
+            "合法回执必须建立通道编解码器"
         );
 
         // 无策略头（旧宿主只回回执）：仍建会话
