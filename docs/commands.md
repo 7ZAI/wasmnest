@@ -95,6 +95,23 @@ crates.io 精确版本；同场开发由平台仓根 `.cargo/config.toml` 的
 - **Windows 安装包随带 VC++ 运行库**：宿主 release 走 `x86_64-pc-windows-msvc`（Rust 对 MSVC target 默认**动态链接** CRT），`stt` 的 whisper.cpp 是 C++（cmake 默认 `/MD`）再叠 `msvcp140.dll`。Windows 10/11 只自带 `ucrtbase.dll`，干净机器装完启动即报「找不到 MSVCP140.dll」。故 `build` job 在 Windows runner 上先把 `vc_redist.x64.exe` 下载到 `wasmnest-desktop/src-tauri/resources/vcredist/`（不入库，`.gitignore` 按 `*.exe` 排除；缺目录 Tauri 构建会直接失败，故 `.gitkeep` 必须留着），由 `src-tauri/nsis/installer-hooks.nsh` 的 `NSIS_HOOK_POSTINSTALL` 检测后静默安装。本机 Windows 构建同理：手动放一份 `vc_redist.x64.exe` 进该目录，否则安装器只在安装详情 / 弹窗里给出下载地址（不静默产出起不来的包）。
 - 缺签名密钥（`TAURI_SIGNING_PRIVATE_KEY` / `WINDOWS_CERTIFICATE_*` / `ANDROID_KEYSTORE_*`）时构建**显性失败**，不产出未签名安装包；验证流水线用 `workflow_dispatch` 的 `unsigned=true`（Android 用一次性临时 keystore）。契约与密钥清单见 docs/contracts.md §7。
 
+### 3.3 dev 专用 Windows exe（手动触发，非发布）
+
+| 项 | 值 |
+| --- | --- |
+| workflow | `.github/workflows/dev-windows-exe.yml`（单 job `windows-exe`，`windows-latest`） |
+| 触发 | **仅** `workflow_dispatch`；默认只允许在 `dev` 分支跑（`allow_non_dev=true` 才放行其他分支） |
+| 产物 | Actions artifact `wasmnest-windows-dev-exe`：NSIS 安装包 `*.exe` + `.sha256`（保留 14 天） |
+| 输入 | `lib_ref`（能力仓检出 ref；**默认留空** = 仓库变量 `WASMNEST_LIB_REF`，再兜底 `dev`）、`allow_non_dev` |
+
+**只做 exe，不做发布**：不建 Release、不生成 `latest.json`、不校验 tag / 版本一致性、只读 `contents` 权限。
+**不签名**：不注入 `TAURI_SIGNING_PRIVATE_KEY` ⇒ `wasmnest-desktop/scripts/tauri-build.js` 自动 `createUpdaterArtifacts=false`，产物无升级包（无 Windows 代码签名，SmartScreen 会提示未知发布者）。
+**随包应用取清单钉版成品包**（`scripts/vendor-apps.mjs`），因此不检出应用仓、不装 wasip3 nightly；应用版本与应用仓 dev **不同步**，需要新应用时先重发应用仓并更新清单。
+
+Windows 三个坑与发布链同口径，勿在本 workflow 里简化：短 `CARGO_TARGET_DIR=C:\tw`（CreateProcess 32767 上限）→ 现场构建 rustc 响应文件包装器并 `RUSTC_WRAPPER_INNER=none`（包装器必须在导出 `CARGO_TARGET_DIR` **之前**构建）→ 预置 `vcredist/vc_redist.x64.exe`。故产物落在 `C:/tw/.../bundle/nsis/`，`tauri-build.js` 的 `-release-` 重命名（只扫仓内 `src-tauri/target`）按设计不生效，文件名保持 Tauri 原生 `WasmNest_<ver>_x64-setup.exe`。
+**unzip 依赖**：`vendor-apps.mjs` 用系统 `unzip` 解成品包；Windows 不自带，workflow 先探 MSYS2 / Git for Windows，缺失时用预装 Chocolatey 安装（不静默跳过解包）。
+**首次启用**：`workflow_dispatch` 的「Run workflow」按钮要求该文件已存在于**默认分支**（`main`）；文件合到 `main` 后即可在界面选 `dev` 分支运行（或 `gh workflow run dev-windows-exe.yml --ref dev`）。
+
 ## 4. 移动端（`wasmnest-mobile/`）
 | 命令 | 说明 |
 | --- | --- |
