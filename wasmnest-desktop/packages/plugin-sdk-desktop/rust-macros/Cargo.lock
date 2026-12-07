@@ -104,7 +104,7 @@ checksum = "e6e4313cd5fcd3dad5cafa179702e2b244f760991f45397d14d4ebf38247da75"
 
 [[package]]
 name = "wasmnest-plugin-api-macros"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -128,7 +128,7 @@ version = "0.1.0"
 
 [[patch.unused]]
 name = "wasmnest-host-kit"
-version = "0.1.1"
+version = "0.2.0"
 
 [[patch.unused]]
 name = "wasmnest-link-crypto"
@@ -136,24 +136,24 @@ version = "0.1.0"
 
 [[patch.unused]]
 name = "wasmnest-server-base"
-version = "0.1.1"
-
-[[patch.unused]]
-name = "wasmnest-server-core"
-version = "0.1.1"
-
-[[patch.unused]]
-name = "wasmnest-server-http"
 version = "0.2.0"
 
 [[patch.unused]]
+name = "wasmnest-server-core"
+version = "0.2.0"
+
+[[patch.unused]]
+name = "wasmnest-server-http"
+version = "0.3.0"
+
+[[patch.unused]]
 name = "wasmnest-server-peer-net"
-version = "0.1.1"
+version = "0.1.2"
 
 [[patch.unused]]
 name = "wasmnest-server-websocket"
-version = "0.1.1"
+version = "0.2.0"
 
 [[patch.unused]]
 name = "wasmnest-wasm-core"
-version = "0.1.2"
+version = "0.2.0"

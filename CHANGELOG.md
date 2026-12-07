@@ -5,8 +5,36 @@
 - 版本真源：`package.json` 的 `version`，与 `release-manifest.json` 的 `product`、双端 `tauri.conf.json` 一致。
 - 发布 tag：`v<X.Y.Z>`。
 - 发布说明：发布工作流按 `product` 提取本文件对应版本段落（含中英双语）写入 GitHub Release；段落缺失即发布失败。
-- 对比口径：本版相对上一版 `v0.0.2`（2026-11-19）；本版 `v0.0.3`（2026-12-03）。
+- 对比口径：本版相对上一版 `v0.0.3`（2026-12-03）。
 - 结构参考 [Keep a Changelog 中文](https://keepachangelog.com/zh-CN/1.1.0/) / [Keep a Changelog EN](https://keepachangelog.com/en/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/)。
+
+## [0.0.4] - 2026-12-06
+
+### 中文
+
+#### 新增
+
+- 内嵌 worker 调度机制（manifest 声明、摘要注入与终态事件绑定）；双端 SDK contributes 声明白名单补 `globalOverlay`。
+- 移动全局悬浮球：应用声明 `globalOverlay`，壳负责开关 / 位置 / 装载。
+- 图像识别服务 vision 随包（双端首发）。
+
+#### 变更
+
+- 移动端「添加应用」本地安装改用阻断式 loading 弹窗：延迟 180ms 显示（极快安装不闪）、旧数据恢复询问期间弹窗让位不叠压；LoadingDialog 换环形 spinner，入场 / 退场减速曲线，`role="status"` / `aria-busy` 无障碍标注，reduced-motion 下停转改明暗呼吸。
+- 能力仓升级 lib-v0.2.1；随包应用：bedcode 0.0.4（工程文件阅读面：定义跳转 / 折叠 / 面包屑 / diff 基线 + 内嵌 worker）、file-transfer 0.0.4（relay 配置收敛到远程服务，双端只读展示）、net-config 0.0.3（移动面首发）、speech 0.0.2、assistant 0.0.2（移动悬浮球首发）。
+
+### English
+
+#### Added
+
+- Embedded worker scheduling (manifest declaration, digest injection, terminal-event binding); `globalOverlay` added to the SDK contributes allowlist on both ends.
+- Mobile global overlay ball: apps declare `globalOverlay`; the shell owns toggle / position / mounting.
+- Vision image-recognition service bundled on both ends (first release).
+
+#### Changed
+
+- Mobile「add app」local install now uses a blocking loading dialog: 180ms delayed reveal (fast installs don't flash), yields to the legacy-data restore prompt to avoid stacking; LoadingDialog gets a ring spinner, decelerating enter/leave curves, `role="status"` / `aria-busy` semantics, and reduced-motion fallback (spin stops, opacity breathes).
+- Capability repo bumped to lib-v0.2.1; bundled apps: bedcode 0.0.4 (file-reading surface: definition jump / folding / breadcrumb / diff baseline + embedded worker), file-transfer 0.0.4 (relay config unified into remote services, read-only on both ends), net-config 0.0.3 (mobile first release), speech 0.0.2, assistant 0.0.2 (mobile overlay first release).
 
 ## [0.0.3] - 2026-12-03
 
