@@ -27,6 +27,7 @@ import {
   ensureHostCredential,
   invalidateChannelToken,
   refreshChannelToken,
+  waitHostReady,
 } from '@/utils/appCommands'
 
 const APP = 'com.test.app'
@@ -192,5 +193,40 @@ describe('业务失败不重试（命令不重放）', () => {
     })
     const calls = mockInvoke.mock.calls.filter(([cmd]) => cmd === 'plugin_storage_get')
     expect(calls).toHaveLength(1)
+  })
+})
+
+/**
+ * `host_ready` 门的失败口径（2026-12-07 Windows 首启空清单修复）
+ *
+ * 旧实现把任何异常都当「放行」：装配仍在跑时的 `state not managed` 被当成「装好
+ * 了」→ 紧接着的清单拉取以同一原因失败 → 主屏停在「无应用」。这里钉两条：
+ * - `state not managed`（尚未就绪）→ 重试到成功；
+ * - `Command ... not found`（旧宿主没有这道门）→ 立即放行，不空转重试。
+ */
+describe('waitHostReady 门', () => {
+  it('state 未托管 → 重试后放行', async () => {
+    mockInvoke.mockReset()
+    mockInvoke
+      .mockRejectedValueOnce('state not managed for field `gate` on command `host_ready`')
+      .mockResolvedValueOnce(undefined)
+
+    vi.useFakeTimers()
+    try {
+      const pending = waitHostReady(5_000)
+      await vi.advanceTimersByTimeAsync(1_000)
+      await expect(pending).resolves.toBe(true)
+      expect(mockInvoke).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('旧宿主没有该命令 → 立即放行（不重试）', async () => {
+    mockInvoke.mockReset()
+    mockInvoke.mockRejectedValueOnce('Command host_ready not found')
+
+    await expect(waitHostReady(5_000)).resolves.toBe(true)
+    expect(mockInvoke).toHaveBeenCalledTimes(1)
   })
 })

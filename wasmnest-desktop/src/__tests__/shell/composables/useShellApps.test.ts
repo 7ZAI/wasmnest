@@ -195,14 +195,31 @@ describe('注册表投影（plugin_list_loaded 真通道）', () => {
     expect(apps.lastError.value).toBeNull()
   })
 
-  it('清单拉取失败：lastError 暴露错误码 + listReady 仍置位（不吞错、不停加载态）', async () => {
+  it('清单拉取持续失败：重试窗口耗尽后 lastError 暴露错误码 + listReady 仍置位（不吞错、不停加载态）', async () => {
     // 非信封形状（普通 Error）→ 落到 host.internal 兜底码（ADR 0030）
-    mockedInvoke.mockRejectedValueOnce(new Error('backend down'))
+    mockedInvoke.mockRejectedValue(new Error('backend down'))
     const apps = useShellApps()
-    await apps.load()
+    // 时序压到毫秒级（生产默认 30s / 400ms 起，见 useShellApps 的 LoadRetryTiming）
+    await apps.load({ windowMs: 40, baseMs: 1, maxMs: 4 })
     expect(apps.plugins.value).toEqual([])
     expect(apps.listReady.value).toBe(true)
     expect(apps.lastError.value).toBe('host.internal')
+    // 重试确有发生（不是一次就放弃）
+    expect(mockedInvoke.mock.calls.length).toBeGreaterThan(1)
+  })
+
+  it('首拉撞上「state 未托管」→ 重试一次即自愈（不再把主屏钉在空清单）', async () => {
+    // 2026-12-07 Windows 实测形态：`host_ready` 门放行时装配仍在跑，首拉被拒 →
+    // 旧实现一次失败就落地为空清单，用户只有再装一个应用（触发壳刷新）才看见随包应用
+    mockedInvoke
+      .mockRejectedValueOnce(
+        'state not managed for field `manager` on command `plugin_list_with_prefs`',
+      )
+      .mockResolvedValueOnce([info({ id: 'com.wasmnest.test-app' })])
+    const apps = useShellApps()
+    await apps.load({ baseMs: 1, maxMs: 4 })
+    expect(apps.plugins.value).toHaveLength(1)
+    expect(mockedInvoke.mock.calls.length).toBe(2)
   })
 
   it('清单缺偏好字段时按保守缺省容错（enabled 可见 / autostart 关），不再重试单点查询', async () => {

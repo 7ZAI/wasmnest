@@ -350,9 +350,16 @@ function appOf(id: string): ShellAppEntry | undefined {
   return plugins.value.find((a) => a.id === id)
 }
 
-/** 拉取注册表 + 偏好（幂等；多入口调用合并为一次在途请求） */
-async function refresh(): Promise<void> {
-  if (loading.value) return
+/** 在途清单请求（single-flight；并发入口共享同一次往返，且调用方都拿到真实结果） */
+let inflight: Promise<boolean> | null = null
+
+/** 退避等待（首拉重试用；不做动画/渲染假设，纯定时器） */
+function sleep(ms: number): Promise<void> {
+  return new Promise<void>((resolve) => setTimeout(resolve, ms))
+}
+
+/** 拉一次清单（不重试；返回是否成功——重试策略只归 {@link load}，动作后的刷新不重放） */
+async function fetchOnce(): Promise<boolean> {
   loading.value = true
   try {
     // 清单与偏好一次取齐（宿主 `plugin_list_with_prefs`；偏好缺省取向仍归后端：
@@ -362,11 +369,13 @@ async function refresh(): Promise<void> {
     project()
     // 刷新不清 lastError：动作的成功路径在调用 refresh 之前已清空错误；
     // 若刷新本身失败（清单拉取断链），由下方 catch 写入——不互相覆盖
+    return true
   } catch (e) {
     // 清单拉取断链：只落错误码 + 日志（不 toast——主屏会停在「无应用」态，
     // 再弹一条提示只会重复暴露同一次失败）
     logger.error('[Shell] app registry projection failed', e)
     lastError.value = parseInvokeError(e).code
+    return false
   } finally {
     loading.value = false
     // 无论成败都算「已尝试过」：否则拉取持续失败时主屏永远停在加载态
@@ -374,10 +383,92 @@ async function refresh(): Promise<void> {
   }
 }
 
-/** 首拉（幂等；刷新用 refresh） */
-async function load(): Promise<void> {
+/**
+ * 拉取注册表 + 偏好（单飞）
+ *
+ * 旧实现是「`loading` 为真就静默 return」：并发入口（壳首屏 + 装配结束事件 + 动作
+ * 收尾）里后来者会拿到一个**已经 resolve 但没有数据**的 Promise，把「还没拉到」误当
+ * 「拉到了」。这里改为共享同一个在途 Promise，调用方一律等真实结果。
+ */
+async function refreshOnce(): Promise<boolean> {
+  if (inflight) return inflight
+  const pending = fetchOnce()
+  inflight = pending
+  try {
+    return await pending
+  } finally {
+    if (inflight === pending) inflight = null
+  }
+}
+
+/** 动作后的清单刷新（失败已由 {@link fetchOnce} 落 `lastError` + 日志，这里不重试） */
+async function refresh(): Promise<void> {
+  await refreshOnce()
+}
+
+/** 首拉重试窗口（毫秒）：覆盖「装配门上限放行后 state 才托管」这类竞态 */
+const LOAD_RETRY_WINDOW_MS = 30_000
+/** 首拉重试的起始退避（毫秒；指数增长到 {@link LOAD_RETRY_MAX_MS}） */
+const LOAD_RETRY_BASE_MS = 400
+/** 首拉重试的退避上限（毫秒） */
+const LOAD_RETRY_MAX_MS = 3_000
+/** 拉取成功但清单为空的额外复检次数（随包应用恒非空；空 = 异常，快速复检即可） */
+const LOAD_EMPTY_RECHECK = 3
+
+/**
+ * 首拉重试的时序参数（毫秒）。
+ *
+ * 默认值即生产口径；**只有单测**会传更小的值把时序压到毫秒级（不在业务代码里改，
+ * 也不做成模块级可变状态——避免测试之间互相污染）。
+ */
+export interface LoadRetryTiming {
+  /** 重试窗口：超时即停止重试并留痕 */
+  windowMs?: number
+  /** 起始退避 */
+  baseMs?: number
+  /** 退避上限 */
+  maxMs?: number
+}
+
+/**
+ * 首拉（幂等；刷新用 refresh）
+ *
+ * 为什么带重试：宿主装配在后台线程里，`host_ready` 门只是**一次性**等待点。门因上限
+ * 放行、或首拉恰好撞上「state 未托管」时，一次失败就把主屏钉在「无应用」——用户只有
+ * 再去安装 / 停用一个应用才会触发刷新（2026-12-07 Windows 实测：装完首启主屏空白，
+ * 再装一个应用后随包应用全部出现）。这里在有限窗口内重试，把这条路径变成自愈；
+ * 装配结束事件（`host://assembly-settled`）是窗口之外的兜底。
+ */
+async function load(timing: LoadRetryTiming = {}): Promise<void> {
   if (listReady.value && plugins.value.length > 0) return
-  await refresh()
+  const windowMs = timing.windowMs ?? LOAD_RETRY_WINDOW_MS
+  const maxMs = timing.maxMs ?? LOAD_RETRY_MAX_MS
+  const deadline = Date.now() + windowMs
+  let delay = timing.baseMs ?? LOAD_RETRY_BASE_MS
+  let emptyRechecks = 0
+
+  for (;;) {
+    const ok = await refreshOnce()
+    if (ok && plugins.value.length > 0) return
+    if (ok) {
+      // 成功但空清单：宿主扫描到 0 个应用（插件目录缺失 / 装配失败后 state 已托管）。
+      // 不无限重试，几次复检足够区分「瞬时竞态」与「真的没有」。
+      emptyRechecks += 1
+      if (emptyRechecks >= LOAD_EMPTY_RECHECK) {
+        logger.error(
+          `[Shell] app registry is empty after ${emptyRechecks} fetch(es) — 检查插件目录与宿主装配日志（runtime.log）`,
+        )
+        return
+      }
+    } else if (Date.now() >= deadline) {
+      logger.error(
+        `[Shell] app registry fetch kept failing for ${windowMs}ms — 主屏保持空态，等待 host://assembly-settled 事件兜底`,
+      )
+      return
+    }
+    await sleep(delay)
+    delay = Math.min(delay * 2, maxMs)
+  }
 }
 
 /** 展示态（id → 壳展示态；壳 chip / 徽标消费） */

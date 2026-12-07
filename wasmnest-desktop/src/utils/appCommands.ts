@@ -23,11 +23,55 @@ import { HOST_INTERNAL_CODE, parseInvokeError } from './userError'
 /**
  * `host_ready` 等待上限（毫秒）。
  *
- * 后台装配实测约 8.8s（扫描 + 全部 wasm 组件实例化 + 角色驱动激活）；
- * 留足余量后必须有界放行：装配线程若卡死，后续命令会以「state 未托管」
- * 显性报错，而不是把开屏与壳渲染永久挂起。
+ * 后台装配实测约 0.5–8.8s，但**首启是最坏路径**：wasmtime 编译缓存为空时随包
+ * 10 个应用全部现编，Windows 干净机器上再叠加 Defender 实时扫描与磁盘冷读，
+ * 关掉门上限只会把「装完打开一片空白」变成用户侧故障。因此上限只兜底「装配线程
+ * 卡死」，正常路径由装配结束信号立即放行（见 `waitHostReady` 的重试口径）。
  */
-const HOST_READY_GATE_TIMEOUT_MS = 20_000
+const HOST_READY_GATE_TIMEOUT_MS = 60_000
+/** 门重试的起始退避（毫秒；指数增长到 {@link HOST_READY_RETRY_MAX_MS}） */
+const HOST_READY_RETRY_BASE_MS = 250
+/** 门重试的退避上限（毫秒） */
+const HOST_READY_RETRY_MAX_MS = 2_000
+
+/**
+ * 宿主后台装配结束事件名（成功 / 失败都发，载荷为空）。
+ *
+ * 与 {@link waitHostReady} 的关系：门是「等装配完成」的阻塞点，本事件是「装配已结束」
+ * 的广播——错过了门（超时放行 / 首拉即失败）也能靠它把清单补回来。
+ * 字面真源在宿主 `bootstrap/host_ready.rs`（`HOST_ASSEMBLY_SETTLED_EVENT`），两端改一处必须同时改。
+ */
+export const HOST_ASSEMBLY_SETTLED_EVENT = 'host://assembly-settled'
+
+function sleep(ms: number): Promise<void> {
+  return new Promise<void>((resolve) => setTimeout(resolve, ms))
+}
+
+/** 宿主命令失败的文本形态（Tauri 可能是字符串 / Error / ADR 0030 信封对象） */
+function hostErrorText(e: unknown): string {
+  if (typeof e === 'string') return e
+  if (e instanceof Error) return e.message
+  if (e && typeof e === 'object') {
+    const { message, code } = e as { message?: unknown; code?: unknown }
+    if (typeof message === 'string') return message
+    if (typeof code === 'string') return code
+  }
+  return ''
+}
+
+/**
+ * 「命令不存在」= 旧宿主没有这道门（放行即可），与「门还没就绪」严格区分。
+ *
+ * 判据取自 Tauri 的 unknown-command 文案（`Command <name> not found`）。**不能**把
+ * `state not managed` 也当放行——那是装配仍在进行中，放行后紧接着的清单拉取会以
+ * 同一原因失败，主屏永久停在「无应用」（2026-12-07 Windows 实测故障形态）。
+ */
+function isUnknownCommandError(e: unknown): boolean {
+  const text = hostErrorText(e)
+  // Tauri 2 的未注册命令文案是 `Command <name> not found`；另留 `unknown command`
+  // 作为宽松兜底（不同 minor 措辞可能变化），两者都按「旧宿主没有这道门」处理。
+  return /command\s+\S+\s+not found/i.test(text) || /unknown command/i.test(text)
+}
 
 /**
  * 等宿主后台装配结束（`host_ready`）。
@@ -37,29 +81,48 @@ const HOST_READY_GATE_TIMEOUT_MS = 20_000
  * `PluginHost` / `PluginLifecycleManager` 托管状态的命令都会被 Tauri 拒（state 未
  * 托管）。壳首屏在渲染子树、拉应用清单之前先等它。
  *
- * 失败不阻断：命令不存在（旧宿主）、装配失败或等待超时都放行，让后续命令
- * 把真实错误报出来，而不是把开屏永久卡在这里。
+ * **失败口径（2026-12-07 修正）**：只有「命令不存在（旧宿主）」才立即放行；
+ * 其余失败（典型 = `state not managed`，装配仍在跑）一律重试，直到 {@link
+ * HOST_READY_GATE_TIMEOUT_MS} 上限。旧实现遇到任何异常都立刻放行，等于把
+ * 「装配还没结束」当成「装配已完成」，首启竞态下主屏会停在空清单。
+ *
+ * @returns 是否确认装配已完成（`false` = 上限内未确认，调用方仍可继续，但要留痕）
  */
 export async function waitHostReady(
   timeoutMs = HOST_READY_GATE_TIMEOUT_MS,
-): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  try {
-    await Promise.race([
-      invoke('host_ready'),
-      new Promise<void>((resolve) => {
-        timer = setTimeout(() => {
-          logger.warn(
-            `[HostCmd] host_ready gate timed out after ${timeoutMs}ms, proceeding without gate`,
-          )
-          resolve()
-        }, timeoutMs)
-      }),
-    ])
-  } catch (e) {
-    logger.warn('[HostCmd] host_ready unavailable, proceeding without gate', e)
-  } finally {
-    if (timer) clearTimeout(timer)
+): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs
+  let delay = HOST_READY_RETRY_BASE_MS
+  let attempts = 0
+  let lastError: unknown = null
+
+  for (;;) {
+    attempts += 1
+    try {
+      await invoke('host_ready')
+      if (attempts > 1) {
+        logger.log(`[HostCmd] host_ready settled after ${attempts} attempt(s)`)
+      }
+      return true
+    } catch (e) {
+      lastError = e
+      if (isUnknownCommandError(e)) {
+        // 旧宿主：门不存在，后续命令面同样没有托管问题，放行
+        logger.warn('[HostCmd] host_ready unavailable (unknown command), proceeding without gate', e)
+        return true
+      }
+      if (Date.now() >= deadline) {
+        // fail-visible：门永不确认 = 装配线程卡死或装配失败，后续命令会继续报错，
+        // 但这里是唯一能点名「等了多久、最后什么错」的位置
+        logger.error(
+          `[HostCmd] host_ready not settled within ${timeoutMs}ms (attempts=${attempts}), proceeding with degraded list load`,
+          lastError,
+        )
+        return false
+      }
+      await sleep(delay)
+      delay = Math.min(delay * 2, HOST_READY_RETRY_MAX_MS)
+    }
   }
 }
 

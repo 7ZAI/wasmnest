@@ -11,7 +11,7 @@ use crate::db::Database;
 use crate::wasm_core;
 use crate::{commands, plugin, plugin_updates, server, system};
 use std::sync::Arc;
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 use super::frontend_channel::frontend_channel_session_hook;
 use super::logging::init_logging;
@@ -877,12 +877,23 @@ fn assemble_plugin_host(assembly: HostAssembly) {
         Err(_) => tracing::error!("WasmNest Desktop host assembly panicked"),
     }
     host_ready.mark_settled();
+
+    // 装配结束广播（成功 / 失败都发）：`host_ready` 门是**一次性**等待点，门放行后
+    // 前端拉清单若仍失败（超时放行 / 旧宿主 / 装配失败后恢复），没有本条事件就只能
+    // 靠用户动作（安装 / 停用某个应用）触发壳刷新——2026-12-07 Windows 实测症状即
+    //「安装后主屏一个应用都不显示，再装一个应用后随包应用全部冒出来」。壳收到本事件
+    // 且清单为空时补一次拉取，最长装配路径也能自愈。
+    if let Err(error) = app_handle.emit(super::host_ready::HOST_ASSEMBLY_SETTLED_EVENT, ()) {
+        tracing::warn!(
+            error = %error,
+            event = super::host_ready::HOST_ASSEMBLY_SETTLED_EVENT,
+            "装配结束事件广播失败：前端将退回「门超时 + 重试」路径"
+        );
+    }
 }
 
 /// 主窗口关闭守卫（装配完成后注册；装配期关窗不需要守卫——此时还没有运行中会话）
 fn register_main_window_close_guard(app_handle: &tauri::AppHandle) {
-    use tauri::Emitter;
-
     let Some(window) = app_handle.get_webview_window("main") else {
         tracing::warn!("main window not found; close guard not registered");
         return;

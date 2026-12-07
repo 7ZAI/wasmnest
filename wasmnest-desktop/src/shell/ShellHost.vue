@@ -134,7 +134,9 @@ import { disposeAppBundle, listAppSurfaces } from '@/shell/mount/useAppMount'
 import { useTheme } from '@/composables/useTheme'
 import { useFontSize } from '@/composables/useFontSize'
 import { usePlatform } from '@/composables/usePlatform'
-import { waitHostReady } from '@/utils/appCommands'
+import { waitHostReady, HOST_ASSEMBLY_SETTLED_EVENT } from '@/utils/appCommands'
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+import { logger } from '@/utils/frontendLogger'
 import { useSettingsStore } from '@/stores/settings'
 import { useShellState } from './composables/useShellState'
 import { useShellApps, pluginIdOfAppRoute } from './composables/useShellApps'
@@ -229,6 +231,8 @@ const SPLASH_MIN_MS = SPLASH_DRAW_TOTAL_MS + SPLASH_HOLD_AFTER_DRAW_MS
 const SPLASH_GUARD_MS = SPLASH_MIN_MS + 1500
 let splashTimer: ReturnType<typeof setTimeout> | null = null
 let splashGuard: ReturnType<typeof setTimeout> | null = null
+/** 装配结束事件的退订句柄（卸载时释放，避免壳重建后重复订阅） */
+let unlistenAssemblySettled: UnlistenFn | null = null
 
 // ==================== 路由分流 ====================
 
@@ -414,8 +418,28 @@ onMounted(async () => {
   // 画完即加载完成。清单加载更慢时（remain = 0）按就绪时刻收起，
   // 动画早已画完。
   const bootAt = Date.now()
-  // 先等宿主后台装配结束（PluginHost 在后台线程装配，命令面此刻可能尚未托管）
-  await waitHostReady()
+
+  // 装配结束广播（成功 / 失败都发）：`host_ready` 门只等**一次**，门若因上限放行、
+  // 或首拉清单以「state 未托管」失败落到空态，本条事件让壳补一次刷新——否则主屏会
+  // 一直显示「无应用」，直到用户自己装 / 停用一个应用触发刷新（Windows 首启冷编译
+  // 装配超过门上限的实测形态，2026-12-07）。
+  try {
+    unlistenAssemblySettled = await listen(HOST_ASSEMBLY_SETTLED_EVENT, () => {
+      if (appsStore.plugins.value.length === 0) void appsStore.load()
+    })
+  } catch (e) {
+    logger.warn('[Shell] failed to subscribe host assembly settled event', e)
+  }
+
+  // 先等宿主后台装配结束（PluginHost 在后台线程装配，命令面此刻可能尚未托管）。
+  // 门未确认（装配卡死 / 失败）也继续：壳照常渲染，清单加载自己重试，装配结束
+  // 事件再兜一次——比把开屏与壳永久挂起更可诊断。
+  const settled = await waitHostReady()
+  if (!settled) {
+    logger.error(
+      '[Shell] host assembly gate not settled: 壳按降级路径渲染，清单拉取重试 + 装配结束事件兜底',
+    )
+  }
   hostReady.value = true
   await appsStore.load()
   const remain = Math.max(0, SPLASH_MIN_MS - (Date.now() - bootAt))
@@ -432,6 +456,8 @@ onMounted(async () => {
 onUnmounted(() => {
   if (splashTimer) clearTimeout(splashTimer)
   if (splashGuard) clearTimeout(splashGuard)
+  unlistenAssemblySettled?.()
+  unlistenAssemblySettled = null
   cleanupTheme()
   window.removeEventListener('keydown', onKeydown)
   window.removeEventListener('click', onWindowClick)
