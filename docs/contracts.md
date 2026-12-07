@@ -108,6 +108,8 @@
 | 发布签名材料 | — | 本地持有，不入库（TAURI_SIGNING_PRIVATE_KEY 等，见 docs/security.md §1） |
 ## 7. 发布线（唯一分发出口 = 终端用户安装包）
 
+> 四阶段发布顺序（lib → 平台 SDK/API → apps → 产品）与逐阶段「有变化才发」版本决策 = `docs/release-spec.md`；本节只定装配面。
+
 平台仓**不再发布任何 tar.gz**（2026-10-28 用户裁决）：机器工件线（`host-v*` + `host-release.yml`
 + `update-host-runtime-artifacts.mjs` + `hostRuntime.artifacts`）已整体删除，字段残留会被
 `check:manifest` 判红。**有且只有一条发布线**：
