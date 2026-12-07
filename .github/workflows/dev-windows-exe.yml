@@ -1,0 +1,278 @@
+# ==============================================================================
+# dev 分支 Windows exe 构建（手动触发；**只产 NSIS 安装包**，不做任何发布）
+#
+# 用途：在 dev 上改完宿主后，快速拿到一个能在 Windows 实机跑的安装包做验证，
+# 不必等 `product-release.yml` 那条全平台发布链（vendor → Windows + Linux + Android
+# → latest.json → GitHub Release）。
+#
+# 与 product-release.yml 的差异（刻意收窄，别往这里加发布能力）：
+#   | 维度 | product-release.yml | 本 workflow |
+#   | --- | --- | --- |
+#   | 触发 | tag `v*` / 手跑 | **仅** `workflow_dispatch`（默认只跑 dev，勾 `allow_non_dev` 才放行其他分支） |
+#   | 平台 | Windows + Linux + Android | **只有** Windows x64 |
+#   | 产物 | 安装包 + latest.json + Release | 仅 Actions artifact（14 天） |
+#   | 签名 | minisign 升级签名（强制） | **不签名**：无密钥 ⇒ 自动关闭 updater 产物 |
+#   | 版本一致性 | tag == manifest.product == 根 package.json | 不校验（dev 不发版） |
+#
+# 「注册位」≠「构建位」：`workflow_dispatch` 要求本文件存在于**默认分支 main**
+# 才会注册出按钮 / 可被 API 派发；但 run 实际构建哪份代码由 `--ref` 决定。
+# 日常用法 = 文件在 main 上注册一次，然后 `--ref dev` 跑 dev 的代码（本 workflow
+# 在 main 上不需要做任何事：只读权限、不发布）。改了本文件就推 dev，直接 `--ref dev`
+# 生效，不必回 main 同步——main 上那份副本不参与构建。
+#
+# 为什么应用不现场构建：随包应用取清单（`release-manifest.json` 的 `apps.*.ends.desktop`）
+# 钉版的**应用仓已发布成品包**（`scripts/vendor-apps.mjs`，三道校验），因此本 workflow
+# 不装 wasip3 nightly、不检出应用仓源码——宿主才是 dev 的验证对象。代价是应用版本
+# 跟清单走（与应用仓 dev 不同步），需要新应用时先重发应用仓并更新清单。
+#
+# Windows 三个坑与发布链同一口径（改动前先读对应头注，别在这里「简化」）：
+#   1. 短 CARGO_TARGET_DIR=`C:\tw`：全量 wasmtime 依赖的 rustc 命令行约 35KB，
+#      超 CreateProcess 32767 上限（os error 206）；
+#   2. rustc 响应文件包装器（`scripts/rustc-respfile-wrapper`，现场 cargo build）+
+#      `RUSTC_WRAPPER_INNER=none` 直调 rustc（sccache 会展开 @argfile 再撞 206）；
+#      包装器必须在导出 CARGO_TARGET_DIR **之前**构建；
+#   3. VC++ 运行库：MSVC target 默认动态链接 CRT（stt 的 whisper.cpp 再叠 msvcp140），
+#      干净机器缺 DLL 起不来 ⇒ 预置 `vc_redist.x64.exe`，由 NSIS 钩子在安装期静默安装。
+#
+# 跨仓：能力仓按 `WASMNEST_LIB_REF`（input > 仓库变量 > `dev`）检出兄弟目录
+# `../wasmnest-lib`——根 `.cargo/config.toml` 与 `wasmnest-desktop/.cargo/config.toml`
+# 的 [patch] 靠它落地；dev 与清单钉的 tag 不一定同步，故这里跟 ref 不钉 tag
+# （与 test.yml 同口径；发布链才按 manifest 钉 tag）。input 默认留空，否则仓库变量
+# 会被表单默认值永久遮蔽。
+#
+# 产物：`wasmnest-windows-dev-exe`（NSIS 安装包 exe + `.sha256` 边车，未签名），
+# 下载后可直接装到 Windows 10/11 x64 实机验证。**不可作为发布物**。
+#
+# 落点命名：短 target 目录下 Tauri 的原生文件名（`WasmNest_<ver>_x64-setup.exe`）。
+# 不套 `-release-` 后缀——`wasmnest-desktop/scripts/tauri-build.js` 的重命名只扫仓内
+# `src-tauri/target`，本 workflow 用 `C:\tw`，重命名按设计静默跳过（发布链同此）。
+# 故下面一律用 `*.exe` glob，不对文件名做假设。
+# ==============================================================================
+name: Dev Windows EXE
+
+# Actions 列表里一眼看出构建的是哪个分支（能力仓 ref 见运行摘要，避免与仓库变量回退产生歧义）
+run-name: Windows exe · ${{ github.ref_name }} @ ${{ github.sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      lib_ref:
+        description: 'wasmnest-lib 检出 ref（留空 = 仓库变量 WASMNEST_LIB_REF，再兜底 dev）'
+        type: string
+        # 刻意不给默认值：有默认值时 inputs.lib_ref 恒非空，vars.WASMNEST_LIB_REF 永远不生效
+        default: ''
+      allow_non_dev:
+        description: '非 dev 分支临时验证放行（默认 false；发布仍须走 product-release.yml）'
+        type: boolean
+        default: false
+
+# 只读：本 workflow 不建 Release、不写仓库
+permissions:
+  contents: read
+
+# dev 迭代快：新 run 取消同分支上未完成的旧 run
+concurrency:
+  group: dev-windows-exe-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SCCACHE_CACHE_SIZE: '2147483648'
+  CARGO_BUILD_JOBS: '4'
+  WASMNEST_LIB_REF: ${{ inputs.lib_ref || vars.WASMNEST_LIB_REF || 'dev' }}
+
+defaults:
+  run:
+    # 平台仓检出到 <workspace>/wasmnest；能力仓兄弟目录由本 job 克隆
+    # （R1 同场布局，根 .cargo/config.toml 的 [patch] 依赖它）。
+    working-directory: wasmnest
+
+jobs:
+  windows-exe:
+    name: windows-x64-exe
+    runs-on: windows-latest
+    timeout-minutes: 150
+    steps:
+      - name: 检出平台仓
+        uses: actions/checkout@v4
+        with:
+          path: wasmnest
+          fetch-depth: 1
+
+      # 只服务 dev：main / uat 有发布链，避免把 dev 构建误当发布物
+      - name: 校验触发分支（仅 dev）
+        shell: bash
+        env:
+          ALLOW_NON_DEV: ${{ inputs.allow_non_dev }}
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF_NAME}" = "dev" ] || [ "${ALLOW_NON_DEV}" = "true" ]; then
+            echo "构建 ${GITHUB_REF_NAME} @ ${GITHUB_SHA}"
+            exit 0
+          fi
+          echo "::error::本 workflow 只允许在 dev 分支手跑（当前 ${GITHUB_REF_NAME}）：发布请走 product-release.yml，确需临时验证请勾 allow_non_dev"
+          exit 1
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      # 根 .cargo/config.toml 强制 rustc-wrapper=sccache（未装则 cargo 直接失败，
+      # 显性失败设计）。包装器构建这一步仍走 sccache。
+      - uses: mozilla-actions/sccache-action@v0.0.9
+
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: wasmnest/package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: |
+            wasmnest/pnpm-lock.yaml
+            wasmnest/wasmnest-desktop/pnpm-lock.yaml
+
+      - name: 检出能力仓（兄弟目录，跟 ref）
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch "$WASMNEST_LIB_REF" \
+            https://github.com/7ZAI/wasmnest-lib.git ../wasmnest-lib
+          echo "wasmnest-lib @ $WASMNEST_LIB_REF"
+
+      # 根依赖：宿主 vite.config.ts 经 ../scripts/i18n-precompile.mjs 读
+      # `@intlify/bundle-utils`（只声明在根 package.json）；不装则 vite 配置加载即
+      # ERR_MODULE_NOT_FOUND。桌面 SDK dist 不入库，workspace:* 解析需要它。
+      - name: 安装依赖 + 构建桌面 SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          pnpm --dir wasmnest-desktop install --frozen-lockfile
+          pnpm --dir wasmnest-desktop/packages/plugin-sdk-desktop run build
+
+      # 随包应用 = 应用仓已发布成品包（清单钉版），不做 wasip3 / apps 源码构建
+      - name: 铺随包应用（应用仓成品包，按清单校验）
+        shell: bash
+        run: |
+          set -euo pipefail
+          # vendor-apps.mjs 硬依赖系统 unzip（缺了直接报错，不静默跳过解包）。
+          # Windows 不自带 unzip：先找已装的（MSYS2 / Git for Windows），
+          # 都没有再用 Chocolatey（windows-latest 预装）装一份。
+          if ! command -v unzip >/dev/null 2>&1; then
+            for dir in '/c/msys64/usr/bin' '/c/Program Files/Git/usr/bin'; do
+              if [ -x "$dir/unzip.exe" ]; then
+                export PATH="$dir:$PATH"
+                echo "PATH += $dir"
+                break
+              fi
+            done
+          fi
+          if ! command -v unzip >/dev/null 2>&1; then
+            echo '未找到 unzip，用 Chocolatey 安装'
+            choco install unzip -y --no-progress
+            export PATH="/c/ProgramData/chocolatey/bin:$PATH"
+          fi
+          command -v unzip || {
+            echo "::error::unzip 不可用（vendor-apps.mjs 解包需要它）"
+            exit 1
+          }
+          node scripts/vendor-apps.mjs
+
+      - name: 校验随包应用落地（空壳防线）
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir=wasmnest-desktop/src-tauri/resources/plugins/desktop
+          dirs="$(find "$dir" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ')"
+          jsons="$(find "$dir" -mindepth 1 -maxdepth 2 -name plugin.json | wc -l | tr -d ' ')"
+          echo "随包应用目录 ${dirs} 个 / plugin.json ${jsons} 个"
+          [ "$dirs" -ge 1 ] && [ "$dirs" -eq "$jsons" ] || {
+            echo '::error::随包应用产物不完整（安装包会是空壳）'
+            exit 1
+          }
+
+      # VC++ 运行库随带（缺它干净机器装完首启报「找不到 MSVCP140.dll」）。
+      # 下载失败即红：宁可不产包，也不产一个起不来的包。
+      - name: 预置 Windows VC++ 运行库（随包静默安装）
+        shell: pwsh
+        run: |
+          $dst = 'wasmnest-desktop/src-tauri/resources/vcredist/vc_redist.x64.exe'
+          New-Item -ItemType Directory -Force -Path (Split-Path $dst) | Out-Null
+          Invoke-WebRequest -Uri 'https://aka.ms/vs/17/release/vc_redist.x64.exe' -OutFile $dst -UseBasicParsing
+          $size = (Get-Item $dst).Length
+          Write-Host "vc_redist.x64.exe = $size bytes"
+          if ($size -lt 20MB) {
+            Write-Error "vc_redist.x64.exe 体积异常（$size bytes）：下载到的不是完整安装包"
+            exit 1
+          }
+
+      # 不注入 TAURI_SIGNING_PRIVATE_KEY ⇒ scripts/tauri-build.js 自动
+      # `--config {"bundle":{"createUpdaterArtifacts":false}}`，产物不含升级包 / 签名。
+      - name: 构建 NSIS 安装包（release profile，不签名）
+        shell: bash
+        working-directory: wasmnest/wasmnest-desktop
+        env:
+          # vendor 已铺清单钉版成品；禁止本地插件预检用源码覆盖
+          WASMNEST_BUILD_PLUGIN_SOURCE: published
+        run: |
+          set -euo pipefail
+          # 顺序要紧：包装器必须在导出 CARGO_TARGET_DIR 之前构建，
+          # 否则产物落进短 target 目录
+          cargo build --release --manifest-path "$GITHUB_WORKSPACE/wasmnest/scripts/rustc-respfile-wrapper/Cargo.toml"
+          WRAPPER_EXE="$GITHUB_WORKSPACE/wasmnest/scripts/rustc-respfile-wrapper/target/release/rustc-respfile-wrapper.exe"
+          [ -f "$WRAPPER_EXE" ] || { echo "::error::包装器构建产物缺失: $WRAPPER_EXE"; exit 1; }
+          # 短 target：规避 CreateProcess 32767 命令行上限
+          export CARGO_TARGET_DIR='C:\tw'
+          # 直调模式：sccache 展开 @argfile 后会再撞 206
+          export RUSTC_WRAPPER="$WRAPPER_EXE"
+          export RUSTC_WRAPPER_INNER=none
+          node scripts/tauri-build.js --target x86_64-pc-windows-msvc --bundles nsis
+
+      - name: 校验产物 + 记录构建事实
+        shell: bash
+        run: |
+          set -euo pipefail
+          # 短 target 是 C:\tw；msys 下 /c/tw 与 /cygdrive/c/tw 两种前缀都试，找不到即显性失败
+          bundle=''
+          for root in /c/tw /cygdrive/c/tw 'C:/tw'; do
+            candidate="$root/x86_64-pc-windows-msvc/release/bundle/nsis"
+            if [ -d "$candidate" ]; then bundle="$candidate"; break; fi
+          done
+          [ -n "$bundle" ] || {
+            echo "::error::找不到 NSIS 产物目录（C:\\tw\\x86_64-pc-windows-msvc\\release\\bundle\\nsis）：tauri build 未跑到 bundle 阶段？"
+            exit 1
+          }
+          echo "BUNDLE_DIR=$bundle"
+          ls -l "$bundle"
+          count="$(find "$bundle" -maxdepth 1 -type f -name '*.exe' | wc -l | tr -d ' ')"
+          [ "$count" -ge 1 ] || { echo "::error::$bundle 下没有 .exe"; exit 1; }
+          exe="$(find "$bundle" -maxdepth 1 -type f -name '*.exe' | sort | head -n 1)"
+          size="$(stat -c %s "$exe")"
+          [ "$size" -gt 10485760 ] || { echo "::error::安装包体积异常（${size} bytes）"; exit 1; }
+          # 传输校验边车（与发布链同名规则一致）
+          ( cd "$bundle" && sha256sum "$(basename "$exe")" > "$(basename "$exe").sha256" && cat ./*.sha256 )
+          {
+            echo '## Dev Windows exe'
+            echo ''
+            echo '| 项 | 值 |'
+            echo '| --- | --- |'
+            echo "| 平台仓 commit | \`${GITHUB_SHA}\` |"
+            echo "| 能力仓 ref | \`${WASMNEST_LIB_REF}\` |"
+            echo "| 安装包 | \`$(basename "$exe")\`（$((size / 1024 / 1024)) MB） |"
+            echo '| 随包应用 | 清单钉版成品包（未现场构建） |'
+            echo '| 签名 | 无（未注入 TAURI_SIGNING_PRIVATE_KEY，updater 产物已关闭） |'
+            echo ''
+            echo '> 仅供 dev 实机验证，**不可作为发布物**。'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 上传 exe（Actions artifact）
+        uses: actions/upload-artifact@v4
+        with:
+          name: wasmnest-windows-dev-exe
+          # 短 target 是绝对路径（与仓内 target 不同层级），exe 与 sha256 边车一起传
+          path: |
+            C:/tw/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+            C:/tw/x86_64-pc-windows-msvc/release/bundle/nsis/*.sha256
+          if-no-files-found: error
+          retention-days: 14
