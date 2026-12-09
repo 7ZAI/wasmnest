@@ -3,7 +3,7 @@
 //! 2026-10-13 功能级统一：桌面
 //! `host-events-desktop.notify(title, body)` 与移动
 //! `host-notify.notify(title, body, options-json)` 是同一功能 → 统一为共享域契约
-//! `host-notify`（真源 `wasmnest-os-contract/wit/notify.wit`，双端 caps
+//! `host-notify`（真源 `wasmnest-contract/wit/notify.wit`，双端 caps
 //! 直接消费）。本文件是桌面端的实现：经 Tauri 事件发前端 toast（`plugin:notify`
 //! 事件，payload 与迁移前逐字一致）。
 //!
@@ -23,6 +23,7 @@ use wasmnest_wasm_core::host_api::context::WasmHostContext;
 use wasmnest_wasm_core::permission::PERMISSION_NOTIFY;
 
 use crate::plugin::bindings::wasmnest;
+use crate::plugin::host_app::CtxAppHandle;
 
 // 能力模块白名单条目（宿主自报；生效白名单 = 内核 IN_CRATE ∪ 宿主自报）。直连绑定域
 // 的自报静态住在本 crate（宿主 lib 即最终二进制）⇒ 无需强制引用行。
@@ -152,8 +153,8 @@ mod tests {
     use super::*;
     // `permission()` 是 `PermissionScope` 的 trait 方法（生产路径经 `check_permission` 取用，
     // 测试直接查授予集，故只在测试模块引入，避免 lib 构建的 unused import）
+    use crate::plugin::test_ctx::build_host_ctx_at;
     use wasmnest_wasm_core::host_api::context::PermissionScope;
-    use wasmnest_wasm_core::test_support::build_host_ctx_at;
 
     /// 无头上下文（AppHandle=None）：notify 显性报错（与 emit 的幂等约定不同，
     /// 弹窗是强需求能力——迁移前内核同款语义逐字保留）

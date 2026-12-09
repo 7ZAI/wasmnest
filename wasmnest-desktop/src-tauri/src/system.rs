@@ -1,11 +1,11 @@
 //! 桌面宿主系统基础设施：全局上下文、常量、错误类型、电源与生命周期钩子
 //!
 //! `constants` / `error` / `error_boundary` 是迁移后的路径 shim（真源在
-//! `wasmnest-server-base`）；保留 `crate::system::*` 让宿主其余引用零改动。
+//! `wasmnest-base`）；保留 `crate::system::*` 让宿主其余引用零改动。
 //!
 //! **整核抽出**：`config`（AppConfig，引擎级配置）、`opener`（文件定位）已迁入
 //! `wasmnest-wasm-core` crate（`process` 垫片已随无消费者退役，2026-10-10，真源
-//! `wasmnest-server-base::process` 由
+//! `wasmnest-base::process` 由
 //! `system/wsl.rs` 与 pty-engine 直连）；本文件保留 `crate::system::*` 路径
 //! （`pub use` 垫片）。
 //! 组合根（`app_context`）与 lib 侧 shim（`constants` / `error` /
@@ -30,8 +30,12 @@ pub mod process_metrics;
 // wasm-core `system/wsl.rs` 迁入——桌面平台语义，内核不再持有）
 pub mod wsl;
 
-// 迁入 crate 的引擎面：经垫片保留 `crate::system::{config,opener}::*` 路径
-pub use wasmnest_wasm_core::system::{config, opener};
+// 平台定位（reveal-in-dir / open-log-dir 的平台分发）住宿主；外部 URL scheme
+// 白名单仍由内核纯函数提供，本模块原样再导出，维持既有 `crate::system::opener::*` 路径。
+pub mod opener;
+
+// 引擎级配置：经垫片保留 `crate::system::config::*` 路径
+pub use wasmnest_wasm_core::system::config;
 
 pub use app_context::AppContext;
 pub use config::AppConfig;

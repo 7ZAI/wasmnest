@@ -73,7 +73,7 @@ impl HttpPorts for StateHttpPorts {
         let source = format!("plugin:{}", plugin_id);
         let url_owned = url.to_string();
         match tokio::task::block_in_place(|| {
-            current_handle().block_on(async move { ports.egress_check(&app_handle, &url_owned, &source).await })
+            current_handle().block_on(async move { ports.egress_check(&url_owned, &source).await })
         }) {
             Ok(()) => OutboundAuth::Allowed { origin },
             Err(reason) => OutboundAuth::Denied { reason, origin },
@@ -179,7 +179,7 @@ fn mobile_http_envelope(plugin_id: &str, url: &str) -> Option<Arc<dyn OutboundEn
         // 未配对（无信任锚）= 无法信封；与 HTTP 宿主路径同口径
         return fail("no pinned peer key (not paired)");
     };
-    let kd_public = match wasmnest_link_crypto::b64_decode(kd_raw) {
+    let kd_public = match wasmnest_server_link_crypto::b64_decode(kd_raw) {
         Ok(raw) => match raw.try_into() {
             Ok(key) => key,
             Err(_) => {
@@ -192,8 +192,8 @@ fn mobile_http_envelope(plugin_id: &str, url: &str) -> Option<Arc<dyn OutboundEn
             return fail("pinned key is not valid base64");
         }
     };
-    let (ephemeral_private, ephemeral_public) = wasmnest_link_crypto::generate_ephemeral();
-    let keys = match wasmnest_link_crypto::derive_http_keys(&ephemeral_private, &kd_public, &parsed.path) {
+    let (ephemeral_private, ephemeral_public) = wasmnest_server_link_crypto::generate_ephemeral();
+    let keys = match wasmnest_server_link_crypto::derive_http_keys(&ephemeral_private, &kd_public, &parsed.path) {
         Ok(keys) => keys,
         Err(error) => {
             tracing::error!(%error, "http link crypto: key derivation failed");
@@ -202,7 +202,7 @@ fn mobile_http_envelope(plugin_id: &str, url: &str) -> Option<Arc<dyn OutboundEn
     };
     Some(Arc::new(MobileHttpEnvelope {
         path: parsed.path,
-        ephemeral_b64: wasmnest_link_crypto::b64_encode(&ephemeral_public),
+        ephemeral_b64: wasmnest_server_link_crypto::b64_encode(&ephemeral_public),
         request_key: keys.request,
         response_key: keys.response,
     }))
@@ -237,16 +237,16 @@ impl OutboundEnvelope for FailingEnvelope {
 fn crypto_refusal_code(headers: &[(String, String)]) -> Option<&'static str> {
     headers
         .iter()
-        .find(|(name, _)| name.eq_ignore_ascii_case(wasmnest_link_crypto::ERROR_HEADER))
-        .and_then(|(_, value)| wasmnest_link_crypto::parse_code(value))
+        .find(|(name, _)| name.eq_ignore_ascii_case(wasmnest_server_link_crypto::ERROR_HEADER))
+        .and_then(|(_, value)| wasmnest_server_link_crypto::parse_code(value))
 }
 
 /// 单次请求的信封状态（请求/响应双向密钥 + 路径绑定 AAD）
 struct MobileHttpEnvelope {
     path: String,
     ephemeral_b64: String,
-    request_key: [u8; wasmnest_link_crypto::X25519_KEY_LEN],
-    response_key: [u8; wasmnest_link_crypto::X25519_KEY_LEN],
+    request_key: [u8; wasmnest_server_link_crypto::X25519_KEY_LEN],
+    response_key: [u8; wasmnest_server_link_crypto::X25519_KEY_LEN],
 }
 
 impl OutboundEnvelope for MobileHttpEnvelope {
@@ -256,16 +256,16 @@ impl OutboundEnvelope for MobileHttpEnvelope {
         body: Option<Vec<u8>>,
     ) -> Result<Option<Vec<u8>>, String> {
         // 传输面头后写入：插件自带的同名头不得覆盖协商提案
-        headers.retain(|(name, _)| !name.eq_ignore_ascii_case(wasmnest_link_crypto::NEGOTIATION_HEADER));
+        headers.retain(|(name, _)| !name.eq_ignore_ascii_case(wasmnest_server_link_crypto::NEGOTIATION_HEADER));
         headers.push((
-            wasmnest_link_crypto::NEGOTIATION_HEADER.to_string(),
-            format!("v{} {}", wasmnest_link_crypto::PROTOCOL_VERSION, self.ephemeral_b64),
+            wasmnest_server_link_crypto::NEGOTIATION_HEADER.to_string(),
+            format!("v{} {}", wasmnest_server_link_crypto::PROTOCOL_VERSION, self.ephemeral_b64),
         ));
         match body {
             // GET/HEAD 无 body：协商头足以派生响应密钥（与桌面入站过滤器同语义）
             Some(plain) if !plain.is_empty() => {
-                let aad = wasmnest_link_crypto::http_aad(wasmnest_link_crypto::Direction::Inbound, &self.path);
-                wasmnest_link_crypto::encrypt_http_body(&self.request_key, &plain, &aad)
+                let aad = wasmnest_server_link_crypto::http_aad(wasmnest_server_link_crypto::Direction::Inbound, &self.path);
+                wasmnest_server_link_crypto::encrypt_http_body(&self.request_key, &plain, &aad)
                     .map(Some)
                     .map_err(|error| format!("encrypt http body failed: {error}"))
             }
@@ -287,8 +287,8 @@ impl OutboundEnvelope for MobileHttpEnvelope {
             return Err(code.to_string());
         }
         let negotiated = headers.iter().any(|(name, value)| {
-            name.eq_ignore_ascii_case(wasmnest_link_crypto::NEGOTIATION_HEADER)
-                && value.trim() == format!("v{}", wasmnest_link_crypto::PROTOCOL_VERSION)
+            name.eq_ignore_ascii_case(wasmnest_server_link_crypto::NEGOTIATION_HEADER)
+                && value.trim() == format!("v{}", wasmnest_server_link_crypto::PROTOCOL_VERSION)
         });
         if !negotiated {
             if crate::state::get_link_crypto_context().strict_mode {
@@ -300,8 +300,8 @@ impl OutboundEnvelope for MobileHttpEnvelope {
             );
             return Ok(body);
         }
-        let aad = wasmnest_link_crypto::http_aad(wasmnest_link_crypto::Direction::Outbound, &self.path);
-        wasmnest_link_crypto::decrypt_http_body(&self.response_key, &body, &aad)
+        let aad = wasmnest_server_link_crypto::http_aad(wasmnest_server_link_crypto::Direction::Outbound, &self.path);
+        wasmnest_server_link_crypto::decrypt_http_body(&self.response_key, &body, &aad)
             .map_err(|error| format!("decrypt http body failed: {error}"))
     }
 }
@@ -371,7 +371,7 @@ fn state_ports(state: &WasmPluginState) -> Arc<dyn HttpPorts> {
         // `WasmHostContext::has_permission` 同一份）
         granted: ctx.granted_permissions(&state.plugin_id),
         ports: ctx.ports.clone(),
-        app_handle: ctx.app_handle.clone(),
+        app_handle: crate::plugin::host_ports::app_handle().cloned(),
     })
 }
 
@@ -396,13 +396,13 @@ mod tests {
     const TEST_PATH: &str = "/api/sessions";
 
     fn envelope_fixture() -> MobileHttpEnvelope {
-        let kd_public = [7u8; wasmnest_link_crypto::X25519_KEY_LEN];
-        let (ephemeral_private, ephemeral_public) = wasmnest_link_crypto::generate_ephemeral();
-        let keys = wasmnest_link_crypto::derive_http_keys(&ephemeral_private, &kd_public, TEST_PATH)
+        let kd_public = [7u8; wasmnest_server_link_crypto::X25519_KEY_LEN];
+        let (ephemeral_private, ephemeral_public) = wasmnest_server_link_crypto::generate_ephemeral();
+        let keys = wasmnest_server_link_crypto::derive_http_keys(&ephemeral_private, &kd_public, TEST_PATH)
             .expect("derive http keys");
         MobileHttpEnvelope {
             path: TEST_PATH.to_string(),
-            ephemeral_b64: wasmnest_link_crypto::b64_encode(&ephemeral_public),
+            ephemeral_b64: wasmnest_server_link_crypto::b64_encode(&ephemeral_public),
             request_key: keys.request,
             response_key: keys.response,
         }
@@ -415,7 +415,7 @@ mod tests {
         let mut headers = vec![
             ("Content-Type".to_string(), "application/json".to_string()),
             (
-                wasmnest_link_crypto::NEGOTIATION_HEADER.to_string(),
+                wasmnest_server_link_crypto::NEGOTIATION_HEADER.to_string(),
                 "v1 attacker-value".to_string(),
             ),
         ];
@@ -433,16 +433,16 @@ mod tests {
         );
         let negotiation: Vec<_> = headers
             .iter()
-            .filter(|(k, _)| k.eq_ignore_ascii_case(wasmnest_link_crypto::NEGOTIATION_HEADER))
+            .filter(|(k, _)| k.eq_ignore_ascii_case(wasmnest_server_link_crypto::NEGOTIATION_HEADER))
             .collect();
         assert_eq!(negotiation.len(), 1, "协商头必须唯一（插件自带值被覆盖）");
         assert!(negotiation[0].1.starts_with("v1 "));
         assert_ne!(negotiation[0].1, "v1 attacker-value");
         assert!(!sealed.windows(5).any(|w| w == b"hello"), "body 必须是密文");
 
-        let aad = wasmnest_link_crypto::http_aad(wasmnest_link_crypto::Direction::Inbound, TEST_PATH);
+        let aad = wasmnest_server_link_crypto::http_aad(wasmnest_server_link_crypto::Direction::Inbound, TEST_PATH);
         let plain =
-            wasmnest_link_crypto::decrypt_http_body(&envelope.request_key, &sealed, &aad).expect("decrypt sealed body");
+            wasmnest_server_link_crypto::decrypt_http_body(&envelope.request_key, &sealed, &aad).expect("decrypt sealed body");
         assert_eq!(plain, b"hello");
     }
 
@@ -462,10 +462,10 @@ mod tests {
     fn envelope_opens_response_and_honors_strict_mode() {
         let _guard = CRYPTO_CTX_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let envelope = envelope_fixture();
-        let aad = wasmnest_link_crypto::http_aad(wasmnest_link_crypto::Direction::Outbound, TEST_PATH);
+        let aad = wasmnest_server_link_crypto::http_aad(wasmnest_server_link_crypto::Direction::Outbound, TEST_PATH);
         let sealed =
-            wasmnest_link_crypto::encrypt_http_body(&envelope.response_key, b"ok", &aad).expect("encrypt response");
-        let negotiated = vec![(wasmnest_link_crypto::NEGOTIATION_HEADER.to_string(), "v1".to_string())];
+            wasmnest_server_link_crypto::encrypt_http_body(&envelope.response_key, b"ok", &aad).expect("encrypt response");
+        let negotiated = vec![(wasmnest_server_link_crypto::NEGOTIATION_HEADER.to_string(), "v1".to_string())];
 
         assert_eq!(envelope.open_response(&negotiated, sealed).expect("open"), b"ok");
 
@@ -513,12 +513,12 @@ mod tests {
         });
 
         for code in [
-            wasmnest_link_crypto::CODE_ENCRYPTION_UNSUPPORTED,
-            wasmnest_link_crypto::CODE_ENCRYPTION_REQUIRED,
+            wasmnest_server_link_crypto::CODE_ENCRYPTION_UNSUPPORTED,
+            wasmnest_server_link_crypto::CODE_ENCRYPTION_REQUIRED,
         ] {
             // 头名大小写不敏感（对端可能经 reqwest / actix 归一成不同拼写）
             let headers = vec![(
-                wasmnest_link_crypto::ERROR_HEADER.to_ascii_lowercase(),
+                wasmnest_server_link_crypto::ERROR_HEADER.to_ascii_lowercase(),
                 code.to_string(),
             )];
             let error = match envelope.open_response(&headers, br#"{"code":1003}"#.to_vec()) {
@@ -530,7 +530,7 @@ mod tests {
 
         // 头里不是登记码 → 不采信，退回既有明文续跑口径
         let headers = vec![(
-            wasmnest_link_crypto::ERROR_HEADER.to_string(),
+            wasmnest_server_link_crypto::ERROR_HEADER.to_string(),
             "some-other-reason".to_string(),
         )];
         assert_eq!(
@@ -554,8 +554,8 @@ mod tests {
             enabled: true,
             strict_mode: false,
             encrypt_http: true,
-            kd_public_b64: Some(wasmnest_link_crypto::b64_encode(
-                &[7u8; wasmnest_link_crypto::X25519_KEY_LEN],
+            kd_public_b64: Some(wasmnest_server_link_crypto::b64_encode(
+                &[7u8; wasmnest_server_link_crypto::X25519_KEY_LEN],
             )),
         });
         let url = format!("http://{host}:{port}/api/sessions");
@@ -624,8 +624,8 @@ mod tests {
             enabled: false,
             strict_mode: false,
             encrypt_http: false,
-            kd_public_b64: Some(wasmnest_link_crypto::b64_encode(
-                &[7u8; wasmnest_link_crypto::X25519_KEY_LEN],
+            kd_public_b64: Some(wasmnest_server_link_crypto::b64_encode(
+                &[7u8; wasmnest_server_link_crypto::X25519_KEY_LEN],
             )),
         });
         crate::state::set_link_crypto_server(

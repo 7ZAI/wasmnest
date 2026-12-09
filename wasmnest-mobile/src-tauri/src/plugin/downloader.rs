@@ -7,9 +7,9 @@ use crate::egress::EgressDecision;
 use crate::plugin::validation::validate_plugin_id;
 use crate::system::constants::plugin::*;
 use crate::Result;
-use std::io::Read;
 use std::path::Path;
 use tokio::io::AsyncWriteExt;
+use wasmnest_plugin_archive::{PluginArchiveReader, ZipPluginArchive};
 
 /// 插件下载出站的 egress 闸门（与 `commands/http_proxy.rs` external 分支同判据）
 ///
@@ -106,16 +106,9 @@ impl PluginDownloader {
     ///
     /// 与安装共用同一份 manifest 解析 / id 校验，避免「先装后判」造成半成品目录。
     pub fn peek_plugin_id(zip_path: &Path) -> Result<String> {
-        let file = std::fs::File::open(zip_path)
-            .map_err(|e| crate::AppError::Plugin(format!("Failed to open plugin package: {}", e)))?;
-        let mut archive = zip::ZipArchive::new(file)
-            .map_err(|e| crate::AppError::Plugin(format!("Invalid plugin package: {}", e)))?;
-        let mut manifest_str = String::new();
-        archive
-            .by_name(PLUGIN_MANIFEST_FILE)
-            .map_err(|e| crate::AppError::Plugin(format!("Plugin package missing plugin.json: {}", e)))?
-            .read_to_string(&mut manifest_str)
-            .map_err(|e| crate::AppError::Plugin(format!("Failed to read plugin.json: {}", e)))?;
+        let manifest_str = ZipPluginArchive::new()
+            .read_manifest(zip_path)
+            .map_err(|e| crate::AppError::Plugin(e.message().to_string()))?;
         let manifest: crate::plugin::types::PluginManifest = serde_json::from_str(&manifest_str)
             .map_err(|e| crate::AppError::Plugin(format!("Failed to parse plugin.json: {}", e)))?;
         if !validate_plugin_id(&manifest.id) {
@@ -210,19 +203,10 @@ impl PluginDownloader {
     /// 运行态 / 系统服务 / 非可更新来源的裁决在命令面（需要 PluginManager 才能读到
     /// 真实状态）；本函数只负责「目录换新 + 写来源标记」。
     async fn install_zip(zip_path: &Path, plugins_dir: &Path, source: &str, mode: InstallMode) -> Result<String> {
-        // 1. 打开 zip
-        let file = std::fs::File::open(zip_path)
-            .map_err(|e| crate::AppError::Plugin(format!("Failed to open plugin package: {}", e)))?;
-        let mut archive = zip::ZipArchive::new(file)
-            .map_err(|e| crate::AppError::Plugin(format!("Invalid plugin package: {}", e)))?;
-
-        // 2. 读取并校验 manifest
-        let mut manifest_str = String::new();
-        archive
-            .by_name(PLUGIN_MANIFEST_FILE)
-            .map_err(|e| crate::AppError::Plugin(format!("Plugin package missing plugin.json: {}", e)))?
-            .read_to_string(&mut manifest_str)
-            .map_err(|e| crate::AppError::Plugin(format!("Failed to read plugin.json: {}", e)))?;
+        // 1. 读取并校验 manifest
+        let manifest_str = ZipPluginArchive::new()
+            .read_manifest(zip_path)
+            .map_err(|e| crate::AppError::Plugin(e.message().to_string()))?;
         let manifest: crate::plugin::types::PluginManifest = serde_json::from_str(&manifest_str)
             .map_err(|e| crate::AppError::Plugin(format!("Failed to parse plugin.json: {}", e)))?;
         // 身份校验：id 必须为反向域名格式（防伪造 id 冒名顶替/路径注入）
@@ -265,32 +249,11 @@ impl PluginDownloader {
         // 解压是同步阻塞 I/O：搬进 spawn_blocking，不能占住 Tokio worker
         // （大包会让同一运行时的连接/事件任务一起变慢）。
         let extract_dir = temp_dir.clone();
-        tokio::task::spawn_blocking(move || -> crate::Result<()> {
-            for i in 0..archive.len() {
-                let mut entry = archive
-                    .by_index(i)
-                    .map_err(|e| crate::AppError::Plugin(format!("Failed to read plugin package entry: {}", e)))?;
-                let name = entry.name().to_string();
-                if entry.is_dir() {
-                    continue;
-                }
-                if !Self::is_safe_zip_name(&name) {
-                    return Err(crate::AppError::Plugin(format!(
-                        "Plugin package contains unsafe path: {}",
-                        name
-                    )));
-                }
-                let dest = extract_dir.join(&name);
-                if let Some(parent) = dest.parent() {
-                    std::fs::create_dir_all(parent)
-                        .map_err(|e| crate::AppError::Plugin(format!("Failed to create '{}': {}", name, e)))?;
-                }
-                let mut out = std::fs::File::create(&dest)
-                    .map_err(|e| crate::AppError::Plugin(format!("Failed to create '{}': {}", name, e)))?;
-                std::io::copy(&mut entry, &mut out)
-                    .map_err(|e| crate::AppError::Plugin(format!("Failed to extract '{}': {}", name, e)))?;
-            }
-            Ok(())
+        let extract_zip = zip_path.to_path_buf();
+        tokio::task::spawn_blocking(move || {
+            ZipPluginArchive::new()
+                .extract_all(&extract_zip, &extract_dir)
+                .map_err(|e| crate::AppError::Plugin(e.message().to_string()))
         })
         .await
         .map_err(|e| crate::AppError::Plugin(format!("Plugin extract task failed: {}", e)))??;
@@ -376,22 +339,6 @@ impl PluginDownloader {
             );
         }
         Ok(())
-    }
-
-    /// zip 条目路径安全校验：拒绝绝对路径、盘符、.. 路径穿越
-    fn is_safe_zip_name(name: &str) -> bool {
-        if name.starts_with('/') || name.starts_with('\\') {
-            return false;
-        }
-        if name.contains(':') {
-            return false;
-        }
-        // 规范化后检查是否有 .. 段
-        let normalized = name.replace('\\', "/");
-        if normalized.split('/').any(|seg| seg == ".." || seg == ".") {
-            return false;
-        }
-        true
     }
 
     /// SHA256 校验

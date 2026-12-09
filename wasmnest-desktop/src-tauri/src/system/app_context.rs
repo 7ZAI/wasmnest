@@ -75,7 +75,7 @@ impl AppContext {
     }
 
     /// 应用作用域共享服务注册表（宿主机制；未注入 = None）
-    pub fn service_registry(&self) -> Option<Arc<wasmnest_server_base::service::ServiceRegistry>> {
+    pub fn service_registry(&self) -> Option<Arc<wasmnest_base::service::ServiceRegistry>> {
         self.plugin_host.wasm_host_ctx().service_registry()
     }
 

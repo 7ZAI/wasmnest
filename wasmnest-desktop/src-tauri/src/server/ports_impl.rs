@@ -2,7 +2,7 @@
 //!
 //! 本模块**留在宿主内**（不随 lib 走）：server 各 lib 反向需要的宿主能力
 //! （AppContext / AppHandle / MessageBus / power / mdns / auth_center / config）
-//! 全部在这里包装成 [`wasmnest_server_base::ports`] 的 trait 实现；bootstrap
+//! 全部在这里包装成 [`wasmnest_base::ports`] 的 trait 实现；bootstrap
 //! （`lib.rs` setup）构造 [`ServerPorts`] 并 [`init`]。
 //!
 //! 语义约定：所有「无头 / 单测上下文」分支与既有 `AppContext::try_global()` /
@@ -16,9 +16,9 @@ use async_trait::async_trait;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tauri::{Emitter, Manager};
-use wasmnest_server_base::config::NetworkConfig;
-use wasmnest_server_base::identity::AuthenticatedIdentity;
-use wasmnest_server_base::ports::{
+use wasmnest_base::config::NetworkConfig;
+use wasmnest_base::identity::AuthenticatedIdentity;
+use wasmnest_base::ports::{
     AuthCenter, ConfigPort, EventSink, MdnsAdvertiserPort, MdnsPort, MdnsTypeSubscription, PathsPort, PluginInvoker,
     PowerPort, RuntimePort, ServerLifecycleEvent, ServerLifecyclePort, ServerPorts, ServerStatusPort, SystemInfoPort,
 };
@@ -283,9 +283,12 @@ pub struct HostServerLifecyclePort;
 
 #[async_trait]
 impl ServerLifecyclePort for HostServerLifecyclePort {
-    async fn start_server(&self, port: u16) -> Result<()> {
-        // faces 由组合根装配（ws 面不认识 http 面，零横向靠注入而非引用）
-        crate::server::runner::ServerRunner::global().start(port).await
+    async fn start_server(&self, http_port: u16, ws_port: u16) -> Result<()> {
+        // faces 由组合根各自装配（ws 面不认识 http 面，零横向靠注入而非引用）；
+        // 两面各监听自己的端口
+        crate::server::runner::ServerRunner::global()
+            .start(http_port, ws_port)
+            .await
     }
 
     async fn stop_server(&self) -> Result<()> {
@@ -310,7 +313,7 @@ pub struct HostServerStatusPort;
 
 #[async_trait]
 impl ServerStatusPort for HostServerStatusPort {
-    async fn status_info(&self) -> wasmnest_server_base::status::ServerStatusInfo {
+    async fn status_info(&self) -> wasmnest_base::status::ServerStatusInfo {
         crate::server::supervisor::ServerSupervisor::global()
             .get_status_info()
             .await

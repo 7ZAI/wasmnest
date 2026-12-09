@@ -1,0 +1,186 @@
+//! 插件命令桥（T11 / issue #31）注册与身份门形状锁
+//!
+//! 命令桥已整面迁宿主 `src/plugin/api_bridge.rs`；本锁钉三件事：
+//!
+//! 1. **注册完备**：每个 `#[tauri::command]` 都必须出现在 `bootstrap/run.rs`
+//!    的 `generate_handler![…]`（经 `commands::` 重导出或显式路径）——漏注册
+//!    只在运行时回 "command not found"，编译器不校验；
+//! 2. **身份门先于副作用**：带 `credential` 的命令体必须调用核心唯一身份门
+//!    （`require_host_surface` / `authorize_plugin_call`）；授权管理命令还必须
+//!    经 `AuthPolicyStore::with_ledger` 读写（不持主库句柄）；
+//! 3. **核心无残留**：`wasm-core` 不得再出现 `api_bridge.rs` 或
+//!    `#[tauri::command]`。
+
+use std::path::{Path, PathBuf};
+
+fn desktop_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf()
+}
+
+fn read(rel: &str) -> String {
+    std::fs::read_to_string(desktop_root().join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"))
+}
+
+/// `generate_handler![…]` 注册块（去注释）
+fn registered_block() -> String {
+    let lib = read("src/bootstrap/run.rs");
+    let start = lib
+        .find("generate_handler![")
+        .expect("bootstrap/run.rs 必须有 generate_handler![");
+    lib[start..]
+        .lines()
+        .filter_map(|raw| {
+            let line = raw.split("//").next().unwrap_or("").trim();
+            (!line.is_empty() && !line.starts_with('#')).then_some(line)
+        })
+        .take_while(|line| !line.contains(']'))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// api_bridge 的 `(命令名, 函数签名, 函数体)` 列表
+fn bridge_commands() -> Vec<(String, String, String)> {
+    let full = read("src/plugin/api_bridge.rs");
+    // 只扫生产面：测试模块里的命令包装不是 invoke 面
+    let body = match full.find("#[cfg(test)]") {
+        Some(i) => &full[..i],
+        None => &full[..],
+    };
+    let src = body
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut out = Vec::new();
+    let mut search = 0;
+    while let Some(attr) = src[search..].find("#[tauri::command]") {
+        let start = search + attr;
+        let name_start = src[start..]
+            .find("fn ")
+            .map(|i| start + i + 3)
+            .expect("命令属性后必须有 fn");
+        let name: String = src[name_start..]
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect();
+        let sig_end = src[name_start..]
+            .find('{')
+            .map(|i| name_start + i)
+            .expect("命令函数必须有函数体");
+        let next = src[start + 1..]
+            .find("#[tauri::command]")
+            .map(|i| start + 1 + i)
+            .unwrap_or(src.len());
+        out.push((
+            name,
+            src[name_start..sig_end].to_string(),
+            src[sig_end..next].to_string(),
+        ));
+        search = next;
+    }
+    out
+}
+
+#[test]
+fn every_bridge_command_is_registered_in_the_invoke_handler() {
+    let block = registered_block();
+    let commands = bridge_commands();
+    assert!(
+        commands.len() >= 20,
+        "api_bridge 命令解析失败（只找到 {} 条），锁可能空转",
+        commands.len()
+    );
+    for (name, _, _) in &commands {
+        assert!(
+            block.contains(&format!("::{name}")),
+            "命令 {name} 未注册到 generate_handler!（invoke 将返回 command not found）"
+        );
+    }
+}
+
+#[test]
+fn credential_commands_gate_before_side_effects() {
+    let commands = bridge_commands();
+    let mut gated = 0usize;
+    for (name, sig, body) in &commands {
+        if !sig.contains("credential") {
+            continue;
+        }
+        gated += 1;
+        let has_gate = body.contains("require_host_surface(") || body.contains("authorize_plugin_call(");
+        assert!(
+            has_gate,
+            "命令 {name} 带 credential 但函数体未调用核心身份门（require_host_surface / authorize_plugin_call）"
+        );
+    }
+    assert!(gated >= 15, "带凭证命令只解析到 {gated} 条，身份门扫描可能失效");
+}
+
+#[test]
+fn auth_management_commands_use_core_ledger_not_raw_db() {
+    let src = read("src/plugin/api_bridge.rs");
+    for name in [
+        "plugin_auth_overview",
+        "plugin_auth_set_strategy",
+        "plugin_auth_revoke",
+        "plugin_auth_remove_record",
+    ] {
+        let start = src
+            .find(&format!("fn {name}("))
+            .unwrap_or_else(|| panic!("缺少授权管理命令 {name}"));
+        let end = src[start..]
+            .find("#[tauri::command]")
+            .map(|i| start + i)
+            .unwrap_or(src.len());
+        let body = &src[start..end];
+        assert!(
+            body.contains("AuthPolicyStore::with_ledger(") && body.contains("plugin_host.storage().auth_ledger()"),
+            "授权管理命令 {name} 必须经核心 AuthPolicyStore + 注入账本读写（不得持主库句柄）"
+        );
+        assert!(
+            !body.contains("State<'_, Arc<std::sync::Mutex<crate::db::Database>>>"),
+            "授权管理命令 {name} 不得接收裸主库 State"
+        );
+    }
+}
+
+#[test]
+fn commands_rs_reexports_the_host_bridge() {
+    let commands = read("src/commands.rs");
+    assert!(
+        commands.contains("pub use crate::plugin::api_bridge::*;"),
+        "commands.rs 必须重导出宿主 api_bridge（注册路径 commands::<name> 依赖它）"
+    );
+}
+
+#[test]
+fn core_has_no_command_bridge_residue() {
+    let core_src = desktop_root().join("../../../wasmnest-lib/wasmnest-wasm-core/src");
+    assert!(
+        !core_src.join("manager/host/api_bridge.rs").exists(),
+        "核心不得再有 manager/host/api_bridge.rs"
+    );
+    let mut violations = Vec::new();
+    let mut stack = vec![core_src];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().map(|e| e == "rs").unwrap_or(false) {
+                let content = std::fs::read_to_string(&path).unwrap_or_default();
+                let has_command_attr = content.lines().any(|line| {
+                    let line = line.trim_start();
+                    line.starts_with("#[tauri::command]")
+                });
+                if has_command_attr {
+                    violations.push(path.display().to_string());
+                }
+            }
+        }
+    }
+    assert!(violations.is_empty(), "核心仍有 #[tauri::command] 残留：{violations:?}");
+}

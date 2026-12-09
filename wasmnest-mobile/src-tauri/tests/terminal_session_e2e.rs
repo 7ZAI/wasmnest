@@ -21,11 +21,11 @@ use wasmnest_wasm_core::test_support::{build_host_ctx_with, MockPorts};
 /// 线程并发进同一 Store——wasmtime Store 非 Sync，并发即 UB。捕获型投递器
 /// 让「宿主 → 总线」段真实投递、断言在测试线程侧完成，不触碰 Store。
 struct CapturingDispatcher {
-    captured: Arc<std::sync::Mutex<Vec<wasmnest_server_base::wire::BusMessage>>>,
+    captured: Arc<std::sync::Mutex<Vec<wasmnest_base::wire::BusMessage>>>,
 }
 
 impl wasmnest_wasm_core::bus::MessageDispatcher for CapturingDispatcher {
-    fn dispatch_to_wasm(&self, _plugin_id: &str, msg: &wasmnest_server_base::wire::BusMessage) -> anyhow::Result<()> {
+    fn dispatch_to_wasm(&self, _plugin_id: &str, msg: &wasmnest_base::wire::BusMessage) -> anyhow::Result<()> {
         self.captured.lock().unwrap().push(msg.clone());
         Ok(())
     }
@@ -72,7 +72,7 @@ fn terminal_session_domain_full_loop_with_real_component() {
         // jwt-auth 帧的 token 经端口投影（批次 2：进程级静态退役，token
         // 注入到 MockPorts——测试结束随 ctx 释放，无跨用例竞争）
         let host_ctx = build_host_ctx_with(MockPorts::new().with_token("t12-loop-token"));
-        let captured: Arc<std::sync::Mutex<Vec<wasmnest_server_base::wire::BusMessage>>> =
+        let captured: Arc<std::sync::Mutex<Vec<wasmnest_base::wire::BusMessage>>> =
             Arc::new(std::sync::Mutex::new(Vec::new()));
         host_ctx
             .message_bus

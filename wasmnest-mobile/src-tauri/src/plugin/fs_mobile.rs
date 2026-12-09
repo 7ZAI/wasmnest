@@ -72,14 +72,14 @@ fn saf_io_checked(
         return Err("permission denied: fs:write".to_string());
     }
     let ctx = ctx_of(state);
-    let Some(app) = ctx.app_handle() else {
+    let Some(app) = crate::plugin::host_ports::app_handle() else {
         return Err("app_handle unavailable, rejected".to_string());
     };
     let ports = ctx.ports.clone();
     let plugin_id = state.plugin_id.clone();
 
     let within = guarded(&plugin_id, api, Err(panic_msg.to_string()), || {
-        block_on_async(ports.is_within_app_downloads_dir(&app, src_path)).map_err(|e| e.to_string())
+        block_on_async(ports.is_within_app_downloads_dir(src_path)).map_err(|e| e.to_string())
     })
     .map_err(|e| format!("downloads dir check failed: {e}"))?;
     if !within {
@@ -87,7 +87,7 @@ fn saf_io_checked(
     }
 
     ports
-        .saf_io(&app)
+        .saf_io()
         .ok_or_else(|| "saf bridge unavailable (SAF port not wired)".to_string())
 }
 

@@ -25,7 +25,7 @@
     "host:pack": "node scripts/package-host.mjs",
     "target:size": "node scripts/check-target-size.js",
     "target:clean": "cd src-tauri && cargo clean",
-    "prebuild": "node scripts/check-target-size.js",
+
     "plugins:build": "node scripts/plugin-build.js --all",
     "plugins:build:frontend": "node ../scripts/app-script.mjs assistant desktop build:frontend",
     "plugins:build:rust": "node ../scripts/app-script.mjs assistant desktop build:rust",

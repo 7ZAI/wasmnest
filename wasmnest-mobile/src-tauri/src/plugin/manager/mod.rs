@@ -1,6 +1,7 @@
 //! 插件生命周期管理：WASM 动态加载、激活、停用与状态持久化
 
-use wasmnest_wasm_core::db::Database;
+// 主库 / 插件私有库的唯一实现（双端共用；wasm-core 的 `db` 垫片同源 re-export）
+use wasmnest_host_sqlite::Database;
 
 use crate::plugin::approval::{
     compute_dir_hash, effective_permissions, verify_approval, ApprovalStatus, PluginApprovalStore,
@@ -153,7 +154,7 @@ pub struct PluginManager {
     message_bus: Arc<crate::plugin::message_bus::MessageBus>,
     /// 应用作用域共享服务注册表（与桌面同一机制）：boot 注册 `net.peer-node`
     /// 服务并注入 wasm 宿主上下文；插件离开运行态时按 holder 回收。
-    service_registry: Arc<wasmnest_server_base::service::ServiceRegistry>,
+    service_registry: Arc<wasmnest_base::service::ServiceRegistry>,
     /// 前端通道凭证域：与宿主命令面**共用同一实例**
     /// （lib.rs setup 装配后经 [`Self::attach_frontend_channel`] 注入）。
     ///
@@ -175,6 +176,34 @@ impl PluginManager {
     ///
     /// WASM 运行时通过 init_wasm_runtime() 延迟初始化，
     /// 因为 Engine 创建需要 Tokio 运行时上下文
+    /// 宿主持久化装配面（T09）：KV / 账本 / 设置项 / 密钥 / 私有库工厂绑定同一主库
+    pub fn storage_parts(&self) -> wasmnest_wasm_core::host_api::context::HostStorageParts {
+        wasmnest_wasm_core::host_api::context::HostStorageParts {
+            storage: self.storage.clone(),
+            settings: Arc::new(wasmnest_host_sqlite::SqliteSettingsStore::new(self.plugin_db.clone())),
+            secrets: Arc::new(wasmnest_host_sqlite::SqliteSecretsStore::new(self.plugin_db.clone())),
+            plugin_db_factory: Arc::new(wasmnest_host_sqlite::SqlitePluginDbFactory::new()),
+            plugin_db_root: Some(self.plugins_dir.clone()),
+            events: self
+                .app_handle
+                .clone()
+                .map(|app| {
+                    Arc::new(crate::plugin::host_ports::MobileEventSink::new(app))
+                        as Arc<dyn wasmnest_wasm_core::host_api::ports::EventSink>
+                }),
+            prompts: self.app_handle.clone().map(|app| {
+                Arc::new(crate::plugin::host_ports::MobilePromptSink::new(app))
+                    as Arc<dyn wasmnest_wasm_core::host_api::ports::PromptSink>
+            }),
+            paths: match self.app_handle.clone() {
+                Some(app) => Arc::new(crate::plugin::host_ports::MobileHostPaths::new(app)),
+                None => Arc::new(
+                    wasmnest_wasm_core::host_api::ports::UnimplementedHostPaths,
+                ),
+            },
+        }
+    }
+
     pub fn new(
         app_data_dir: &PathBuf,
         settings: Arc<SettingsManager>,
@@ -183,21 +212,30 @@ impl PluginManager {
     ) -> Self {
         // 插件 KV 真源 = 主库 plugin_storage 表（共享 plugin_db 连接；
         // 旧文件落盘路径已随 05b 移除，启动迁移见 lib.rs setup）
-        let storage = Arc::new(PluginStorage::new(plugin_db.clone()));
+        let storage = Arc::new(PluginStorage::from_ports(
+            Arc::new(wasmnest_host_sqlite::SqliteKvRepository::new(plugin_db.clone())),
+            Arc::new(wasmnest_host_sqlite::SqliteAuthLedger::new(plugin_db.clone())),
+        ));
         let approvals = Arc::new(PluginApprovalStore::new(storage.clone()));
         let plugins_dir = app_data_dir.join(PLUGIN_DATA_DIR);
 
         // 统一判定链（wasm-core `security::fs_auth`）：移动无 first-party 免弹窗
         // 概念 ⇒ 归属清单传空表；弹窗投递端口由 app_handle 装配（无头为 None ⇒
         // 授权请求一律拒绝，fail-closed 与迁移前逐字一致）
+        let prompts: Option<Arc<dyn wasmnest_wasm_core::host_api::ports::PromptSink>> = app_handle
+            .clone()
+            .map(|app| {
+                Arc::new(crate::plugin::host_ports::MobilePromptSink::new(app))
+                    as Arc<dyn wasmnest_wasm_core::host_api::ports::PromptSink>
+            });
         let fs_auth = Arc::new(wasmnest_wasm_core::security::fs_auth::FsAuthChecker::new(
             storage.clone(),
-            app_handle.clone(),
+            prompts,
             Vec::new(),
         ));
         let message_bus = Arc::new(crate::plugin::message_bus::MessageBus::new());
         // 应用作用域服务注册表：实例随宿主，测试各自 new（互不干扰）
-        let service_registry = Arc::new(wasmnest_server_base::service::ServiceRegistry::new());
+        let service_registry = Arc::new(wasmnest_base::service::ServiceRegistry::new());
 
         // builtin_manifests() 当前返回空 Vec，内置插件走 APK assets 加载
         let mut plugins = HashMap::new();
@@ -255,7 +293,7 @@ impl PluginManager {
     }
 
     /// 应用作用域共享服务注册表（boot 用它注册 `PeerNodeService`）
-    pub fn service_registry(&self) -> Arc<wasmnest_server_base::service::ServiceRegistry> {
+    pub fn service_registry(&self) -> Arc<wasmnest_base::service::ServiceRegistry> {
         Arc::clone(&self.service_registry)
     }
 }
@@ -489,7 +527,7 @@ impl PluginManager {
 // ==================== 服务租约释放日志（生命周期路径共用） ====================
 
 /// 逐条记录租约释放结果：单 key 失败只记录、不阻断插件生命周期。
-fn log_release_reports(plugin_id: &str, reason: &str, reports: Vec<wasmnest_server_base::service::ReleaseReport>) {
+fn log_release_reports(plugin_id: &str, reason: &str, reports: Vec<wasmnest_base::service::ReleaseReport>) {
     for report in reports {
         match &report.outcome {
             Ok(outcome) => tracing::info!(

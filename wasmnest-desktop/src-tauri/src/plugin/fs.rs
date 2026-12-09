@@ -90,10 +90,10 @@ fn ctx_of(state: &WasmPluginState) -> &WasmHostContext {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::plugin::test_ctx::build_host_ctx_at;
     use wasmnest_wasm_core::host_api::grant_permissions;
     use wasmnest_wasm_core::permission::PERMISSION_FS_READ;
     use wasmnest_wasm_core::runtime_util::block_on_async;
-    use wasmnest_wasm_core::test_support::build_host_ctx_at;
 
     const PLUGIN: &str = "test-plugin";
 

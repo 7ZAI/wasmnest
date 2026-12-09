@@ -15,7 +15,7 @@ use std::sync::Arc;
 use tokio::sync::{broadcast, mpsc, Mutex, RwLock};
 use tokio_tungstenite::tungstenite::protocol::Message as WsMsg;
 use tracing::{debug, error, info, warn};
-use wasmnest_link_crypto::WS_PLUGIN_CHANNEL;
+use wasmnest_server_link_crypto::WS_PLUGIN_CHANNEL;
 
 /// 入站文本帧解密（无会话密码 = 明文直通）
 fn open_ws_text(crypto: &Option<SharedWsCrypto>, text: &str) -> std::result::Result<String, String> {

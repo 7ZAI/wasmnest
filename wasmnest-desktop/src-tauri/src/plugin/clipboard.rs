@@ -2,7 +2,7 @@
 //!
 //! 2026-11-02 新建：桌面端经
 //! `tauri-plugin-clipboard-manager` 读写系统剪贴板，WIT 契约真源在能力仓
-//! `wasmnest-os-contract/wit/clipboard.wit`（双端 caps.clipboard 直接消费）。
+//! `wasmnest-contract/wit/clipboard.wit`（双端 caps.clipboard 直接消费）。
 //!
 //! 权限：`clipboard:read` / `clipboard:write` **有权限门**（fail-closed，未声明即拒）。
 //! 剪贴板是用户隐私面——跨应用数据泄露风险高，读 / 写分域授权：「只需粘贴」的
@@ -20,6 +20,7 @@ use wasmnest_wasm_core::host_api::context::WasmHostContext;
 use wasmnest_wasm_core::permission::{PERMISSION_CLIPBOARD_READ, PERMISSION_CLIPBOARD_WRITE};
 
 use crate::plugin::bindings::wasmnest;
+use crate::plugin::host_app::CtxAppHandle;
 
 // 能力模块白名单条目
 wasmnest_host_kit::expect_host_module!(MODULE_NAME);
@@ -146,8 +147,8 @@ fn clipboard_write_text(ctx: &WasmHostContext, text: &str) -> Result<(), String>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::plugin::test_ctx::build_host_ctx_at;
     use wasmnest_wasm_core::host_api::context::PermissionScope;
-    use wasmnest_wasm_core::test_support::build_host_ctx_at;
 
     /// 无头上下文：read 降级为 None（查询型操作，不报错）
     #[test]

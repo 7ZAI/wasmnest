@@ -133,9 +133,10 @@ fn test_session_control_endpoint_direct_roundtrip() {
             None,
             Arc::new(wasmnest_desktop_lib::wasm_core::bus::HostBusPort::new(
                 host_ctx.message_bus.clone(),
-                // 帧投递窄端口：必须与本总线同源（票 02 批次 03 的注入缝）
-                Arc::new(wasmnest_desktop_lib::plugin::ws::HostWsPorts::from_bus(
-                    host_ctx.message_bus.clone(),
+                // 帧投递窄端口：能力域适配器把 WsPorts 包成中立 EndpointFrameSink
+                //（与生产 `HostWsPorts::bus_port` 同形；必须与本总线同源）
+                wasmnest_server_websocket::plugin_binding::endpoint_frame_sink(Arc::new(
+                    wasmnest_desktop_lib::plugin::ws::HostWsPorts::from_bus(host_ctx.message_bus.clone()),
                 )),
             )),
         )
@@ -490,9 +491,10 @@ fn test_terminal_stream_endpoint_closed_loop() {
             None,
             Arc::new(wasmnest_desktop_lib::wasm_core::bus::HostBusPort::new(
                 host_ctx.message_bus.clone(),
-                // 帧投递窄端口：必须与本总线同源（票 02 批次 03 的注入缝）
-                Arc::new(wasmnest_desktop_lib::plugin::ws::HostWsPorts::from_bus(
-                    host_ctx.message_bus.clone(),
+                // 帧投递窄端口：能力域适配器把 WsPorts 包成中立 EndpointFrameSink
+                //（与生产 `HostWsPorts::bus_port` 同形；必须与本总线同源）
+                wasmnest_server_websocket::plugin_binding::endpoint_frame_sink(Arc::new(
+                    wasmnest_desktop_lib::plugin::ws::HostWsPorts::from_bus(host_ctx.message_bus.clone()),
                 )),
             )),
         )
@@ -813,9 +815,10 @@ fn test_ws_device_events_and_auth_records_closed_loop() {
             None,
             Arc::new(wasmnest_desktop_lib::wasm_core::bus::HostBusPort::new(
                 host_ctx.message_bus.clone(),
-                // 帧投递窄端口：必须与本总线同源（票 02 批次 03 的注入缝）
-                Arc::new(wasmnest_desktop_lib::plugin::ws::HostWsPorts::from_bus(
-                    host_ctx.message_bus.clone(),
+                // 帧投递窄端口：能力域适配器把 WsPorts 包成中立 EndpointFrameSink
+                //（与生产 `HostWsPorts::bus_port` 同形；必须与本总线同源）
+                wasmnest_server_websocket::plugin_binding::endpoint_frame_sink(Arc::new(
+                    wasmnest_desktop_lib::plugin::ws::HostWsPorts::from_bus(host_ctx.message_bus.clone()),
                 )),
             )),
         )

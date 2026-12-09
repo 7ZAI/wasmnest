@@ -405,24 +405,24 @@ pub fn after_tests() {}
 /// server-lib-split 票 04：HTTP 面抽成 `wasmnest-server-http` crate 后，闸门消费点
 /// （`middleware/auth_gateway.rs`）住在 crate 里——扫描面不跟着代码走，等于让那条
 /// 白名单悬空、并把 crate 内新长出的越界消费点静默放行。票 07 补齐其余三个消费侧
-/// crate（core / peer-net / crypto-engine）：它们同样能经 `wasmnest_server_base::ports`
+/// crate（core / peer-net / crypto-engine）：它们同样能经 `wasmnest_base::ports`
 /// 取 `AuthCenter` 端口，扫描面漏掉就等于给它们开了免检通道。
 ///
-/// 只纳**消费侧** crate：`wasmnest-server-base::ports` 是 `AuthCenter` 端口与
+/// 只纳**消费侧** crate：`wasmnest-base::ports` 是 `AuthCenter` 端口与
 /// `ServerPorts.auth_center` 字段的**定义方**，把它扫进来等于给词汇定义开白名单，
 /// 本锁「登记 = 显式裁决」的语义就没了。
 /// L2 消费侧能力仓 crate（**显式列举**，白名单式登记）
 ///
 /// 与原始锁的扫描面一致：只纳可能**消费**桥接面的 crate；
-/// `wasmnest-server-base` 是 `AuthCenter` 端口与 `ServerPorts.auth_center` 字段的
+/// `wasmnest-base` 是 `AuthCenter` 端口与 `ServerPorts.auth_center` 字段的
 /// **定义方**，把它扫进来等于给词汇定义开白名单，本锁「登记 = 显式裁决」的语义
 /// 就没了（其余非消费侧 crate 同理不纳）。
 const L2_LIB_CRATES: &[&str] = &[
     "wasmnest-wasm-core",
-    "wasmnest-server-core",
     "wasmnest-server-http",
     "wasmnest-server-websocket",
     "wasmnest-server-peer-net",
+    "wasmnest-server-link-crypto",
     "wasmnest-crypto-engine",
 ];
 
@@ -431,7 +431,7 @@ const L2_LIB_CRATES: &[&str] = &[
 /// server-lib-split 票 04：HTTP 面抽成 `wasmnest-server-http` crate 后，闸门消费点
 /// （`middleware/auth_gateway.rs`）住在 crate 里——扫描面不跟着代码走，等于让那条
 /// 白名单悬空、并把 crate 内新长出的越界消费点静默放行。票 07 补齐其余三个消费侧
-/// crate（core / peer-net / crypto-engine）：它们同样能经 `wasmnest_server_base::ports`
+/// crate（core / peer-net / crypto-engine）：它们同样能经 `wasmnest_base::ports`
 /// 取 `AuthCenter` 端口，扫描面漏掉就等于给它们开了免检通道。
 ///
 /// 路径经 wasm-core 公开登记表（`crate_boundary_lock::server_lib_src_roots`）解析
@@ -463,9 +463,11 @@ fn host_files_mentioning(needle: &str) -> Vec<String> {
                 continue;
             }
             // 锁自身与用例目录携带这些标识符（以字符串形式），不参与扫描；
-            // `tests/` 判定顺便跳过三端集成测试面（不是生产代码面）
+            // `tests/` 判定顺便跳过三端集成测试面（不是生产代码面）。
+            // `_tests.rs`（复数）同样是测试子模块命名（如内核的防回接锁测试面），
+            // 按生产代码扫描会把测试自带的禁用字面量误报成消费点。
             let rel = rel_key(&path);
-            if rel.ends_with("_test.rs") || rel.contains("/tests/") {
+            if rel.ends_with("_test.rs") || rel.ends_with("_tests.rs") || rel.contains("/tests/") {
                 continue;
             }
             let Ok(content) = std::fs::read_to_string(&path) else {
@@ -691,10 +693,10 @@ fn l2_gate_returns_decision_only() {
 /// （那说明传输面必需的身份信息被弄丢了）。
 #[test]
 fn l2_identity_payload_is_pinned_identity_only() {
-    // server-lib-split：AuthenticatedIdentity 真源在 wasmnest-server-base crate
-    // （../wasmnest-lib/wasmnest-server-base/src/identity.rs；utils/auth/identity.rs 为
+    // server-lib-split：AuthenticatedIdentity 真源在 wasmnest-base crate
+    // （../wasmnest-lib/wasmnest-base/src/identity.rs；utils/auth/identity.rs 为
     // re-export 薄壳），锁跨 crate 读真源文件
-    let path = abs_of("../wasmnest-lib/wasmnest-server-base/src/identity.rs");
+    let path = abs_of("../wasmnest-lib/wasmnest-base/src/identity.rs");
     let content = std::fs::read_to_string(&path).expect("read identity module");
     let body = content
         .split("pub struct AuthenticatedIdentity {")

@@ -166,7 +166,7 @@ fn mobile_peer_adapter_face_stays() {
 fn mobile_depends_on_shared_peer_capability() {
     let path = src_tauri_root().join("Cargo.toml");
     let content = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("读取 {} 失败：{e}", path.display()));
-    for needle in ["wasmnest-server-peer-net", "wasmnest-server-base"] {
+    for needle in ["wasmnest-server-peer-net", "wasmnest-base"] {
         assert!(
             content.contains(needle),
             "Cargo.toml 缺少共享能力域依赖 `{needle}`：移动宿主必须装配\

@@ -25,7 +25,7 @@
 
 use crate::wasm_core::manager::host::PluginHost;
 use crate::wasm_core::runtime_util::block_on_async;
-use wasmnest_server_base::identity::AuthenticatedIdentity;
+use wasmnest_base::identity::AuthenticatedIdentity;
 
 /// BedCode 插件 id（历史常量；**认证中心属主已迁至 `com.wasmnest.auth-center`**）
 ///

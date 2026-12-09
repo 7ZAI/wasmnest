@@ -15,6 +15,8 @@ mod bootstrap;
 /// 桌面浏览器运行时（组件分发 / sidecar 生命周期 / CDP 渲染）
 pub mod browser_runtime;
 pub mod commands;
+// 出站下载代理解析（浏览器组件分发等下载客户端共用）
+mod download_proxy;
 // 第一方免弹窗归属清单（产品数据真源；判定逻辑在 wasm-core）
 pub mod first_party_dirs;
 // 宿主侧插件能力面（能力域端口 adapter / 强制引用行 / 白名单条目同处）——
@@ -37,7 +39,9 @@ pub mod utils;
 // `wasmnest_pty_engine::plugin_binding::*`。宿主侧端口 adapter 落
 // `crate::plugin::pty`（原 wasm-core `host_api/pty.rs`）。
 pub use wasmnest_wasm_core as wasm_core;
-pub use wasmnest_wasm_core::db;
+// T09：核心不再有 `db` 垫片；宿主主库类型真源 = 唯一 SQLite 实现 crate。
+// 保 `crate::db::Database` 既有路径（宿主域/命令面大量引用）。
+pub use wasmnest_host_sqlite as db;
 
 // 桥接基准工程的 Channel 传输面（**仅 debug 构建**：release 产物不含本命令面，
 // 闸门锁见本模块 tests::bench_channel_surface_stays_debug_only）

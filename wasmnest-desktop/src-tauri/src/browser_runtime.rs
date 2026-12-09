@@ -564,7 +564,7 @@ fn download_url(release_api: &str, asset: &str) -> Result<String, BrowserError> 
 
 fn build_download_client() -> Result<reqwest::Client, BrowserError> {
     let mut builder = reqwest::Client::builder();
-    if let Some(proxy) = crate::plugin::stt::resolve_download_proxy() {
+    if let Some(proxy) = crate::download_proxy::resolve() {
         builder = builder.proxy(reqwest::Proxy::all(&proxy).map_err(|error| {
             BrowserError::new(
                 BrowserErrorKind::Unavailable,

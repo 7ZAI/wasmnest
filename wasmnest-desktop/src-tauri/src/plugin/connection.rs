@@ -121,9 +121,9 @@ pub(crate) fn connection_list(perm: &dyn PermissionScope, plugin_id: &str) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::plugin::test_ctx::build_host_ctx_at;
     use wasmnest_wasm_core::host_api::grant_permissions;
     use wasmnest_wasm_core::permission::PERMISSION_SESSION_READ;
-    use wasmnest_wasm_core::test_support::build_host_ctx_at;
 
     const PLUGIN: &str = "com.test.connection";
 

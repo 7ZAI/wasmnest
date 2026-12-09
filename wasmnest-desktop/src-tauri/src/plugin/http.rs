@@ -7,10 +7,9 @@
 //! 四件同处（与 pty / mdns / peer / ws 样板一致）：端口实现 / `install` 装配自报 /
 //! 白名单声明 + 强制引用行 / 装配器静态。
 //!
-//! 内核侧 `host_api/http.rs` **只剩** `HttpUnitExecutor`（host-task 单元执行器：
-//! 注册点必须与留 core 的任务引擎同侧）；它执行
-//! `http.fetch` 时经**实例级端口下发通道**（`HostPorts::domain_ports`）取本文件装入
-//! 的端口，不再自行构造 adapter。
+//! `http.fetch` 任务单元执行器随 T03 迁入本文件（内核只留 `UnitExecutor` 接口与
+//! 自报收集）；它执行时经**实例级端口下发通道**（`HostPorts::domain_ports`）取本文件
+//! 装入的端口，不再自行构造 adapter。
 //!
 //! ## 哪些机制**刻意留在宿主**（允许保留的薄壳）
 //!
@@ -40,6 +39,8 @@ use wasmnest_wasm_core::security::network_auth::{BatchAuth, OutboundVerdict};
 
 use wasmnest_wasm_core::host_api::check_permission;
 use wasmnest_wasm_core::host_api::context::WasmHostContext;
+use wasmnest_wasm_core::host_api::ports::TransportEndpointUsage;
+use wasmnest_wasm_core::host_api::unit_executor::UnitExecutor;
 
 use crate::plugin::bindings::wasmnest;
 
@@ -47,6 +48,7 @@ use crate::plugin::bindings::wasmnest;
 // 该 crate 的 inventory 自报静态不进最终二进制（装载期 missing 方向点名）；漏白名单
 // ⇒ unlisted 方向点名。判据：白名单条目与强制引用行必须同处，漏一处即装载期点名。
 wasmnest_host_kit::expect_host_module!(wasmnest_server_http::plugin_binding::MODULE_NAME);
+use crate::plugin::host_app::CtxAppHandle;
 use wasmnest_server_http as _;
 
 /// 端口的宿主实现
@@ -133,9 +135,7 @@ impl HttpPorts for HostHttpPorts {
         // 「缺席」与「投递失败」是两件事（能力域据此对无头流式请求显性报错），
         // 故这里返回 `None` 而不是给一个静默丢弃的 sink。
         let handle = self.ctx().app_handle()?;
-        Some(Arc::new(AppHandleEventSink {
-            handle: Arc::new(handle.clone()),
-        }))
+        Some(Arc::new(AppHandleEventSink { handle: handle.clone() }))
     }
 
     fn block_on_any(&self, fut: BoxedBlocked) -> Box<dyn Any + Send> {
@@ -187,12 +187,67 @@ impl HttpEventSink for AppHandleEventSink {
     }
 }
 
+// ==================== http.fetch 任务单元执行器（T03 迁宿主） ====================
+
+fn make_http_executor() -> Arc<dyn UnitExecutor> {
+    Arc::new(HttpUnitExecutor)
+}
+
+wasmnest_wasm_core::submit_unit_executor!("http.fetch", make_http_executor);
+
+/// `http.fetch` 任务单元执行器（kind 匹配 + 本次上下文取端口 + 转调能力域）
+///
+/// 执行体在 `wasmnest_server_http::plugin_binding::egress`；本类型只做宿主侧接线，
+/// 端口经实例级下发通道取**本次调用上下文**的那一份，不构造 adapter、不读进程级
+/// 单例。`may_prompt = false`：任务池线程绝不弹窗（与 fs 任务单元同款约束）。
+pub(crate) struct HttpUnitExecutor;
+
+impl UnitExecutor for HttpUnitExecutor {
+    fn matches(&self, kind: &str) -> bool {
+        kind == "http.fetch"
+    }
+
+    fn execute(
+        &self,
+        host_ctx: &Arc<WasmHostContext>,
+        owner: &str,
+        _kind: &str,
+        params: &serde_json::Value,
+    ) -> Result<Option<String>, String> {
+        let ports: Arc<dyn HttpPorts> =
+            wasmnest_host_kit::ports::domain_ports(host_ctx.as_ref(), wasmnest_server_http::plugin_binding::PORTS_KEY)
+                .ok_or_else(|| {
+                    format!(
+                        "host-http ports unavailable for `{owner}` task unit `http.fetch` — \
+                         the host must install its domain ports during boot"
+                    )
+                })?;
+        match wasmnest_server_http::plugin_binding::egress::http_fetch(&ports, owner, &params.to_string(), false) {
+            Ok(opt) => Ok(opt.map(|v| serde_json::json!(v).to_string())),
+            Err(e) => Err(e),
+        }
+    }
+}
+
+/// 传输端点使用面：HTTP/WS 两个注册表的宿主投影
+///
+/// 内核 `backgroundTransport` 租约只问「该插件启动链路内是否已注册对外端点」；
+/// 具体注册表留能力域，宿主在这一条窄口里合并两个 `count_by_owner`。
+struct HostTransportEndpointUsage;
+
+impl TransportEndpointUsage for HostTransportEndpointUsage {
+    fn has_endpoints(&self, plugin_id: &str) -> bool {
+        wasmnest_server_http::registry::count_by_owner(plugin_id) > 0
+            || wasmnest_server_websocket::endpoint::count_by_owner(plugin_id) > 0
+    }
+}
+
 /// 装配回调（host-kit 自报）：开机期装本域端口
 ///
 /// **两处登记**（各登一份等价对象，行为一致）：
 /// - **实例级** `WasmHostContext::set_domain_ports`：供插件实例经
 ///   `wasmnest_host_kit::ports::HostPorts::domain_ports` 取回（能力域 `ports_for` 的第一
-///   来源；内核 `HttpUnitExecutor` 取端口也走这条），使权限判定与出站授权落在**本实例
+///   来源；宿主 `HttpUnitExecutor` 取端口也走这条），使权限判定与出站授权落在**本实例
 ///   的**权限管理器 / 授权记录库上；
 /// - **进程级** `wasmnest_server_http::plugin_binding::install_ports`：供插件实例之外的
 ///   非实例路径（停用回收转发）使用。
@@ -205,6 +260,9 @@ fn install(host: Arc<dyn HostPorts>) {
     let ports: Arc<dyn HttpPorts> = Arc::new(HostHttpPorts { ctx: Arc::clone(&host) });
     ctx.set_domain_ports(wasmnest_server_http::plugin_binding::PORTS_KEY, Arc::clone(&ports));
     wasmnest_server_http::plugin_binding::install_ports(ports);
+    // 传输端点使用面与域端口同批装配（早于任何插件激活）：backgroundTransport
+    // 租约在激活链路里读取本端口，核心不再直接点名 HTTP/WS 注册表。
+    ctx.set_transport_endpoint_usage(Arc::new(HostTransportEndpointUsage));
 }
 
 /// 端口装配器静态（与白名单条目 / 强制引用行同处；内核装配链遍历本自报表）
@@ -292,6 +350,44 @@ impl wasmnest::http_endpoint::host_http_endpoint::Host for WasmPluginState {
 mod tests {
     use super::*;
 
+    /// 执行器自报：宿主 crate 的 `submit_unit_executor!` 能被内核收集面看到
+    ///
+    /// 这是原「HTTP 执行器在核心」结构锁迁移后的**宿主侧正向锚点**：执行器必须
+    /// 真的在宿主二进制里自报 `http.fetch`，而不是仅存在于源码文本。
+    #[test]
+    fn http_fetch_executor_is_self_reported_and_claims_only_fetch() {
+        let names: Vec<&str> = wasmnest_wasm_core::host_api::unit_executor::collected_unit_executors()
+            .map(|entry| entry.name)
+            .collect();
+        assert!(
+            names.contains(&"http.fetch"),
+            "宿主必须自报 http.fetch 执行器，实际: {names:?}"
+        );
+        let executor = HttpUnitExecutor;
+        assert!(executor.matches("http.fetch"));
+        assert!(!executor.matches("fs.read"));
+        assert!(!executor.matches("http.register-endpoint"));
+    }
+
+    /// 端口缺失必须显性报错（fail-visible：不 panic、不静默空转）
+    #[test]
+    fn missing_domain_ports_fail_loudly() {
+        // `build_host_ctx_at` 不装域端口；执行器的实例级通道必然为空。
+        let ctx = crate::plugin::test_ctx::build_host_ctx_at(None);
+        let err = HttpUnitExecutor
+            .execute(
+                &ctx,
+                "com.wasmnest.probe",
+                "http.fetch",
+                &serde_json::json!({ "url": "http://127.0.0.1:1/" }),
+            )
+            .expect_err("未装域端口的上下文必须显性报错，不得静默返回空结果");
+        assert!(
+            err.contains("host-http ports unavailable"),
+            "报错必须点名端口缺失与来源要求：{err}"
+        );
+    }
+
     /// 白名单声明、接口路径、权限位三件与能力域描述符逐字一致
     ///
     /// `expected_host_modules()` 含本模块名即证明 `expect_host_module!` 行仍在且被收集
@@ -337,7 +433,7 @@ mod tests {
     /// 装配器静态被内核装配链遍历到（自报 → 装 → 取回，三段闭环）
     ///
     /// 两条通道都断言：进程级 `ports()` 可取回；实例级 `domain_ports` 也装了同一份
-    /// ——后者正是内核 `HttpUnitExecutor` 执行 `http.fetch` 时的取端口路径。
+    /// ——后者正是宿主 `HttpUnitExecutor` 执行 `http.fetch` 时的取端口路径。
     #[test]
     fn submitted_installer_is_wired_into_the_boot_chain() {
         let (_, ctx) = wasmnest_wasm_core::test_support::setup_wasm_runtime();

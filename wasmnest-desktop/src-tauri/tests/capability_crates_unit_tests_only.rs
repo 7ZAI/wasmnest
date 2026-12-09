@@ -31,7 +31,7 @@
 //!
 //! 本次清退的两个实例（都来自 server-lib-split 票 08 的迁移裁决）：
 //! `wasmnest-server-http/tests/link_crypto_http.rs`（4 例，跨 http × core × crypto-engine
-//! 三 crate）与 `wasmnest-server-base/tests/error_envelope_ipc.rs`（3 例，`AppError` ×
+//! 三 crate）与 `wasmnest-base/tests/error_envelope_ipc.rs`（3 例，`AppError` ×
 //! Tauri IPC），已迁至 `src-tauri/tests/`，两个 crate 的 dev 内部依赖同步删除。
 //!
 //! ## 覆盖面按**目录约定**推导，不靠手写名单
@@ -58,7 +58,7 @@
 //! - `plugin-sdk-*` / `plugin-*-test` / `plugin-sdk-fixtures`：契约与夹具 crate，按设计
 //!   非 `wasmnest-` 前缀（迁根后它们是 `wasmnest-desktop/packages/` 下的全部内容，
 //!   2026-10-16 包名整批换 wasmnest 后治理面改扫 `wasmnest-*`）。
-//! - `wasmnest-server-base/src/` 内的 `#[cfg(test)]` 单元测试模块：**本锁要的就是它们**，
+//! - `wasmnest-base/src/` 内的 `#[cfg(test)]` 单元测试模块：**本锁要的就是它们**，
 //!   不在禁列。
 
 use std::collections::BTreeSet;
@@ -128,7 +128,7 @@ const MIGRATED_EVIDENCE: &[MigratedEvidence] = &[
     },
     MigratedEvidence {
         host_rel: "tests/error_envelope_ipc.rs",
-        came_from: "../wasmnest-lib/wasmnest-server-base/tests/",
+        came_from: "../wasmnest-lib/wasmnest-base/tests/",
         min_cases: 3,
     },
 ];
@@ -572,6 +572,17 @@ fn governed_crates_have_no_crate_level_integration_test_surfaces() {
     );
 }
 
+/// 显式登记的 dev 依赖例外：`(治理 crate, 内部 dev 依赖, 理由)`
+///
+/// 仅登记「机制状态机必须与真实 SQL 实现共测」的一条：授权账本三档/容量/来源
+/// 优先与私库五原语的行级契约，无法在 `wasmnest-host-sqlite` 侧反向依赖核心
+/// 来测试；内存替身另有同样用例，真实 SQLite 仅补原子性/约束差异。
+const DEV_DEP_EXCEPTIONS: [(&str, &str, &str); 1] = [(
+    "wasmnest-wasm-core",
+    "wasmnest-host-sqlite",
+    "SQL 契约测试：核心授权状态机 / 私库五原语需真实 SQLite 共测；实现 crate 不能反向依赖核心。生产依赖面仍为零（四形态门禁钉住）",
+)];
+
 /// C-3｜主判据②：治理 crate 的 `[dev-dependencies]` 不得含任何内部 crate
 ///
 /// 只服务 `src/` 内单元测试夹具的外部 dev 依赖（`tempfile` / `tracing-subscriber` 等）
@@ -594,12 +605,26 @@ fn governed_crates_have_no_dev_only_internal_crate_dependencies() {
             if prod.contains(dep) {
                 continue;
             }
+            if DEV_DEP_EXCEPTIONS
+                .iter()
+                .any(|(c, d, reason)| *c == crate_name.as_str() && *d == dep.as_str() && !reason.trim().is_empty())
+            {
+                continue;
+            }
             violations.push(format!(
                 "{crate_name}/Cargo.toml 的 [dev-dependencies] 含内部 crate `{dep}`\
                  （生产清单里没有它 ⇒ 只为测试存在的一条依赖边）。跨 crate 组合测试请迁到宿主 \
                  `src-tauri/tests/`，那里全部依赖都是生产依赖"
             ));
         }
+    }
+    for (crate_name, dep, reason) in DEV_DEP_EXCEPTIONS {
+        assert!(!reason.trim().is_empty(), "dev 依赖例外 {crate_name}->{dep} 必须写理由");
+        let manifest = read_manifest(crate_name);
+        assert!(
+            section_deps(&manifest, "dev-dependencies").contains(&dep.to_string()),
+            "dev 依赖例外已悬空：{crate_name} 的 dev-dependencies 不含 {dep}"
+        );
     }
     assert!(
         violations.is_empty(),

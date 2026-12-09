@@ -17,7 +17,6 @@
 mod support;
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use support::*;
 
@@ -216,23 +215,18 @@ fn host_whitelist_matches_collected_capability_modules() {
 /// 宿主自报的端口装配器必须覆盖已声明域（漏装配器 ⇒ guest 首调该域原语即 panic）
 ///
 /// 两条来源各自独立：白名单声明（`expect_host_module!`）保证「模块在二进制里」，
-/// 装配器（`submit_domain_ports_installer!`）保证「域端口已装」。本用例遍历装配器
-/// 并断言 pty 的实例级端口真的可取回（`domain_ports` 是插件实例的取端口通道）。
+/// 装配器（`submit_domain_ports_installer!`）保证「域端口已装」。`setup_wasm_runtime`
+/// 已走内核装配链遍历全部自报装配器；这里**不能**再次遍历——实例级端口表对同一域
+/// 重复装配是显性 panic（装配期编程错误），故直接核验 pty 实例级端口可取回。
 #[test]
 fn host_declared_pty_module_has_a_ports_installer() {
     let (_, host_ctx) = setup_wasm_runtime();
-    // setup 期已走内核装配链装过一遍（幂等）；这里再遍历一次取域名清单
-    let host_ports: Arc<dyn wasmnest_host_kit::HostPorts> = host_ctx.clone();
-    let installed = wasmnest_host_kit::install_domain_ports(host_ports);
-    assert!(
-        installed.contains(&"pty"),
-        "宿主必须自报 pty 端口装配器（src/plugin/pty.rs 的 submit_domain_ports_installer!）：{installed:?}"
-    );
 
     let domain_ports =
         wasmnest_host_kit::HostPorts::domain_ports(host_ctx.as_ref(), wasmnest_pty_engine::plugin_binding::DOMAIN);
     assert!(
         domain_ports.is_some(),
-        "装配后实例级域端口必须可取回（插件实例经 domain_ports 取端口）"
+        "装配链必须遍历到宿主自报的 pty 端口装配器\
+         （src/plugin/pty.rs 的 submit_domain_ports_installer!）：取不到 pty 实例级域端口"
     );
 }

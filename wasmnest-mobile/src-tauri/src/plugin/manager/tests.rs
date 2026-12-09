@@ -996,7 +996,7 @@ struct LeaseProbe {
 }
 
 #[async_trait::async_trait]
-impl wasmnest_server_base::service::ScopedService for LeaseProbe {
+impl wasmnest_base::service::ScopedService for LeaseProbe {
     fn key(&self) -> &'static str {
         "test.mobile.lease"
     }
@@ -1016,7 +1016,7 @@ impl wasmnest_server_base::service::ScopedService for LeaseProbe {
 /// 停用成功 / 激活失败 / 进入 Error 态。
 #[tokio::test]
 async fn test_service_leases_released_on_deactivate_activation_failure_and_error() {
-    use wasmnest_server_base::service::ScopedService;
+    use wasmnest_base::service::ScopedService;
 
     let (manager, _tmp) = setup_manager().await;
     let registry = manager.service_registry();

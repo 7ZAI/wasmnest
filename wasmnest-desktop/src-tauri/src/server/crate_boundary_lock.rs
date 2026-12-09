@@ -28,7 +28,7 @@
 //! - **④**：两个面各自抽 crate 后，零横向的执行方式从「源码文本锁」变成「靠注入
 //!   而非引用」。一旦宿主里多出第二个同时认识两面 crate 的生产模块，就说明有人在
 //!   组合根之外偷偷接了一根线——那正是让 `serve()` 只认 `TransportFace` 想消灭的形态。
-//! - **⑤**：`wasmnest_server_base::ports` 是进程级 `OnceLock`。曾经 GUI bootstrap 装
+//! - **⑤**：`wasmnest_base::ports` 是进程级 `OnceLock`。曾经 GUI bootstrap 装
 //!   它、无头 harness 不装，症状是网关 `ports::get() == None` 判 `PassThrough` →
 //!   插件激活期登记的**全部**宿主别名 404，而不依赖端口的路径（端口占用、WS 升级）
 //!   照常工作：七个跨端场景同时红，且看上去像协议 bug。锁把「装配点唯一」变成可执行
@@ -81,14 +81,9 @@ const HOST_CRATE: &str = "wasmnest-desktop-runtime";
 
 /// **登记表**：允许的向下依赖边（key crate → 它可以依赖的拆分产物兄弟）
 ///
-/// 形状即依赖图：`base` 是叶子地基；`crypto-engine` 与
-/// `core` 向上取地基；两个传输面只向下取 base + core；`peer-net` 是**独立引擎域**
-/// ——它不依赖 core，因为它对内核零引用，依赖 core 只是「同在 server 下」
-/// 的错觉。
-///
-/// 形状即依赖图：`base` 是叶子地基；`crypto-engine` 与 `core` 向上取地基；两个
-/// 传输面只向下取 base + core；`peer-net` 是**独立引擎域**——
-/// 它不依赖 core，因为它对内核零引用，依赖 core 只是「同在 server 下」的错觉。
+/// 形状即依赖图：`base` 是叶子地基（`transport` feature 同时持有 face 契约与
+/// serve）；`crypto-engine` 零内部依赖；两个传输面只向下取 base + 加密域；
+/// `peer-net` 是**独立引擎域**——它不依赖任何传输面，因为它对传输机制零引用。
 ///
 /// 新增边 = 改动架构，必须改本表并说明理由（登记表语义）。
 ///
@@ -108,30 +103,29 @@ const HOST_CRATE: &str = "wasmnest-desktop-runtime";
 /// **能力域之间、传输面之间、各域与传输面之间仍全部零横向**（各能力域之间不许互相
 /// 引用，否则会耦成一体，违背「按需组合不同核心」的前提）。
 const ALLOWED_DOWNWARD_EDGES: &[(&str, &[&str])] = &[
-    ("wasmnest-server-base", &[]),
+    ("wasmnest-base", &[]),
     // 2026-11-08：crypto-engine 自带 `CryptoError`，不再向上取 base 的
     // `AppError`（中性算法原语不背宿主错误信封）——它是本表里唯一零内部依赖的引擎域。
     ("wasmnest-crypto-engine", &[]),
+    // 链路加密宿主域：向下取共享地基 + 算法原语；协议字节面不在登记表内。
     (
-        "wasmnest-server-core",
-        &["wasmnest-server-base", "wasmnest-crypto-engine"],
+        "wasmnest-server-link-crypto",
+        &["wasmnest-base", "wasmnest-crypto-engine"],
     ),
+    // 传输面只向下取共享基底（`transport` feature 的 face 契约与 serve 都在基底里）
+    // 与加密域。原先的 transport-api / server-core 两个薄壳 crate 已并入
+    // `wasmnest-base`，表里不再有这两个名字——重建它们 = 又一层只为契约/锁存在的 crate。
     (
         "wasmnest-server-http",
-        &[
-            "wasmnest-server-base",
-            "wasmnest-server-core",
-            "wasmnest-crypto-engine",
-            "wasmnest-host-kit",
-        ],
+        &["wasmnest-base", "wasmnest-server-link-crypto", "wasmnest-host-kit"],
     ),
     (
         "wasmnest-server-websocket",
-        &["wasmnest-server-base", "wasmnest-server-core", "wasmnest-host-kit"],
+        &["wasmnest-base", "wasmnest-server-link-crypto", "wasmnest-host-kit"],
     ),
     (
         "wasmnest-server-peer-net",
-        &["wasmnest-server-base", "wasmnest-host-kit", "wasmnest-p2p-engine"],
+        &["wasmnest-base", "wasmnest-host-kit", "wasmnest-p2p-engine"],
     ),
     // 机制内核：不依赖任何拆分产物（机制面零内部依赖）
     ("wasmnest-host-kit", &[]),
@@ -143,22 +137,16 @@ const ALLOWED_DOWNWARD_EDGES: &[(&str, &[&str])] = &[
     // 本 crate）。向下边与四域同形：基础层（错误 / 常量）+ 机制内核 host-kit
     // （`WasmPluginState` / `HostModule` / `ModuleEntry` 是 `add_to_linker` 与自报
     // 的前提，与 http / ws / peer-net / discovery 完全一致）。
-    ("wasmnest-pty-engine", &["wasmnest-server-base", "wasmnest-host-kit"]),
+    ("wasmnest-pty-engine", &["wasmnest-base", "wasmnest-host-kit"]),
     // 整核本体：wasmnest-wasm-core 是全部拆分产物
     // 的组装点——站在基础层（base / host-kit）与全部能力域 crate（ws / peer / http）
     // 之上，把四通道与四闸门装配成一个可复用的插件机制内核。它依赖
-    // `wasmnest-plugin-api`（SDK WIT 绑定）与能力仓的 `wasmnest-peer-net` /
-    // `wasmnest-link-crypto`，但后两者不在拆分产物登记表内（第三方 / 独立 crate，
-    // 不归本锁管辖面）。
+    // `wasmnest-plugin-api`（SDK WIT 绑定）与能力仓的 `wasmnest-peer-net`，
+    // 但后者不在拆分产物登记表内（第三方 / 独立 crate，不归本锁管辖面）。
     (
         "wasmnest-wasm-core",
         &[
-            "wasmnest-server-base",
-            // server-core 仅 dev-dependencies（host_harness 测试起服）；生产段已随
-            // 端事实收口（2026-10-13）摘除：network.port 的 ServerSupervisor 读取迁
-            // 桌面宿主 `src-tauri/src/plugin/host_facts.rs`，内核经 HostFactsPort 取
-            // 值（端差异不进机制）。
-            "wasmnest-server-core",
+            "wasmnest-base",
             "wasmnest-host-kit",
             "wasmnest-server-websocket",
             "wasmnest-server-peer-net",
@@ -186,20 +174,20 @@ const ALLOWED_DOWNWARD_EDGES: &[(&str, &[&str])] = &[
 const REQUIRED_DOWNWARD_EDGES: &[(&str, &str)] = &[
     // 2026-11-08：`crypto-engine → server-base` 必填边摘除——crypto-engine
     // 自带 `CryptoError`、零内部 crate 依赖；base 也不再为 `From<CryptoError>` 反向认识它。
-    ("wasmnest-server-core", "wasmnest-server-base"),
-    ("wasmnest-server-core", "wasmnest-crypto-engine"),
-    ("wasmnest-server-http", "wasmnest-server-base"),
-    ("wasmnest-server-http", "wasmnest-server-core"),
-    ("wasmnest-server-websocket", "wasmnest-server-base"),
-    ("wasmnest-server-websocket", "wasmnest-server-core"),
-    ("wasmnest-server-peer-net", "wasmnest-server-base"),
+    ("wasmnest-server-link-crypto", "wasmnest-base"),
+    ("wasmnest-server-link-crypto", "wasmnest-crypto-engine"),
+    ("wasmnest-server-http", "wasmnest-base"),
+    ("wasmnest-server-http", "wasmnest-server-link-crypto"),
+    ("wasmnest-server-websocket", "wasmnest-base"),
+    ("wasmnest-server-websocket", "wasmnest-server-link-crypto"),
+    ("wasmnest-server-peer-net", "wasmnest-base"),
     // 能力域 crate 必须真的站在机制内核上（`add_to_linker::<WasmPluginState, D>`
     // 的单态 S 在 kit 里；缺这条边说明绑定层搬错了位置）
     ("wasmnest-discovery-engine", "wasmnest-host-kit"),
     // host-pty 能力域：生产 `[dependencies]` 必须有基础层
-    // （错误 / 常量 / 连接身份真源在 wasmnest-server-base；缺边 = 引擎复制了错误
+    // （错误 / 常量 / 连接身份真源在 wasmnest-base；缺边 = 引擎复制了错误
     // 类型或清单被误删）与机制内核（host-kit：WIT 接线 + 自报的前提，同四域）
-    ("wasmnest-pty-engine", "wasmnest-server-base"),
+    ("wasmnest-pty-engine", "wasmnest-base"),
     ("wasmnest-pty-engine", "wasmnest-host-kit"),
     // 同理：三个传输面各自持一份 `plugin_binding`（域实现 + 自报），也必须站在
     // 机制内核上。缺边 ⇒ 绑定层要么被搬回了宿主，要么那域根本没进 crate。
@@ -209,7 +197,7 @@ const REQUIRED_DOWNWARD_EDGES: &[(&str, &str)] = &[
     // 整核本体：必须真的站在基础层与全部能力域之上
     // （缺 host-kit ⇒ 机制内核被复制进本 crate；缺能力域 crate ⇒ 能力实现被复制进
     // 内核——两种都是明令禁止的形态）。
-    ("wasmnest-wasm-core", "wasmnest-server-base"),
+    ("wasmnest-wasm-core", "wasmnest-base"),
     ("wasmnest-wasm-core", "wasmnest-host-kit"),
     // 单形态（2026-10-13）：wasm-core → crypto-engine 必须边已摘除（认证中心 /
     // 密码学由桌面宿主直连 wasmnest-crypto-engine，内核零引用）
@@ -219,25 +207,29 @@ const REQUIRED_DOWNWARD_EDGES: &[(&str, &str)] = &[
     // `HostFactsPort`（`src-tauri/src/plugin/host_facts.rs`）并经
     // `PluginHost::new` 注入；server-core 降为 wasm-core 的 dev-dependency
     // （`host_harness` 测试起服），故本表不再要求生产边（ALLOWED 仍登记 dev 边）。
-    ("wasmnest-wasm-core", "wasmnest-server-websocket"),
-    ("wasmnest-wasm-core", "wasmnest-server-peer-net"),
-    ("wasmnest-wasm-core", "wasmnest-server-http"),
-    // wasm-core → pty-engine 必须边已摘除（连同内核侧 adapter 一起
-    // 消失）；ws / peer-net / http 三条边因内核仍用其引擎面（bus 帧投递 / 连接清单 /
-    // 端点登记）保留。discovery-engine 不进必填段且已整体摘边（单形态：mdns 引擎由
-    // 两端宿主各自直连；见上方 ALLOWED 表注释）。
+    // wasm-core → ws / peer-net / http 三条必须边已摘除：内核生产树对三个传输面
+    // 零编译依赖（帧投递走 server-base 的中立端口），继续要求这些边会把
+    // 「内核认识传输面」写回清单。ALLOWED 表保留对应条目只表示「若未来需要
+    // 重新接线，这条向下边是合法方向」，当前不要求存在。
+    // discovery-engine 不进必填段且已整体摘边（单形态：mdns 引擎由两端宿主各自
+    // 直连；见上方 ALLOWED 表注释）。
 ];
 
 /// 宿主源码里**允许**同时认识两个传输面 crate 的文件（断言 ④ 的登记表）
 ///
-/// 只有组合根：`wasmnest_server_core::app::serve` 只认 `TransportFace`，两个面的
+/// 只有组合根：`wasmnest_base::transport::serve_face` 只认 `TransportFace`，两个面的
 /// face 实现各自随面下沉，把 faces 交给 `serve` 这一步只有一处。新增条目必须同时
 /// 回答「为什么不能在组合根之外接线」。
 ///
-/// `src/commands.rs` 是唯一例外：`get_link_crypto_app_policies` **只读**地枚举
-/// HTTP / WS 端点注册表（`list_all()`）来展示「哪些应用当前有暴露面」，不装配面、
-/// 不调 `serve()`——审计读模型不是接线点（新增写面 / 装配面后仍必须回组合根）。
-const BOTH_FACES_ALLOWLIST: &[&str] = &["src/server/composition.rs", "src/commands.rs"];
+/// 两个例外都只**读**注册表、不装配面、不调 `serve()`：
+/// - `src/commands.rs`：`get_link_crypto_app_policies` 枚举 HTTP / WS 端点注册表
+///   （`list_all()`）展示「哪些应用当前有暴露面」，是审计读模型。
+/// - `src/plugin/http.rs`：`HostTransportEndpointUsage::has_endpoints` 把两个
+///   `count_by_owner` 合并成内核 `backgroundTransport` 租约要问的一个窄问题
+///   （该插件启动链路内是否已注册对外端点），是宿主端口实现，不是接线点。
+///
+/// 新增写面 / 装配面后仍必须回组合根。
+const BOTH_FACES_ALLOWLIST: &[&str] = &["src/server/composition.rs", "src/commands.rs", "src/plugin/http.rs"];
 
 /// 宿主源码里**允许**调 `ports::init`（装全局端口注册表）的文件（断言 ⑤ 的登记表）
 ///
@@ -715,7 +707,7 @@ fn manifest_parsing_is_section_accurate() {
                      serde = { version = \"1\", features = [\"derive\"] }\n\
                      wasmnest-server-core = { path = \"../wasmnest-server-core\" }\n\n\
                      [dev-dependencies]\nwasmnest-server-websocket = \"1\"\n\n\
-                     [build-dependencies]\nwasmnest-server-base = \"1\"\n";
+                     [build-dependencies]\nwasmnest-base = \"1\"\n";
     let prod = dep_keys(manifest, &["dependencies"]);
     assert!(
         prod.iter().any(|k| k == "wasmnest-server-core"),
@@ -733,7 +725,7 @@ fn manifest_parsing_is_section_accurate() {
         .any(|(s, k)| s == "dev-dependencies" && k == "wasmnest-server-websocket"));
     assert!(all
         .iter()
-        .any(|(s, k)| s == "build-dependencies" && k == "wasmnest-server-base"));
+        .any(|(s, k)| s == "build-dependencies" && k == "wasmnest-base"));
     // `[package]` 段的 `name = "x"` 不是依赖键：按段取依赖时不得混进来
     assert!(!prod.iter().any(|k| k == "name"), "[package] 段混进了依赖键：{prod:?}");
 }

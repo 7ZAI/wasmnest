@@ -59,8 +59,8 @@ describe('manifestPublishabilityIssues', () => {
 
   it('C-004 path 依赖回归 → 报错', () => {
     const text = RELEASE_MANIFEST_TEXT.replace(
-      /^wasmnest-link-crypto\s*=.*$/m,
-      'wasmnest-link-crypto = { path = "../../../wasmnest-lib/wasmnest-link-crypto" }',
+      /^wasmnest-base\s*=.*$/m,
+      'wasmnest-base = { path = "../../../wasmnest-lib/wasmnest-base" }',
     )
     const issues = manifestPublishabilityIssues(text, { tag: LIB_TAG })
     assert.ok(issues.some((i) => i.includes('path')), `报错应点名 path：${issues.join(' | ')}`)
@@ -105,7 +105,7 @@ describe('manifestPublishabilityIssues', () => {
     assert.doesNotMatch(RELEASE_MANIFEST_TEXT, /^\s*[\w-]+\s*=\s*\{[^}]*\bpath\s*=\s*"[^"]*wasmnest-lib/m)
     assert.match(
       RELEASE_MANIFEST_TEXT,
-      /^wasmnest-link-crypto\s*=\s*\{[^}]*\bgit\s*=\s*"https:\/\/github\.com\/7ZAI\/wasmnest-lib"/m,
+      /^wasmnest-base\s*=\s*\{[^}]*\bgit\s*=\s*"https:\/\/github\.com\/7ZAI\/wasmnest-lib"/m,
     )
   })
 })

@@ -11,7 +11,7 @@ use tokio_tungstenite::tungstenite::protocol::Message as WsMsg;
 use tracing::{debug, error, info, warn};
 // `WS_PLUGIN_CHANNEL` 只被本文件 `#[cfg(test)]` 段消费（业务帧不携带该头），
 // 放顶层导入会在非 test 构建报 unused import——随测试模块自持导入。
-use wasmnest_link_crypto::{
+use wasmnest_server_link_crypto::{
     b64_decode, generate_ephemeral, parse_negotiation, ClientWsCrypto, NEGOTIATION_HEADER, PROTOCOL_VERSION,
     WS_POLICY_HEADER, X25519_KEY_LEN,
 };
@@ -59,7 +59,7 @@ impl WsCryptoOffer {
         let (ephemeral_private, ephemeral_public) = generate_ephemeral();
         Some(Self {
             ephemeral_private,
-            ephemeral_public_b64: wasmnest_link_crypto::b64_encode(&ephemeral_public),
+            ephemeral_public_b64: wasmnest_server_link_crypto::b64_encode(&ephemeral_public),
             pinned_kd,
             strict: ctx.strict_mode,
         })
@@ -374,14 +374,14 @@ impl WsConnectionManager {
 mod tests {
     use super::*;
     use rand::rngs::OsRng;
-    use wasmnest_link_crypto::{derive_server_handshake, WS_PLUGIN_CHANNEL};
+    use wasmnest_server_link_crypto::{derive_server_handshake, WS_PLUGIN_CHANNEL};
     use x25519_dalek::{PublicKey, StaticSecret};
 
     fn offer(kd_public: [u8; X25519_KEY_LEN]) -> WsCryptoOffer {
         let (ephemeral_private, ephemeral_public) = generate_ephemeral();
         WsCryptoOffer {
             ephemeral_private,
-            ephemeral_public_b64: wasmnest_link_crypto::b64_encode(&ephemeral_public),
+            ephemeral_public_b64: wasmnest_server_link_crypto::b64_encode(&ephemeral_public),
             pinned_kd: Some(kd_public),
             strict: false,
         }

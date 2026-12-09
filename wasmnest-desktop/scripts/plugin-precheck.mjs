@@ -118,7 +118,7 @@ export const PLUGIN_WATCH_CMDS = [
   },
   {
     // Speech（服务型 wasm，L2）：工程住应用仓 `servers/` 分组。设置 / 记录 / 诊断页
-    // 与其它应用同一条 watch 闭环；本地推理在宿主 host-stt，不走前端构建。
+    // 与其它应用同一条 watch 闭环；识别全部走远端供应商，不走前端构建。
     group: 'servers',
     slug: 'speech',
     id: 'com.wasmnest.speech',

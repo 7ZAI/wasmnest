@@ -7,7 +7,8 @@ Redistributable x64，约 25 MB）。它由 CI 在构建前下载进来，再由
 ## 为什么必须有
 
 宿主 release 构建走 `x86_64-pc-windows-msvc`，Rust 对 MSVC target **默认动态链接**
-CRT；`stt` 能力域的 whisper.cpp 是 C++（cmake 默认 `/MD`），再叠一层 C++ 标准库依赖。
+CRT；历史 `stt` 能力域的 whisper.cpp 是 C++（cmake 默认 `/MD`），再叠一层 C++ 标准库
+依赖（该能力域已整体退役；安装器仍保留运行库兜底，防止其他 native 依赖回归时踩坑）。
 于是 exe 依赖 `VCRUNTIME140.dll` / `MSVCP140.dll`，而 Windows 10/11 只自带
 `ucrtbase.dll`——干净机器装完直接报「找不到 MSVCP140.dll」，应用起不来
 （2026-12-07 Windows 实机测试）。

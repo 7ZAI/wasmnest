@@ -1,7 +1,7 @@
 # 构建资源与 target 治理：落点全景 / 精确清理流程 / 验证
 
 > **本文件是 `AGENTS.md` 的拆分文档（构建资源与 target 治理）**：讲**手工精确清理**——磁盘吃紧时人 / Agent 按步照做的流程。
-> **自动治理**（宿主 `src-tauri/target` 15GB 阈值脚本、共享目录只报告）仍归 `docs/commands.md` §6 与 `wasmnest-desktop/scripts/check-target-size.js`；两边冲突时以脚本 + 本文实测为准，并回来修文档。
+> **显式治理**（宿主 `src-tauri/target` 15GB 阈值脚本、共享目录只报告；`pnpm run target:size` 手动触发，不挂 `prebuild`）仍归 `docs/commands.md` §6 与 `wasmnest-desktop/scripts/check-target-size.js`；两边冲突时以脚本 + 本文实测为准，并回来修文档。
 > **worktree 共用桶**（`.worktrees/**` 的 target 经软链落到 `<container>/target-shared/**`）由 `scripts/worktree-shared-target.mjs`（`pnpm run target:worktrees`）维护，见 §1.1。
 > 命令与门禁全景见 `docs/commands.md`；磁盘相关的「改了没生效」排查见 `docs/codemap.md` §6。
 
@@ -25,7 +25,7 @@
 | `<libRoot>/target/host-kits`、`<libRoot>/target/server-libs` | 能力仓各 crate 的 `.cargo/config.toml`（`wasm-core` / `pty-engine` / `host-kit` / `discovery-engine` → host-kits；`server-*` / `crypto-engine` / `p2p-engine` → server-libs） | ✅ 三级都可 | 平台仓构建**不读**这两个桶（平台经 path / git tag 在**自己**的 target 里编译），删它们只影响能力仓自己的 `cargo test` / 同场联调 |
 | `<testRoot>/cross-end-tests/target` | 跨端测试工程（独立 workspace） | ✅ 三级都可 | `cargo clean -p` 需在 `cross-end-tests/` 内按 package 名执行 |
 | `<testRoot>/target/perf` | `perf-tests/.cargo/config.toml`（`target-dir=../target/perf`） | ✅ Tier 1/3；⛔ **`fixtures/`** | 性能工程独立桶（与 cross-end-tests 分开避免 release 测量互相重编）；`fixtures/` 是性能夹具落点（约 146 MB），按 §4 禁删 |
-| `<libRoot>/<crate>/target`（**无** `.cargo/config.toml` 的 crate：`wasmnest-link-crypto` / `wasmnest-contract` / `wasmnest-cli-engine` / `wasmnest-os-contract` / `wasmnest-host-api-core` / `wasmnest-headless-host-probe` / `wasmnest-ws-client-engine`） | 各 crate 自己的 cargo 调用（无重定向） | ✅ 三级都可 | 独立桶，每个 crate 单独清；历史 `wasmnest-clipboard-engine/target` 等旧 crate 残留可删 |
+| `<libRoot>/<crate>/target`（**无** `.cargo/config.toml` 的 crate：`wasmnest-contract` / `wasmnest-cli-engine` / `wasmnest-host-api-core` / `wasmnest-ws-client-engine`） | 各 crate 自己的 cargo 调用（无重定向） | ✅ 三级都可 | 独立桶，每个 crate 单独清；历史 `wasmnest-clipboard-engine/target` 等旧 crate 残留可删 |
 | `<libRoot>/wasmnest-wasm-core/target` | 迁移前 per-crate 残留 | ✅ 可删（legacy） | 该 crate 已用 `.cargo/config.toml` 指向 `../target/host-kits`，这仍是旧落点（删除前 `grep target-dir wasmnest-wasm-core/.cargo/config.toml` 确认） |
 | `wasmnest-desktop` / `wasmnest-mobile` 的 `packages/<crate>/target`、`<appsRoot>/apps/<slug>/<end>/rust/target` | 历史错位残留 | ✅ 可删（legacy） | `pnpm run target:size`（在端目录跑）的 `[遗留]` 行即此类；标 `遗留·在用` 的一律不动 |
 | `<container>/target-shared/<repo>/…`（容器根，**仓外**） | `scripts/worktree-shared-target.mjs` 建的软链目标：`.worktrees/**` 里的 target 全部指到这里 | ✅ 可删（删空桶内容即可，链接照旧） | 2026-11-08 引入，见 §1.1；宿主的 15GB 阈值脚本**不覆盖**这里，需手工按 §3 清 |
@@ -161,7 +161,7 @@ find wasmnest/wasmnest-desktop/src-tauri/target wasmnest/wasmnest-mobile/src-tau
 - **按 `.d` 手工算 diff 再删**：技术上能拼（每个 unit 的 `.d` 列了源文件），但 cargo 没有这条通道，fingerprint 与输出不一致只会换来重编，收益为 0、风险非 0。要「按改动清」就用 §3.2 的包级粒度。
 - **删 `<appsRoot>/target/wasm-apps`、`wasmnest-mobile/target/wasm-apps` 的 `release/` 与 `wasm32-*/` 目录**（插件 wasm 产物 = host:pack / e2e 输入）、**删两端 `target/fixtures`**（e2e 夹具共享落点）。
 - **在有构建进行时清共享 target**（§2.①）。
-- 与自动脚本冲突：`prebuild` 的 15GB 阈值脚本会对**宿主** target 跑全量 `cargo clean`；手工清理不能替代它，也不要为绕开它去调阈值（改阈值前先读 `scripts/check-target-size.js` 头注释）。
+- 与显式脚本冲突：`pnpm run target:size` 的 15GB 阈值脚本会对**宿主** target 跑全量 `cargo clean`；手工清理不能替代它，也不要为绕开它去调阈值（改阈值前先读 `scripts/check-target-size.js` 头注释）。
 
 ## 5. 标准流程（照抄即可）
 

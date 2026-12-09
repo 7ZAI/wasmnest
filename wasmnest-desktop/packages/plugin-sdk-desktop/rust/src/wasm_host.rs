@@ -19,8 +19,9 @@ use crate::host::{
     FsDirEntry, FsStat, HostApp, HostAuth, HostBrowser, HostBus, HostClipboard, HostConfig,
     HostConnection, HostCrypto, HostError, HostEvents, HostFs, HostHttp, HostLog, HostMdns,
     HostMetrics, HostNotify, HostPeer, HostPlatform, HostPluginDatabase, HostProcess, HostPty,
-    HostStorage, HostTask, HostTunnel, HostWebsocket, HostWorker, NotifyOptions, PeerNodeConfig,
-    PeerNodeInfo, ProcessSyncResult, PtyRingFetch, TunnelConfig, TunnelExposeConfig,
+    HostPtyStream, HostStorage, HostTask, HostTunnel, HostWebsocket, HostWorker, NotifyOptions,
+    PeerNodeConfig, PeerNodeInfo, ProcessSyncResult, PtyRingFetch, TunnelConfig,
+    TunnelExposeConfig,
 };
 use crate::wasm::wasmnest::app::host_app;
 use crate::wasm::wasmnest::auth_center::host_auth_center;
@@ -47,6 +48,7 @@ use crate::wasm::wasmnest::plugin::host_storage;
 use crate::wasm::wasmnest::plugin::host_worker;
 use crate::wasm::wasmnest::process::host_process;
 use crate::wasm::wasmnest::pty::host_pty;
+use crate::wasm::wasmnest::pty::host_pty_stream;
 use crate::wasm::wasmnest::task::host_task;
 use crate::wasm::wasmnest::timer::host_timer;
 use crate::wasm::wasmnest::tunnel::host_tunnel;
@@ -936,6 +938,33 @@ impl HostPty for WasmHost {
 
     fn pty_is_running(&self, pty_id: &str) -> Result<bool, HostError> {
         host_pty::is_running(pty_id).map_err(|e| host_err("pty_is_running", e))
+    }
+}
+
+// ==================== host-pty-stream（PTY 输出到 WS 客户端的宿主侧搬运）====================
+
+impl HostPtyStream for WasmHost {
+    fn pty_stream_attach(
+        &self,
+        pty_id: &str,
+        endpoint_id: &str,
+        client_id: &str,
+        config_json: &str,
+    ) -> Result<String, HostError> {
+        host_pty_stream::attach(pty_id, endpoint_id, client_id, config_json)
+            .map_err(|e| host_err("pty_stream_attach", e))
+    }
+
+    fn pty_stream_ack(&self, stream_id: &str, acked_offset: u64) -> Result<(), HostError> {
+        host_pty_stream::ack(stream_id, acked_offset).map_err(|e| host_err("pty_stream_ack", e))
+    }
+
+    fn pty_stream_status(&self, stream_id: &str) -> Result<String, HostError> {
+        host_pty_stream::status(stream_id).map_err(|e| host_err("pty_stream_status", e))
+    }
+
+    fn pty_stream_detach(&self, stream_id: &str) -> Result<String, HostError> {
+        host_pty_stream::detach(stream_id).map_err(|e| host_err("pty_stream_detach", e))
     }
 }
 

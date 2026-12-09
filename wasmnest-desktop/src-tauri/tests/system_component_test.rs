@@ -19,6 +19,33 @@ use serde_json::json;
 use wasmnest_desktop_lib::wasm_core::manager::host::PluginHost;
 use wasmnest_desktop_lib::wasm_core::manifest::PluginState;
 
+/// 测试持久化面：真实 SQLite KV / 账本（T09：核心不再自带 SQLite）
+fn sqlite_storage(
+    db: Arc<Mutex<wasmnest_desktop_lib::db::Database>>,
+) -> wasmnest_desktop_lib::wasm_core::storage::PluginStorage {
+    wasmnest_desktop_lib::wasm_core::storage::PluginStorage::from_ports(
+        Arc::new(wasmnest_host_sqlite::SqliteKvRepository::new(db.clone())),
+        Arc::new(wasmnest_host_sqlite::SqliteAuthLedger::new(db)),
+    )
+}
+
+fn sqlite_parts(
+    db: Arc<Mutex<wasmnest_desktop_lib::db::Database>>,
+    storage: Arc<wasmnest_desktop_lib::wasm_core::storage::PluginStorage>,
+    plugin_db_root: std::path::PathBuf,
+) -> wasmnest_desktop_lib::wasm_core::host_api::context::HostStorageParts {
+    wasmnest_desktop_lib::wasm_core::host_api::context::HostStorageParts {
+        storage,
+        settings: Arc::new(wasmnest_host_sqlite::SqliteSettingsStore::new(db.clone())),
+        secrets: Arc::new(wasmnest_host_sqlite::SqliteSecretsStore::new(db)),
+        plugin_db_factory: Arc::new(wasmnest_host_sqlite::SqlitePluginDbFactory::new()),
+        plugin_db_root: Some(plugin_db_root),
+        events: None,
+        prompts: None,
+        paths: Arc::new(wasmnest_desktop_lib::wasm_core::host_api::ports::UnimplementedHostPaths),
+    }
+}
+
 /// 实例化系统组件 fixture 并注入宿主（kind=System，探测断言含 host-storage）
 /// 装配闭环：系统组件注册能力 + 应用插件经 Linker 路由消费，
 /// 读到的值来自系统组件实例私有 KV 而非宿主 SQLite（证明转发到达组件实例）
@@ -643,7 +670,8 @@ async fn test_boot_activates_system_components_before_app_plugins() {
         Database::new(&std::path::PathBuf::from(":memory:")).unwrap(),
     ));
     db.lock().expect("db lock").init_schema().unwrap();
-    PluginStorage::new(db.clone())
+    let storage = Arc::new(sqlite_storage(db.clone()));
+    storage
         .save_activated_plugins(&HashMap::from([(app_id.to_string(), true)]))
         .await
         .expect("seed persisted activation state");
@@ -651,11 +679,9 @@ async fn test_boot_activates_system_components_before_app_plugins() {
     // 用户插件目录（dev 合入的第 3 参）：本用例无用户安装插件，指向空临时目录
     let user_plugins_dir = tmp_dir.path().join("user-plugins");
     let host = PluginHost::new(
-        db,
+        sqlite_parts(db, storage, user_plugins_dir.clone()),
         &plugins_dir,
         &user_plugins_dir,
-        None,
-        None,
         Vec::new(),
         wasmnest_wasm_core::manager::runtime::AbiPolicy {
             form: Some(wasmnest_desktop_lib::wasm_core::manager::runtime::FORM_COMPONENT),
@@ -770,17 +796,16 @@ async fn setup_three_layer_host(tmp_dir: &tempfile::TempDir, l2_manifest_extra: 
         Database::new(&std::path::PathBuf::from(":memory:")).unwrap(),
     ));
     db.lock().expect("db lock").init_schema().unwrap();
-    PluginStorage::new(db.clone())
+    let storage = Arc::new(sqlite_storage(db.clone()));
+    storage
         .save_activated_plugins(&HashMap::from([(L3_ID.to_string(), true)]))
         .await
         .expect("seed persisted activation state (L3 only)");
 
     let host = PluginHost::new(
-        db,
+        sqlite_parts(db, storage, tmp_dir.path().join("plugin-dbs")),
         &plugins_dir,
         &user_plugins_dir,
-        None,
-        None,
         Vec::new(),
         wasmnest_wasm_core::manager::runtime::AbiPolicy {
             form: Some(wasmnest_desktop_lib::wasm_core::manager::runtime::FORM_COMPONENT),

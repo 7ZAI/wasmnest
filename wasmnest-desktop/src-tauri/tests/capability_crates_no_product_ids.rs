@@ -55,9 +55,9 @@ const SCANNED_CRATES: &[&str] = &[
     // 下每个 `wasmnest-*` 目录归桶——新建即入面，
     // 不留 `PENDING` 窗口（它没有需要先清偿的产品 id 债）。
     "wasmnest-contract",
-    "wasmnest-server-base",
+    "wasmnest-base",
     "wasmnest-crypto-engine",
-    "wasmnest-server-core",
+    "wasmnest-server-link-crypto",
     "wasmnest-server-http",
     "wasmnest-server-websocket",
     "wasmnest-server-peer-net",
@@ -68,18 +68,12 @@ const SCANNED_CRATES: &[&str] = &[
     // 自移动端 fork crate 抽根的 WS 出站连接引擎（ADR 0043）：句柄表 / 心跳 /
     // 退避重连 / 帧信封，全是传输机制，无任何产品语义。与上者同理——抽根即入扫描面。
     "wasmnest-ws-client-engine",
-    // 链路加密协议（纯字节协议：HTTP 信封 / WS 握手 IKM / 二进制帧），零产品语义；
-    // 2026-11 引入，补登记进扫描面。
-    "wasmnest-link-crypto",
     // 仓库级插件组件化工具（file-transfer 单产物后双端共用同一编码路径，2026-10-13
     // 自移动 SDK rust/tools/ 提升）：core module → Component 编码（等价
     // wasm-tools component new），零产品语义。随桌面 SDK 发布工具链（54fe8d3）
     // 迁桌面 SDK 包 `packages/plugin-sdk-desktop/tools/componentize`（目录名去掉
     // wasmnest- 前缀，落点见 `crate_dir`）。
     "wasmnest-componentize",
-    // OS 能力契约房（2026-12-04 clipboard + notify 合并）：只持 WIT 契约
-    // （实现按端住宿主），零产品语义；合并后单个 crate 入扫描面。
-    "wasmnest-os-contract",
     // CLI 能力域机制骨架（3a811f1）：CLI 调用契约 / manifest cli 段，零产品语义；
     // 同上补登记。
     "wasmnest-cli-engine",
@@ -96,9 +90,6 @@ const SCANNED_CRATES: &[&str] = &[
     // 实现层；与 host-kit 的分工见其 lib.rs 头注）——2026-10-14 补登记：C-3 反向断言
     // 已报未归桶（早于本锁覆盖面扩展），漏桶即锁失效。
     "wasmnest-host-api-core",
-    // 无头宿主探针（能力域脱绑长期门禁：`cargo tree` 零 wasmtime / wit-bindgen /
-    // inventory / host-kit / plugin-api）——纯门禁 crate，零产品语义；同上补登记。
-    "wasmnest-headless-host-probe",
     // 内网穿透中继守护进程（T13）：独立 Linux 二进制 + Docker 交付，零内部 crate
     // 依赖（形态锁在 crate 内 `src/boundary_lock.rs`）。它跑在公网 VPS 上代替宿主
     // 转发密文，**不得**知道任何产品身份——入扫描面正是这条边的判据。
@@ -107,12 +98,15 @@ const SCANNED_CRATES: &[&str] = &[
     // 结果（协议白名单 / 私网闸门 / 响应上限），纯机制零产品语义；引入时漏登记，
     // 2026-11-29 C-3 反向断言报漏桶后补登记。
     "wasmnest-server-browser",
-    // 语音识别能力域（host-stt：模型目录 / 会话 / 异步任务 / 结果归一，whisper 后端
-    // feature 门控），纯机制零产品语义；同上补登记。
-    "wasmnest-stt-engine",
     // 音频采集能力域（host-audio：设备枚举 / 会话 / PCM 归一 / 帧环 / 电平），纯机制
     // 零产品语义（crate 自带 boundary_lock 同样以「持产品 id 即违例」为判据）；同上补登记。
     "wasmnest-audio-engine",
+    // 主库 / 插件私有库唯一 SQLite 实现（T04/T09）：连接加固 / schema 单一真源 /
+    // 幂等迁移，纯机制零产品语义；新建时漏登记，T14 重跑本锁时补入。
+    "wasmnest-host-sqlite",
+    // 插件安装包读取/展开共享实现（T14：zip 格式安全 / 条目与体积上限 / 显性错误），
+    // 双端宿主共用一份，纯机制零产品语义；新建即入扫描面。
+    "wasmnest-plugin-archive",
 ];
 
 /// 已知的、暂未纳入扫描的 `wasmnest-*` crate（各有明确在办票据）
@@ -142,7 +136,7 @@ const PLACEHOLDER_SEGMENTS: &[&str] = &["xxx", "test", "other", "example", "samp
 /// 已退役的宿主面词汇（AGENTS §5.3）：`host-session` / `host-terminal` 连同权限位
 /// 整体退役，业务下沉到 `com.wasmnest.bedcode`。任何形态的生产引用都红。
 ///
-/// 后两个是本轮实际删掉的死常量名（原 `wasmnest-server-base/src/constants.rs` 的
+/// 后两个是本轮实际删掉的死常量名（原 `wasmnest-base/src/constants.rs` 的
 /// `PLUGIN_SESSION_RING_FETCH_MAX_BYTES` / `ENV_WASMNEST_SESSION_ID`，零消费者）。
 /// 列进来是为了让「删掉」变成「删掉且锁住」——否则它们随时能被原样写回。
 const RETIRED_HOST_SURFACE_TOKENS: &[&str] = &[

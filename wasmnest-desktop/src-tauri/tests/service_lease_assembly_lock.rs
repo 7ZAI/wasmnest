@@ -39,8 +39,14 @@ fn boot_assembles_and_injects_service_registry_before_plugin_host() {
     let transport = pos(&lib, "TransportService::register", "bootstrap/run.rs");
     let peer = pos(&lib, "PeerNodeService::register", "bootstrap/run.rs");
     // 注释里多次提到 `PluginHost::new` / `apply_autostart`，取**实际调用**形态
-    let plugin_host = pos(&lib, "block_on(wasm_core::PluginHost::new(", "bootstrap/run.rs");
-    let autostart = pos(&lib, "block_on(lifecycle.apply_autostart())", "bootstrap/run.rs");
+    // （T10 起装配整体在 `tauri::async_runtime::block_on(async { … })` 内执行，
+    // 调用点自身不再是 `block_on(PluginHost::new(` 的单行形态）
+    let plugin_host = pos(
+        &lib,
+        "let plugin_host = wasm_core::PluginHost::new(",
+        "bootstrap/run.rs",
+    );
+    let autostart = pos(&lib, "lifecycle.apply_autostart().await", "bootstrap/run.rs");
 
     assert!(
         ports < plugin_host,
@@ -56,7 +62,12 @@ fn boot_assembles_and_injects_service_registry_before_plugin_host() {
     );
 
     // new 的末参必须是注入的注册表（Some(service_registry.clone())）
-    let new_block = &lib[plugin_host..(plugin_host + 1600).min(lib.len())];
+    // 按字符边界截取片段：源码含中文注释，固定字节窗口可能落在多字节字符中间
+    let mut new_end = (plugin_host + 1600).min(lib.len());
+    while !lib.is_char_boundary(new_end) {
+        new_end -= 1;
+    }
+    let new_block = &lib[plugin_host..new_end];
     assert!(
         new_block.contains("Some(service_registry.clone())"),
         "PluginHost::new 必须接收服务注册表（否则激活期 acquire 退化为无租约路径）"
@@ -73,7 +84,12 @@ fn endpoint_host_impls_only_preregister_without_starting_transport() {
         let register = src
             .find("fn register_endpoint(")
             .unwrap_or_else(|| panic!("{file} 缺 register_endpoint"));
-        let block = &src[register..(register + 1200).min(src.len())];
+        // 按字符边界截取片段：源码含中文注释，固定字节窗口可能落在多字节字符中间
+        let mut end = (register + 1200).min(src.len());
+        while !src.is_char_boundary(end) {
+            end -= 1;
+        }
+        let block = &src[register..end];
         assert!(
             block.contains(binding),
             "{file} 的 register_endpoint 必须只登记到能力域路由表"
@@ -212,11 +228,11 @@ fn background_transport_lease_follows_runtime_not_surface() {
         "acquire 必须在启动成功后（失败分支的 release 补偿之前）——顺序漂移会让失败激活也留租"
     );
     assert!(
-        activation.contains("registry.has(wasmnest_server_base::service::TRANSPORT_SERVICE_KEY)"),
+        activation.contains("registry.has(wasmnest_base::service::TRANSPORT_SERVICE_KEY)"),
         "内核必须按「本端是否装配传输面」跳过（移动端没有 net.transport），不得把 UnknownService 当成功"
     );
     assert!(
-        activation.contains("count_by_owner(plugin_id)"),
+        activation.contains("transport_endpoint_usage()") && activation.contains("has_endpoints(plugin_id)"),
         "运行期租约必须复用端点事实源（无端点应用不得制造空壳广播）"
     );
 

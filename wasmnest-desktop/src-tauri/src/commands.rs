@@ -16,9 +16,11 @@ use std::sync::Arc;
 use tauri::{Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tracing_subscriber::filter::EnvFilter;
-use wasmnest_server_base::metrics::ServerMetrics;
-use wasmnest_server_base::status::ServerStatusInfo;
-use wasmnest_server_core::link_crypto;
+use wasmnest_base::metrics::ServerMetrics;
+use wasmnest_base::status::ServerStatusInfo;
+// 链路加密宿主域（T06 自 server-core 迁出）：本文件按 `link_crypto::<类型>` 取用，
+// 故在此给 crate 起别名——迁移前是 `use wasmnest_server_core::link_crypto;` 的模块路径。
+use wasmnest_server_link_crypto as link_crypto;
 use wasmnest_wasm_core::manager::host::PluginHost;
 
 use crate::plugin::require_host_frontend;
@@ -534,8 +536,8 @@ pub fn confirm_window_close(
 
 // 宿主设置页的「打开日志目录」入口（外壳命令，不经插件权限链）。
 //
-// 平台定位实现本体在引擎模块 [`crate::system::opener`]——同一份实现也被插件
-// 原语 `host-platform.reveal-in-dir` 使用（ABI v22）。原
+// 平台定位实现本体在宿主系统模块 [`crate::system::opener`]——同一份实现也被
+// 插件原语 `host-platform.reveal-in-dir` 使用（ABI v22）。原
 // `plugin_reveal_in_dir` 命令 + `system:open` 权限 + 前端 `context.system`
 // 插件 API 桥已随该原语化一并退役；宿主只保留这条设置页自用的薄命令。
 
@@ -773,14 +775,14 @@ pub fn report_frontend_log(logs: Vec<FrontendLogEntry>) {
 
 // ==================== 插件命令 ====================
 
-// 插件系统 Tauri 命令 — 重新导出 api_bridge 中的所有命令
+// 插件系统 Tauri 命令 — 重新导出宿主 plugin::api_bridge 中的所有命令
 
-pub use crate::wasm_core::api_bridge::*;
+pub use crate::plugin::api_bridge::*;
 
 /// app 前端 env.invoke 白名单（审计/DX 面，非安全边界）
 ///
 /// 真源语义：app 挂载环境的 `env.invoke` 只放行本表命令；安全边界仍在 Rust 命令门禁
-/// （管理类命令的宿主面凭证门，见 wasm-core api_bridge）。来源 = 2026-10-24 全仓盘点
+/// （管理类命令的宿主面凭证门，见宿主 `plugin/api_bridge`）。来源 = 2026-10-24 全仓盘点
 ///（2026-10-24 全仓盘点）：auth-center / monitor 调 plugin_list_loaded，bedcode 调设置三命令；
 /// 2026-11-03 增链路加密**只读**能力查询；2026-11-04 应用策略写入口改为 app 通道
 /// 令牌门（`set_app_link_crypto_policy`），不在本白名单——白名单是无身份代理，
@@ -969,12 +971,7 @@ pub async fn get_app_link_crypto_policy(
     credential: String,
     plugin_host: State<'_, Arc<PluginHost>>,
 ) -> Result<link_crypto::EncryptionPolicy> {
-    wasmnest_wasm_core::manager::host::api_bridge::authorize_plugin_call(
-        plugin_host.inner(),
-        webview.label(),
-        &plugin_id,
-        &credential,
-    )?;
+    crate::plugin::api_bridge::authorize_plugin_call(plugin_host.inner(), webview.label(), &plugin_id, &credential)?;
     Ok(link_crypto::app_policy(&plugin_id))
 }
 
@@ -994,12 +991,7 @@ pub async fn set_app_link_crypto_policy(
     plugin_host: State<'_, Arc<PluginHost>>,
     db: State<'_, Arc<std::sync::Mutex<Database>>>,
 ) -> Result<()> {
-    wasmnest_wasm_core::manager::host::api_bridge::authorize_plugin_call(
-        plugin_host.inner(),
-        webview.label(),
-        &plugin_id,
-        &credential,
-    )?;
+    crate::plugin::api_bridge::authorize_plugin_call(plugin_host.inner(), webview.label(), &plugin_id, &credential)?;
     if !plugin_host.is_activated(&plugin_id).await {
         return Err(crate::AppError::Plugin(format!("Plugin {plugin_id} is not activated")));
     }
@@ -1058,9 +1050,9 @@ pub async fn get_server_metrics() -> Result<ServerMetrics> {
     Ok(supervisor.get_metrics().await)
 }
 
-/// 更新服务器端口配置
+/// 更新服务器端口配置（HTTP 面与 WS 面各自一个端口，必须不同）
 #[tauri::command]
-pub async fn update_server_port(app_handle: tauri::AppHandle, port: u16) -> Result<()> {
+pub async fn update_server_port(app_handle: tauri::AppHandle, port: u16, ws_port: Option<u16>) -> Result<()> {
     // 保存到配置文件
     let config_path = app_handle
         .path()
@@ -1069,14 +1061,23 @@ pub async fn update_server_port(app_handle: tauri::AppHandle, port: u16) -> Resu
         .join("config.properties");
 
     let mut config = AppConfig::load(&config_path)?;
+    // `ws_port` 缺省 = 保留配置文件里的现值（旧命令面只传 HTTP 端口，不得因此
+    // 把 WS 端口重置成默认值或与 HTTP 撞车）
+    let ws_port = ws_port.unwrap_or(config.network.ws_port);
+    if port == 0 || ws_port == 0 || port == ws_port {
+        return Err(crate::AppError::Config(format!(
+            "无效端口配置：HTTP 面 {port} / WS 面 {ws_port} 必须非零且互不相同"
+        )));
+    }
     config.network.port = port;
+    config.network.ws_port = ws_port;
     config.save(&config_path)?;
 
     // 更新 supervisor 内存中的端口
     let supervisor = ServerSupervisor::global();
-    supervisor.update_port(port).await?;
+    supervisor.update_ports(port, ws_port).await?;
 
-    tracing::info!("Server port updated to {}", port);
+    tracing::info!(port, ws_port, "Server ports updated");
     Ok(())
 }
 
@@ -1093,12 +1094,13 @@ pub async fn update_server_network_config(app_handle: tauri::AppHandle, network_
 
     let mut config = AppConfig::load(&config_path)?;
     let port = network_config.port;
+    let ws_port = network_config.ws_port;
     config.network = network_config;
     config.save(&config_path)?;
 
     // 只更新端口（启停由服务租约决定；network.auto_start 已退役、不再生效）
     let supervisor = ServerSupervisor::global();
-    supervisor.update_port(port).await?;
+    supervisor.update_ports(port, ws_port).await?;
 
     tracing::info!("Server network config updated");
     Ok(())
@@ -1118,12 +1120,13 @@ pub async fn reset_server_network_config(app_handle: tauri::AppHandle) -> Result
     let mut config = AppConfig::load(&config_path)?;
     let default_config = NetworkConfig::default();
     let port = default_config.port;
+    let ws_port = default_config.ws_port;
     config.network = default_config.clone();
     config.save(&config_path)?;
 
     // 只更新端口（启停由服务租约决定；network.auto_start 已退役、不再生效）
     let supervisor = ServerSupervisor::global();
-    supervisor.update_port(port).await?;
+    supervisor.update_ports(port, ws_port).await?;
 
     tracing::info!("Server network config reset to defaults");
     Ok(default_config)

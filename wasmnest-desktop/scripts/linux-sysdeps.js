@@ -2,8 +2,7 @@
  * Linux 原生依赖构建环境自举（非 root sysdeps，桌面端 dev / build 共用）
  *
  * 背景：wasmnest-audio-engine 的 backend-cpal 依赖 alsa-sys，构建脚本用 pkg-config
- * 找 alsa.pc；wasmnest-stt-engine 的 backend-whisper 依赖 bindgen（libclang）与 cmake。
- * 本机 sudo 需要密码、系统未装 libasound2-dev / libclang-16-dev，这些依赖由
+ * 找 alsa.pc。本机 sudo 需要密码、系统未装 libasound2-dev，该依赖由
  * apt download + dpkg -x 解包到用户目录，靠环境变量注入。
  *
  * 为什么不只依赖 shell 配置：`~/.bashrc` / `~/.profile` 只在交互式 / 登录 shell 生效，
@@ -106,9 +105,9 @@ function failMissing(rootHint) {
       ? `  已检测到 sysdeps 根目录但内容不完整：${rootHint}`
       : '  未找到任何可用的 sysdeps 解包目录',
     '  修复方式（二选一）：',
-    '    1) 有 sudo：sudo apt install libasound2-dev libclang-16-dev cmake',
-    '    2) 无 sudo：apt download 上述包后用 dpkg -x 解包到',
-    `       ${join(homedir(), '.local', 'share', 'wasmnest-sysdeps')}/{alsa-root,clang-root,cmake-root}`,
+    '    1) 有 sudo：sudo apt install libasound2-dev',
+    '    2) 无 sudo：apt download libasound2-dev 后用 dpkg -x 解包到',
+    `       ${join(homedir(), '.local', 'share', 'wasmnest-sysdeps')}/alsa-root`,
     '       或用 WASMNEST_SYSDEPS=<目录> 指向已有解包根目录',
   ]
   console.error(lines.join('\n'))
@@ -121,10 +120,6 @@ function failMissing(rootHint) {
  * 注入项与 WasmNest 构建链的真实需求一一对应：
  *   PKG_CONFIG_PATH / LIBRARY_PATH：alsa-sys 找头文件与链接库
  *   RUSTFLAGS：rust-lld 的 -lasound 搜索路径
- *   LIBCLANG_PATH / LD_LIBRARY_PATH：bindgen dlopen libclang（其依赖 libLLVM 仍需
- *     动态加载器搜索路径）
- *   BINDGEN_EXTRA_CLANG_ARGS：clang 内置头文件（stdint.h 等）
- *   PATH：cmake（whisper.cpp 构建）
  */
 export function ensureLinuxSysdeps() {
   if (process.platform !== 'linux') return
@@ -141,27 +136,6 @@ export function ensureLinuxSysdeps() {
   prependPath('PKG_CONFIG_PATH', join(alsaLib, 'pkgconfig'))
   prependPath('LIBRARY_PATH', alsaLib)
   prependRustflags(alsaLib)
-
-  const clangRoot = join(root, 'clang-root')
-  if (existsSync(join(clangRoot, DEB_LIB))) {
-    const clangLib = join(clangRoot, DEB_LIB)
-    process.env.LIBCLANG_PATH = clangLib
-    prependPath('LD_LIBRARY_PATH', join(root, 'cmake-root', DEB_LIB))
-    prependPath('LD_LIBRARY_PATH', clangLib)
-
-    const clangInc = join(clangRoot, 'usr/lib/llvm-16/lib/clang/16/include')
-    if (existsSync(clangInc)) {
-      const extra = process.env.BINDGEN_EXTRA_CLANG_ARGS ?? ''
-      if (!extra.includes(`-I${clangInc}`)) {
-        process.env.BINDGEN_EXTRA_CLANG_ARGS = extra
-          ? `-I${clangInc} ${extra}`
-          : `-I${clangInc}`
-      }
-    }
-  }
-
-  const cmakeBin = join(root, 'cmake-root', 'usr', 'bin')
-  if (existsSync(cmakeBin)) prependPath('PATH', cmakeBin)
 
   console.log(`[linux-sysdeps] 已注入非 root 解包依赖环境：${root}`)
   if (!hasAlsaPkgConfig()) {

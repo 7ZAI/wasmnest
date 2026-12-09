@@ -18,6 +18,8 @@
 //! 单测注释里的 #lesson）。tests/ 下每个文件是独立测试二进制 → 与其他文件
 //! 进程隔离，全局单例天然不冲突。
 
+mod support;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -113,11 +115,9 @@ async fn init_test_app_context() {
         std::fs::create_dir_all(&user_plugins_dir).expect("create temp user plugins dir failed");
 
         let plugin_host = PluginHost::new(
-            db.clone(),
+            support::sqlite_storage_parts_for_db(db.clone()),
             &plugins_dir,
             &user_plugins_dir,
-            None,
-            None,
             Vec::new(),
             wasmnest_wasm_core::manager::runtime::AbiPolicy {
                 form: Some(wasmnest_desktop_lib::wasm_core::manager::runtime::FORM_COMPONENT),

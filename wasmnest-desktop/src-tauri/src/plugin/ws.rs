@@ -32,9 +32,9 @@
 use std::any::Any;
 use std::sync::Arc;
 
+use wasmnest_base::ports::BusPort;
 use wasmnest_host_kit::ports::{downcast_host, HostPorts};
 use wasmnest_host_kit::{HostModule, HostModuleDesc, ModuleEntry, WasmPluginState};
-use wasmnest_server_base::ports::BusPort;
 use wasmnest_server_websocket::plugin_binding::ports::{BoxedBlocked, FrameDispatch, WsFrameTarget, WsPorts};
 
 use wasmnest_wasm_core::bus::{HostBusPort, MessageBus, WsFrameDispatch};
@@ -200,6 +200,97 @@ pub fn purge_for_plugin(plugin_id: &str) -> usize {
         &wasmnest_server_websocket::plugin_binding::ports::ports(),
     )
 }
+
+// ==================== 声明端点激活钩子（#32） ====================
+
+/// 激活成功期：登记 manifest 声明的 WS 端点（生命周期随激活）
+///
+/// 核心在激活成功分支只做权限门 + 声明下发；本函数完成端点表登记。路径 / 认证
+/// 档位非法时保持既有 `warn!` + 跳过（不阻断激活，端点不可达）；`ws:server`
+/// 权限门在核心与本函数各校验一次（同一份 `PermissionManager`，双保险）。
+fn register_declared_ws_endpoints(host: &dyn HostPorts, plugin_id: &str, declarations_json: &str) {
+    let ctx = downcast_host::<WasmHostContext>(host);
+    if !check_permission(
+        ctx,
+        plugin_id,
+        wasmnest_wasm_core::permission::PERMISSION_WS_SERVER,
+        "host-websocket.register-endpoint",
+    ) {
+        tracing::warn!(
+            plugin_id = %plugin_id,
+            "manifest declared ws endpoints skipped: missing ws:server permission"
+        );
+        return;
+    }
+    let endpoints: Vec<wasmnest_wasm_core::manifest::WsEndpointContribution> =
+        match serde_json::from_str(declarations_json) {
+            Ok(endpoints) => endpoints,
+            Err(error) => {
+                tracing::error!(
+                    plugin_id = %plugin_id,
+                    error = %error,
+                    "manifest declared ws endpoints payload is not valid; not registered"
+                );
+                return;
+            }
+        };
+
+    // 端点登记的总线端口：帧投递侧必须绑定本实例总线（多上下文不串）。
+    let bus_port = HostWsPorts::from_bus(ctx.message_bus().clone()).bus_port();
+    use wasmnest_server_websocket::wire::EndpointAuth;
+    for endpoint in &endpoints {
+        let path = endpoint.path().trim();
+        if path.is_empty()
+            || path.contains('/')
+            || path.contains('.')
+            || path.chars().count() > wasmnest_wasm_core::system::constants::PLUGIN_WS_ENDPOINT_PATH_MAX_LEN
+        {
+            tracing::warn!(
+                plugin_id = %plugin_id,
+                declared = %endpoint.path(),
+                "manifest declared ws endpoint path invalid, endpoint not registered (unreachable by design)"
+            );
+            continue;
+        }
+        let auth = match EndpointAuth::parse_with(endpoint.auth_raw(), EndpointAuth::None) {
+            Ok(auth) => auth,
+            Err(error) => {
+                tracing::warn!(
+                    plugin_id = %plugin_id,
+                    declared = %endpoint.path(),
+                    error = %error,
+                    "manifest declared ws endpoint has invalid auth, not registered"
+                );
+                continue;
+            }
+        };
+        match wasmnest_server_websocket::endpoint::register(plugin_id, path, auth, None, None, Arc::clone(&bus_port)) {
+            Ok(entry) => tracing::info!(
+                plugin_id = %plugin_id,
+                endpoint_id = %entry.endpoint_id,
+                mount_path = %entry.mount_path,
+                auth = auth.as_str(),
+                "manifest-declared ws endpoint registered"
+            ),
+            Err(error) => tracing::warn!(
+                plugin_id = %plugin_id,
+                declared = %endpoint.path(),
+                error = %error,
+                "plugin ws endpoint registration failed"
+            ),
+        }
+    }
+}
+
+/// 声明端点激活钩子：与 server-websocket 的停用回收 `HOOKS` 分名（后者只管 purge）
+static WS_DECLARED_ENDPOINTS_HOOKS: wasmnest_host_kit::DomainHooks = wasmnest_host_kit::DomainHooks {
+    name: "ws-declared-endpoints",
+    on_manifest_load: None,
+    on_plugin_activate: Some(register_declared_ws_endpoints),
+    on_plugin_purge: None,
+};
+
+wasmnest_host_kit::submit_hooks!(WS_DECLARED_ENDPOINTS_HOOKS);
 
 // ==================== host-websocket-server（桌面扩展：WIT 绑定 + 模块自报） ====================
 //
@@ -388,6 +479,133 @@ mod tests {
         assert_eq!(WS_SERVER_DESC.name, WS_SERVER_MODULE_NAME);
         assert_eq!(WS_SERVER_DESC.interfaces, WS_SERVER_MODULE_INTERFACES);
         assert_eq!(WS_SERVER_DESC.permissions, WS_SERVER_MODULE_PERMISSIONS);
+    }
+
+    /// 声明端点激活钩子必须自报且唯一（漏接 / 重复都显性可见）
+    #[test]
+    fn ws_declared_endpoints_hook_is_collected_once() {
+        let names = wasmnest_host_kit::DomainHooksRegistry::collected().names();
+        assert_eq!(
+            names.iter().filter(|name| **name == "ws-declared-endpoints").count(),
+            1,
+            "声明端点激活钩子必须恰好收集一次，实际: {names:?}"
+        );
+    }
+
+    /// 合法声明登记（缺省 none / 显式 jwt 透传），非法路径跳过
+    #[test]
+    fn declared_ws_endpoints_register_only_valid_entries() {
+        let ctx = crate::plugin::test_ctx::build_host_ctx_at(None);
+        let plugin_id = "com.wasmnest.probe.ws-declared-valid";
+        wasmnest_wasm_core::host_api::grant_permissions(ctx.as_ref(), plugin_id, &["ws:server"]);
+        let declarations = serde_json::json!([
+            { "path": "echo" },
+            { "path": "chat", "auth": "jwt" },
+            { "path": "bad/path" }
+        ])
+        .to_string();
+        register_declared_ws_endpoints(ctx.as_ref(), plugin_id, &declarations);
+
+        use wasmnest_server_websocket::wire::EndpointAuth;
+        let echo = wasmnest_server_websocket::endpoint::find_by_mount(
+            &wasmnest_server_websocket::endpoint::mount_path(plugin_id, "echo"),
+        )
+        .expect("echo 声明应登记");
+        assert_eq!(echo.auth, EndpointAuth::None, "缺省档 = none");
+        let chat = wasmnest_server_websocket::endpoint::find_by_mount(
+            &wasmnest_server_websocket::endpoint::mount_path(plugin_id, "chat"),
+        )
+        .expect("chat 声明应登记");
+        assert_eq!(chat.auth, EndpointAuth::Jwt, "显式 jwt 原样登记");
+        assert!(
+            wasmnest_server_websocket::endpoint::find_by_mount(&wasmnest_server_websocket::endpoint::mount_path(
+                plugin_id, "bad/path"
+            ))
+            .is_none(),
+            "含 / 的声明不得登记（fail-visible）"
+        );
+        wasmnest_server_websocket::endpoint::purge_for_plugin(plugin_id);
+    }
+
+    /// 无 ws:server 权限：声明不得登记
+    #[test]
+    fn declared_ws_endpoints_require_permission() {
+        let ctx = crate::plugin::test_ctx::build_host_ctx_at(None);
+        let plugin_id = "com.wasmnest.probe.ws-declared-denied";
+        let declarations = serde_json::json!([{ "path": "guarded" }]).to_string();
+        register_declared_ws_endpoints(ctx.as_ref(), plugin_id, &declarations);
+        assert!(
+            wasmnest_server_websocket::endpoint::find_by_mount(&wasmnest_server_websocket::endpoint::mount_path(
+                plugin_id, "guarded"
+            ))
+            .is_none(),
+            "无 ws:server 权限不得登记端点"
+        );
+    }
+
+    /// 注册表真实下发：激活钩子 → 登记，停用钩子 → 回收，再次激活 → 重登记
+    ///
+    /// 这是核心 `dispatch_declared_ws_endpoints` 与宿主钩子之间的端到端接线证据
+    /// （不是直接调用 hook 函数）。
+    #[test]
+    fn domain_hooks_registry_drives_declared_ws_activation_and_purge() {
+        // 先安装宿主 WS 端口（`on_plugin_purge` 的能力域回收路径需要进程级端口）
+        let _runtime = wasmnest_wasm_core::test_support::setup_wasm_runtime();
+        let ctx = crate::plugin::test_ctx::build_host_ctx_at(None);
+        let plugin_id = "com.wasmnest.probe.ws-declared-registry";
+        wasmnest_wasm_core::host_api::grant_permissions(ctx.as_ref(), plugin_id, &["ws:server"]);
+        let declarations = serde_json::json!([{ "path": "echo" }]).to_string();
+        let mount = wasmnest_server_websocket::endpoint::mount_path(plugin_id, "echo");
+
+        let called = wasmnest_host_kit::DomainHooksRegistry::collected().on_plugin_activate(
+            ctx.as_ref(),
+            plugin_id,
+            &declarations,
+        );
+        assert!(called >= 1, "宿主必须至少有一个激活钩子处理声明端点");
+        assert!(
+            wasmnest_server_websocket::endpoint::find_by_mount(&mount).is_some(),
+            "激活钩子必须登记声明端点"
+        );
+
+        wasmnest_host_kit::DomainHooksRegistry::collected().on_plugin_purge(plugin_id);
+        assert!(
+            wasmnest_server_websocket::endpoint::find_by_mount(&mount).is_none(),
+            "停用钩子必须回收声明端点"
+        );
+
+        let called = wasmnest_host_kit::DomainHooksRegistry::collected().on_plugin_activate(
+            ctx.as_ref(),
+            plugin_id,
+            &declarations,
+        );
+        assert!(called >= 1);
+        assert!(
+            wasmnest_server_websocket::endpoint::find_by_mount(&mount).is_some(),
+            "再次激活必须重登记声明端点"
+        );
+        wasmnest_server_websocket::endpoint::purge_for_plugin(plugin_id);
+    }
+
+    /// 停用回收后重新激活：同一钩子再次登记成功（deactivate→activate 不丢）
+    #[test]
+    fn declared_ws_endpoint_rebuilds_after_purge() {
+        let ctx = crate::plugin::test_ctx::build_host_ctx_at(None);
+        let plugin_id = "com.wasmnest.probe.ws-declared-rebuild";
+        wasmnest_wasm_core::host_api::grant_permissions(ctx.as_ref(), plugin_id, &["ws:server"]);
+        let declarations = serde_json::json!([{ "path": "echo" }]).to_string();
+        let mount = wasmnest_server_websocket::endpoint::mount_path(plugin_id, "echo");
+
+        register_declared_ws_endpoints(ctx.as_ref(), plugin_id, &declarations);
+        assert!(wasmnest_server_websocket::endpoint::find_by_mount(&mount).is_some());
+        wasmnest_server_websocket::endpoint::purge_for_plugin(plugin_id);
+        assert!(wasmnest_server_websocket::endpoint::find_by_mount(&mount).is_none());
+        register_declared_ws_endpoints(ctx.as_ref(), plugin_id, &declarations);
+        assert!(
+            wasmnest_server_websocket::endpoint::find_by_mount(&mount).is_some(),
+            "停用回收后重新激活必须重建声明端点"
+        );
+        wasmnest_server_websocket::endpoint::purge_for_plugin(plugin_id);
     }
 
     /// 装配器静态被内核装配链遍历到（自报 → 装 → 取回，三段闭环）

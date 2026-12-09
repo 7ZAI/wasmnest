@@ -36,8 +36,9 @@ use std::any::Any;
 use std::sync::Arc;
 
 use wasmnest_host_kit::ports::{downcast_host, HostPorts};
-use wasmnest_pty_engine::plugin_binding::ports::{BoxedBlocked, BoxedTask, PtyHostConfig, PtyPorts};
+use wasmnest_pty_engine::plugin_binding::ports::{BoxedBlocked, BoxedTask, PtyHostConfig, PtyPorts, PtyStreamPorts};
 use wasmnest_pty_engine::PtyEngineConfig;
+use wasmnest_server_websocket::plugin_binding::ports::WsPorts;
 use wasmnest_wasm_core::host_api::check_permission;
 use wasmnest_wasm_core::host_api::context::WasmHostContext;
 use wasmnest_wasm_core::system::config::AppConfig;
@@ -55,6 +56,11 @@ use wasmnest_pty_engine as _;
 pub struct HostPtyPorts {
     /// 宿主上下文（擦除形态；`ctx()` 向下转型取具体类型）
     ctx: Arc<dyn HostPorts>,
+    /// WS 服务端端口（搬运出口：向端点客户端发二进制帧）
+    ///
+    /// 复用宿主同一份 `HostWsPorts`：权限门 / 端点属主仲裁与插件直发完全同一条路径，
+    /// 搬运流不是绕过安全闸门的第二条出口。
+    ws_ports: Arc<dyn WsPorts>,
 }
 
 impl HostPtyPorts {
@@ -62,12 +68,34 @@ impl HostPtyPorts {
     pub fn from_ctx(ctx: Arc<WasmHostContext>) -> Self {
         // `Arc<WasmHostContext>` → `Arc<dyn HostPorts>`：上下文实现 HostPorts（机制内核的
         // 类型擦除通道），此处只做一次 unsize 转型
-        Self { ctx }
+        let ws_ports: Arc<dyn WsPorts> = Arc::new(crate::plugin::ws::HostWsPorts::from_ctx(Arc::clone(&ctx)));
+        let ctx: Arc<dyn HostPorts> = ctx;
+        Self { ctx, ws_ports }
+    }
+
+    /// 装配路径：宿主只交出擦除后的上下文
+    pub fn from_erased(ctx: Arc<dyn HostPorts>) -> Self {
+        let ws_ports: Arc<dyn WsPorts> = Arc::new(crate::plugin::ws::HostWsPorts::from_erased(Arc::clone(&ctx)));
+        Self { ctx, ws_ports }
     }
 
     /// 向下转型回具体宿主上下文（类型不符即 panic：这是装配期编程错误，不是运行期输入）
     fn ctx(&self) -> &WasmHostContext {
         downcast_host::<WasmHostContext>(self.ctx.as_ref())
+    }
+
+    /// 权限门（两条端口 trait 共用同一实现，避免判定口径漂移）
+    fn permission(&self, plugin_id: &str, permission: &str, api: &str) -> bool {
+        check_permission(self.ctx(), plugin_id, permission, api)
+    }
+
+    /// 任务派生（两条端口 trait 共用）
+    fn spawn(&self, name: &'static str, task: BoxedTask) {
+        wasmnest_wasm_core::system::error_boundary::spawn_with_error_boundary_on(
+            &wasmnest_wasm_core::runtime_util::ambient_handle(),
+            name,
+            task,
+        );
     }
 }
 
@@ -77,7 +105,7 @@ impl PtyPorts for HostPtyPorts {
         // wasm-core 的 `host_api::check_permission`：同一份 PermissionManager、同一条
         // 拒绝 warn 路径（结构化字段），不另起一套判定。拿不到权限管理器时
         // 它返回 false（fail-safe），能力域据此回 `permission denied: …`。
-        check_permission(self.ctx(), plugin_id, permission, api)
+        self.permission(plugin_id, permission, api)
     }
 
     fn publish(&self, topic: &str, payload: serde_json::Value) {
@@ -108,11 +136,40 @@ impl PtyPorts for HostPtyPorts {
     fn spawn_task(&self, name: &'static str, task: BoxedTask) {
         // 显式派生到 ambient runtime：WASI 预打开模式下插件调用跑在**无 runtime
         // handle 的阻塞线程**上，那里 `tokio::spawn` 立即 panic 并污染 wasmtime Store
-        wasmnest_wasm_core::system::error_boundary::spawn_with_error_boundary_on(
-            &wasmnest_wasm_core::runtime_util::ambient_handle(),
-            name,
-            task,
-        );
+        self.spawn(name, task);
+    }
+}
+
+/// 搬运出口：字节从 PTY 环直接进 WS 客户端出站队列
+///
+/// 每次发货都经 WS 服务端域的权限门（`ws:server`）与端点属主仲裁；本适配器只把
+/// 「谁发给谁」原样转给 WS 引擎，不缓存客户端状态、不做业务解释。
+impl PtyStreamPorts for HostPtyPorts {
+    fn check_permission(&self, plugin_id: &str, permission: &str, api: &str) -> bool {
+        self.permission(plugin_id, permission, api)
+    }
+
+    fn client_attached(&self, plugin_id: &str, endpoint_id: &str, client_id: &str) -> Result<bool, String> {
+        wasmnest_server_websocket::plugin_binding::ws_is_endpoint_client(
+            &self.ws_ports,
+            plugin_id,
+            endpoint_id,
+            client_id,
+        )
+    }
+
+    fn send_binary(&self, plugin_id: &str, endpoint_id: &str, client_id: &str, data: &[u8]) -> Result<(), String> {
+        wasmnest_server_websocket::plugin_binding::ws_try_send_binary_to_client(
+            &self.ws_ports,
+            plugin_id,
+            endpoint_id,
+            client_id,
+            data,
+        )
+    }
+
+    fn spawn_task(&self, name: &'static str, task: BoxedTask) {
+        self.spawn(name, task);
     }
 }
 
@@ -130,10 +187,18 @@ impl PtyPorts for HostPtyPorts {
 /// `host-pty` 原语就取端口，取不到直接 panic（fail-visible）。
 fn install(host: Arc<dyn HostPorts>) {
     let ctx = downcast_host::<WasmHostContext>(host.as_ref());
-    // 端口对象持一份引用（`ctx` 的向下转型借用仍在用 host，故不移动它）
-    let ports: Arc<dyn PtyPorts> = Arc::new(HostPtyPorts { ctx: Arc::clone(&host) });
+    let concrete = Arc::new(HostPtyPorts::from_erased(Arc::clone(&host)));
+    let pty_handle: Arc<HostPtyPorts> = Arc::clone(&concrete);
+    let ports: Arc<dyn PtyPorts> = pty_handle;
+    let stream_handle: Arc<HostPtyPorts> = Arc::clone(&concrete);
+    let stream_ports: Arc<dyn PtyStreamPorts> = stream_handle;
     ctx.set_domain_ports(wasmnest_pty_engine::plugin_binding::PORTS_KEY, Arc::clone(&ports));
+    ctx.set_domain_ports(
+        wasmnest_pty_engine::plugin_binding::STREAM_PORTS_KEY,
+        Arc::clone(&stream_ports),
+    );
     wasmnest_pty_engine::plugin_binding::install_ports(ports);
+    wasmnest_pty_engine::plugin_binding::ports::install_stream_ports(stream_ports);
 }
 
 /// 端口装配器静态（与白名单条目 / 强制引用行同处；内核装配链遍历本自报表）
@@ -164,7 +229,7 @@ mod tests {
         assert_eq!(module_name, "pty", "白名单键即装载期日志与错误文案里的模块名");
         assert_eq!(
             wasmnest_pty_engine::plugin_binding::MODULE_INTERFACES,
-            &["wasmnest:pty@0.0.1/host-pty"],
+            &["wasmnest:pty@0.1.0/host-pty", "wasmnest:pty@0.1.0/host-pty-stream",],
             "接口路径必须与 WIT 契约逐字一致（改错即 guest import 失配）"
         );
         assert_eq!(

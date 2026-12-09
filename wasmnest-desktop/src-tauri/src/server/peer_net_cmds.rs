@@ -24,7 +24,7 @@ use wasmnest_server_peer_net::{
 /// 此前窗口内装配的端口既无句柄（`peer_start_node` 报 `resolve app data dir failed:
 /// no runtime context`）又钉死了占位总线）。
 pub fn peer_ctx(app: &AppHandle) -> Arc<PeerCtx> {
-    let ports = match wasmnest_server_base::ports::get().cloned() {
+    let ports = match wasmnest_base::ports::get().cloned() {
         Some(ports) => ports,
         None => {
             tracing::warn!("server ports not installed yet; assembling an equivalent instance for peer ctx");

@@ -4,11 +4,12 @@
 //! 本目录只保留宿主壳职责（组合根 / 服务器运行时 / 生命周期 / 端口实现 / 边界锁 /
 //! 端口占用交互 / 命令壳）。
 //!
-//! 组合装配（`TransportFace` + `serve`）、链路加密、两个传输面（HTTP / WebSocket）
-//! 与对等网络引擎域均已抽为独立 crate
-//! （`../wasmnest-lib/wasmnest-server-core` / `-http` / `-websocket` / `-peer-net`），宿主侧不再有
+//! 组合装配（`TransportFace` + `serve_face`）、链路加密、两个传输面（HTTP /
+//! WebSocket）与对等网络引擎域均已下沉能力仓（face 契约与 serve 在
+//! `wasmnest-base` 的 `transport` feature，传输面在 `-http` / `-websocket`，引擎在
+//! `-peer-net`），宿主侧不再有
 //! `server::core` / `server::http` / `server::websocket` / `server::peer_net` 模块；
-//! 本目录的职责：组合根（`composition`：把两个面的 face 交给内核 `serve`、
+//! 本目录的职责：组合根（`composition`：把两个面的 face 分别交给 `serve_face`、
 //! 并持有全局端口注册表的**唯一**装配点）、服务器运行时（`runner`：唯一持有
 //! `ServerHandle` / 崩溃监控 / 生命周期广播）、生命周期与指标采样（`supervisor`）、
 //! `net.transport` 服务租约（`transport_service`）、端口实现（`ports_impl`）、crate 边界锁

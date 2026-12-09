@@ -237,6 +237,14 @@ class PluginLoaderClass {
       logger.error(`[PluginLoader] Error clearing registry for ${pluginId}:`, e)
     }
 
+    // 先等一次 Vue flush，让运行面组件随注册表清理真正卸载，再通知后端停用。
+    // 顺序不可反：后端停用会撤销插件的全部权限，而组件卸载与在途初始化
+    // （get-settings / get-device-snapshot 等）可能晚于一次 IPC 往返才落地；
+    // 若二者并行，这些命令会在权限已撤销后到达，报成 `permission denied`
+    // （真机日志：Plugin deactivated 后 7~20ms 出现 storage / mdns 拒绝）。
+    // 前端先收口 ⇔ 后端后停用，停用后不会再有插件命令在途。
+    await nextTick()
+
     // 通知后端（无论前端模块是否加载过）
     try {
       await pluginCmds.pluginDeactivate(pluginId)
@@ -244,11 +252,9 @@ class PluginLoaderClass {
       logger.error(`[PluginLoader] Error notifying backend for deactivation of ${pluginId}:`, e)
     }
 
-    // 运行期 store 作用域作废：等一次 Vue flush 让运行面组件随注册表清理先卸载，
-    // 再 $dispose 本次运行期的全部 store——组件仍持有 store 时提前作废会把半死的
-    // store 留在渲染路径上（后端停用是 IPC 往返，回来时 flush 通常已跑完，此处兜底）。
-    // 作用域丢弃后，再次激活 useStore() 会新建 store（回到初始 state）
-    await nextTick()
+    // 运行期 store 作用域作废：组件已在上一步 flush 中卸载，此时 $dispose 不会
+    // 把半死的 store 留在渲染路径上。作用域丢弃后，再次激活 useStore() 会新建
+    // store（回到初始 state）。
     disposeAppRunScope(pluginId)
 
     logger.log(`[PluginLoader] Plugin deactivated: ${pluginId}`)

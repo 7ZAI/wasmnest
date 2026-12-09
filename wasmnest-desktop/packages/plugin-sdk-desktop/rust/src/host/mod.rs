@@ -41,9 +41,9 @@ pub mod task;
 pub mod timer;
 /// 内网穿透通道（`host-tunnel`，T06）
 pub mod tunnel;
-pub mod ws;
 /// 内嵌 worker 调度（`host-worker`）：提交 / 取消插件自持的即用即弃计算 wasm
 pub mod worker;
+pub mod ws;
 
 pub use app::HostApp;
 pub use auth::HostAuth;
@@ -68,16 +68,19 @@ pub use notify::{HostNotify, NotifyOptions};
 pub use peer::{HostPeer, PeerNodeConfig, PeerNodeInfo};
 pub use platform::HostPlatform;
 pub use process::{HostProcess, ProcessSyncResult};
-pub use pty::{pty_event_topic, HostPty, PtyRingFetch, PtySpawnConfig, PTY_EXIT, PTY_OUTPUT};
+pub use pty::{
+    pty_event_topic, HostPty, HostPtyStream, PtyRingFetch, PtySpawnConfig, PtyStreamConfig,
+    PTY_EXIT, PTY_OUTPUT,
+};
 pub use storage::HostStorage;
 pub use task::{HostTask, TaskPlan, TaskProgress, TaskUnit};
 pub use timer::HostTimer;
 pub use tunnel::{HostTunnel, TunnelConfig, TunnelExposeConfig};
+pub use worker::HostWorker;
 pub use ws::{
     ws_event_topic, HostWebsocket, WS_CLIENT_CONNECT, WS_CLIENT_DISCONNECT, WS_CLOSE, WS_ERROR,
     WS_OPEN,
 };
-pub use worker::HostWorker;
 
 /// 宿主调用错误
 ///

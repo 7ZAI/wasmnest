@@ -7,11 +7,11 @@
 
 #[cfg(debug_assertions)]
 use crate::bench_channel;
-use crate::db::Database;
 use crate::wasm_core;
 use crate::{commands, plugin, plugin_updates, server, system};
 use std::sync::Arc;
 use tauri::{Emitter, Manager};
+use wasmnest_host_sqlite::Database;
 
 use super::frontend_channel::frontend_channel_session_hook;
 use super::logging::init_logging;
@@ -28,6 +28,52 @@ pub struct AppStartTime(pub(crate) std::time::Instant);
 
 /// 宿主读取插件目录的环境变量名（启动流程的唯一读取点，`run_with` 也写它）
 pub(crate) const PLUGINS_DIR_ENV: &str = "WASMNEST_PLUGINS_DIR";
+
+/// 用户安装应用目录的环境变量名（覆盖 `app_data_dir()/plugins`）。
+///
+/// 存在理由：dev 与安装版共用同一个 `identifier`（`com.wasmnest.app`），
+/// `app_data_dir` 因此完全相同——安装版 zip 装进用户目录的副本会与 dev 构建的
+/// 内置产物争同一 id。内核裁决只看 semver（`load_builtin_and_user`：同更新源且
+/// 用户副本版本严格新于内置才允许覆盖），而 dev 分支按 versioning 纪律不 bump，
+/// 版本号停在上一发布值，于是「发布 tag 装出来的副本」恒新于「dev 源码构建」，
+/// 运行的是旧代码却显示更高版本（2026-12-07 实测：内置 0.0.2 / 用户 0.0.3）。
+///
+/// 设为独立目录即隔离 dev 与安装版的用户安装面；未设置时行为逐字不变。
+pub(crate) const USER_PLUGINS_DIR_ENV: &str = "WASMNEST_USER_PLUGINS_DIR";
+
+/// 用户安装应用目录在 `app_data_dir` 下的默认子目录名。
+///
+/// dev 构建用 `plugins-dev` 与安装版 `plugins` 分开：不设该隔离时，dev 与安装版
+/// 争同一目录，dev 运行的是安装版留下的旧副本（见 [`USER_PLUGINS_DIR_ENV`]）。
+/// 判据用 `tauri::is_dev()`（= `!custom-protocol`），因此 `pnpm run tauri:dev`、
+/// 裸 `tauri dev`、`cargo tauri dev` 三条路径一致生效——不依赖启动脚本注入。
+fn default_user_plugins_subdir() -> &'static str {
+    if tauri::is_dev() {
+        "plugins-dev"
+    } else {
+        "plugins"
+    }
+}
+
+/// 解析用户安装应用目录：显式覆盖优先，否则 `app_data_dir/<dev?plugins-dev:plugins>`。
+///
+/// 与 [`PLUGINS_DIR_ENV`] 同口径：空字符串等同「未设置」（回退默认），
+/// 但拼错的路径只告警不阻断——用户安装目录缺失是合法状态（全新安装尚未装任何
+/// 应用），阻断启动的收益远小于代价。
+pub(crate) fn resolve_user_plugins_dir(app_data_dir: impl Into<std::path::PathBuf>) -> std::path::PathBuf {
+    let from_env = std::env::var(USER_PLUGINS_DIR_ENV)
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+        .map(std::path::PathBuf::from);
+    match from_env {
+        Some(dir) => {
+            tracing::info!("User plugins dir from {USER_PLUGINS_DIR_ENV}: {:?}", dir);
+            dir
+        }
+        None => app_data_dir.into().join(default_user_plugins_subdir()),
+    }
+}
 
 /// 把外部插件目录写进宿主启动环境，返回写入的目录。
 ///
@@ -270,14 +316,20 @@ pub fn run() {
                 }
             };
 
-            // 用户插件目录（app_data_dir/plugins）：zip 安装的插件所在地（可卸载），
+            // 用户插件目录（默认 app_data_dir/plugins）：zip 安装的插件所在地（可卸载），
             // 与只读的内置目录（resource_dir/resources/plugins/desktop）分离。
             // 应用整包同样要从这里经 asset 协议装载 / 读图标，故与内置目录一起放行。
-            let user_plugins_dir = app_handle
-                .path()
-                .app_data_dir()
-                .expect("Failed to get app data dir")
-                .join("plugins");
+            //
+            // `WASMNEST_USER_PLUGINS_DIR` 可把它指向独立目录：dev 与安装版共用同一
+            // `identifier`，默认路径下两者的用户安装面是同一个——dev 分支版本号停在
+            // 上一发布值，安装版副本恒满足内核「同更新源且版本更新」的覆盖例外，
+            // 于是 dev 运行的是旧代码（见常量注释）。隔离后两条路径互不干扰。
+            let user_plugins_dir = resolve_user_plugins_dir(
+                app_handle
+                    .path()
+                    .app_data_dir()
+                    .expect("Failed to get app data dir"),
+            );
 
             // ==================== 应用整包目录进 asset protocol 作用域 ====================
             //
@@ -323,16 +375,37 @@ pub fn run() {
                 }
             }
 
-            let ws_port = app_config.network.port;
+            // HTTP 面与 WS 面各自一个端口，两个都要检查可用性
+            let http_port = app_config.network.port;
+            let ws_port = app_config.network.ws_port;
 
-            // 检查端口可用性
-            let ws_port = match server::host_port::check_and_resolve_port(&app_handle, ws_port) {
+            let http_port = match server::host_port::check_and_resolve_port(
+                &app_handle,
+                http_port,
+                server::host_port::PortSlot::Http,
+            ) {
                 Ok(port) => port,
                 Err(e) => {
-                    tracing::error!("Port check failed: {}", e);
+                    tracing::error!("HTTP port check failed: {}", e);
+                    http_port // 使用原端口，服务器启动会失败并记录日志
+                }
+            };
+            let ws_port = match server::host_port::check_and_resolve_port(
+                &app_handle,
+                ws_port,
+                server::host_port::PortSlot::WebSocket,
+            ) {
+                Ok(port) => port,
+                Err(e) => {
+                    tracing::error!("WS port check failed: {}", e);
                     ws_port // 使用原端口，服务器启动会失败并记录日志
                 }
             };
+            if http_port == ws_port {
+                // 两个端口都被退到同一个值：不能再启动（同一进程两个 HttpServer
+                // 不可能绑同一 ip:port），显式留痕而不是让第二个 bind 失败
+                tracing::error!(http_port, "http and websocket ports collide after resolution");
+            }
 
             let db_path = app_handle
                 .path()
@@ -385,6 +458,8 @@ pub fn run() {
             // 窄转发层（互调 api + `host-pty` 引擎）。
             // app_handle_arc 需在 plugin_host 之前创建，因为 PluginHost::new() 需要它构建 HostContextFns
             let app_handle_arc = Arc::new(app_handle.clone());
+    // T10：宿主句柄登记（核心零 Tauri；宿主 adapter 经 CtxAppHandle 取用）
+    crate::plugin::host_app::install(app_handle_arc.clone());
 
             // mDNS 广播句柄：**必须早于 `PluginHost::new` 创建并托管**——传输面
             // 服务可能在基础服务 / 内部业务组件激活期（new 内部）被 acquire，supervisor
@@ -411,7 +486,7 @@ pub fn run() {
 
             // 服务器端口只记录配置，不启动（启停由 net.transport 服务租约决定）
             let supervisor = crate::server::supervisor::ServerSupervisor::global();
-            tauri::async_runtime::block_on(supervisor.init_config(ws_port));
+            tauri::async_runtime::block_on(supervisor.init_config(http_port, ws_port));
 
             // 应用作用域服务注册表：传输面 + 对等网络节点。必须在 `PluginHost::new`
             // 之前完成注册与注入——角色驱动组件 / 应用 activate 可能请求 peer 节点
@@ -419,7 +494,7 @@ pub fn run() {
             // 传输面 boot 不无条件启动：端点注册只预登记；界面租约（普通应用）在
             // 挂载时才 acquire，服务端型应用（manifest `backgroundTransport`）由内核
             // 在各自启动成功后 acquire（含 `PluginHost::new` 内角色激活的基础服务 / 内部业务）。
-            let service_registry = Arc::new(wasmnest_server_base::service::ServiceRegistry::new());
+            let service_registry = Arc::new(wasmnest_base::service::ServiceRegistry::new());
             crate::server::transport_service::TransportService::register(&service_registry)
                 .expect("register net.transport service (duplicate key = assembly bug)");
             wasmnest_server_peer_net::service::PeerNodeService::register(
@@ -437,7 +512,7 @@ pub fn run() {
                         crate::server::peer_net_cmds::peer_ctx(&app_handle),
                     )),
                     std::sync::Arc::new(crate::plugin::tunnel::DesktopPeerFaceStarter::new(
-                        wasmnest_server_base::config::NetworkConfig::default(),
+                        wasmnest_base::config::NetworkConfig::default(),
                         crate::server::composition::transport_faces(),
                     )),
                     wasmnest_server_peer_net::DEFAULT_PEER_PORT,
@@ -450,11 +525,14 @@ pub fn run() {
                 .expect("register net.tunnel service (duplicate key = assembly bug)");
 
 
-            // PluginHost::new 返回 Arc<Self>（属主失败回报端口需要宿主弱引用）
-            // 对等网络上下文装配端口由 lib 注入（peer_net_cmds::peer_ctx
-            // 读 tauri managed state + server 端口装配；无头 harness 不传 → HEADLESS_UNAVAILABLE）
-            let peer_ctx_provider: Option<Arc<crate::wasm_core::host_api::context::PeerCtxProvider>> =
-                Some(Arc::new(crate::server::peer_net_cmds::peer_ctx));
+            // 对等网络上下文装配端口：核心不再持 provider 槽 / `PeerCtx` 类型，本宿主在
+            // 装配期登记（peer_net_cmds::peer_ctx 读 tauri managed state + server 端口
+            // 装配）。未登记（无头 / 单测）→ 能力域报 HEADLESS_UNAVAILABLE。
+            let peer_ctx_provider: Arc<crate::plugin::peer_ctx::PeerCtxProvider> = {
+                let handle = app_handle_arc.clone();
+                Arc::new(move || crate::server::peer_net_cmds::peer_ctx(&handle))
+            };
+            crate::plugin::peer_ctx::install(peer_ctx_provider);
             // 第一方免弹窗归属清单（产品数据）由 lib 装配时注入——
             // 判定逻辑在 wasm-core（机制），清单真源在本文件即可（first_party_dirs.rs）
             let first_party_dirs = crate::first_party_dirs::first_party_dirs();
@@ -483,7 +561,7 @@ pub fn run() {
                 db: db.clone(),
                 plugins_dir: plugins_dir.clone(),
                 user_plugins_dir,
-                peer_ctx_provider,
+
                 first_party_dirs,
                 service_registry: service_registry.clone(),
                 mdns_advertiser: mdns_advertiser.clone(),
@@ -506,9 +584,10 @@ pub fn run() {
             // 链路加密装配、WS 管理器 init、端口注册表、服务注册表均已在上方
             // `PluginHost::new` 之前完成（激活期 acquire 需要）。
 
-            // 写入端口文件
+            // 写入端口文件（HTTP 面端口；与拆分前语义一致——这个文件历来是
+            // 「对外服务器端口」，WS 面端口另有 `network.ws-port` 契约）
             let app_handle_clone = app_handle.clone();
-            let ws_port_copy = ws_port;
+            let port_file_port = http_port;
             tauri::async_runtime::spawn(async move {
                 let port_file = app_handle_clone
                     .path()
@@ -520,7 +599,7 @@ pub fn run() {
                     if let Some(parent) = port_file.parent() {
                         let _ = tokio::fs::create_dir_all(parent).await;
                     }
-                    if let Err(e) = tokio::fs::write(&port_file, ws_port_copy.to_string()).await {
+                    if let Err(e) = tokio::fs::write(&port_file, port_file_port.to_string()).await {
                         tracing::warn!("Failed to write port file: {}", e);
                     } else {
                         tracing::info!("Wrote port file: {}", port_file.display());
@@ -536,8 +615,7 @@ pub fn run() {
 
             let init_elapsed = start.elapsed();
             tracing::info!(
-                "WasmNest Desktop setup done - WebSocket server on port {} (setup 耗时: {}ms；PluginHost 装配在后台线程继续)",
-                ws_port,
+                "WasmNest Desktop setup done - HTTP face on {http_port} / WS face on {ws_port} (setup 耗时: {}ms；PluginHost 装配在后台线程继续)",
                 init_elapsed.as_millis()
             );
 
@@ -605,6 +683,7 @@ pub fn run() {
             commands::plugin_activate,
             commands::plugin_deactivate,
             commands::plugin_approve,
+            commands::plugin_get_activated_state,
             commands::plugin_frontend_loader_session,
             commands::plugin_channel_token,
             commands::plugin_install_from_file,
@@ -698,9 +777,9 @@ struct HostAssembly {
     db: Arc<std::sync::Mutex<Database>>,
     plugins_dir: std::path::PathBuf,
     user_plugins_dir: std::path::PathBuf,
-    peer_ctx_provider: Option<Arc<crate::wasm_core::host_api::context::PeerCtxProvider>>,
+
     first_party_dirs: Vec<(&'static str, Vec<wasm_core::security::fs_auth::TrustedDir>)>,
-    service_registry: Arc<wasmnest_server_base::service::ServiceRegistry>,
+    service_registry: Arc<wasmnest_base::service::ServiceRegistry>,
     mdns_advertiser: Arc<tokio::sync::RwLock<wasmnest_discovery_engine::advertiser::MdnsAdvertiser>>,
     resource_dir: Arc<std::path::PathBuf>,
     system_info: Arc<system::info::SystemInfo>,
@@ -721,7 +800,7 @@ fn assemble_plugin_host(assembly: HostAssembly) {
         db,
         plugins_dir,
         user_plugins_dir,
-        peer_ctx_provider,
+
         first_party_dirs,
         service_registry,
         mdns_advertiser,
@@ -740,18 +819,34 @@ fn assemble_plugin_host(assembly: HostAssembly) {
             // 桌面「打开」是会话级动作（persist=false），boot 启动唯一来源是
             // `plugin.autostart.{id}`（见 plugin/lifecycle.rs 模块头契约）；清掉历史
             // 快照后，升级前留下的「没打开却运行中」状态也不会再出现。
-            let plugin_storage = wasm_core::storage::PluginStorage::new(db.clone());
+            let plugin_storage = std::sync::Arc::new(wasm_core::storage::PluginStorage::from_ports(
+                std::sync::Arc::new(wasmnest_host_sqlite::SqliteKvRepository::new(db.clone())),
+                std::sync::Arc::new(wasmnest_host_sqlite::SqliteAuthLedger::new(db.clone())),
+            ));
             plugin::lifecycle::clear_persisted_activation_snapshot(&plugin_storage).await?;
 
+            // 宿主持久化装配面（T09）：核心不再持主库连接；KV / 账本 / 设置项 /
+            // 密钥 / 私有库工厂都绑定同一份主库与同一把锁。
+            let storage_parts = wasm_core::host_api::context::HostStorageParts {
+                storage: plugin_storage,
+                settings: std::sync::Arc::new(wasmnest_host_sqlite::SqliteSettingsStore::new(db.clone())),
+                secrets: std::sync::Arc::new(wasmnest_host_sqlite::SqliteSecretsStore::new(db.clone())),
+                plugin_db_factory: std::sync::Arc::new(wasmnest_host_sqlite::SqlitePluginDbFactory::new()),
+                plugin_db_root: Some(user_plugins_dir.clone()),
+                events: Some(std::sync::Arc::new(crate::plugin::host_adapters::AppEventSink::new(
+                    app_handle_arc.clone(),
+                ))),
+                prompts: Some(std::sync::Arc::new(crate::plugin::host_adapters::AppPromptSink::new(
+                    app_handle_arc.clone(),
+                ))),
+                paths: std::sync::Arc::new(crate::plugin::host_adapters::AppHostPaths::new(app_handle_arc.clone())),
+            };
+
             // PluginHost::new 返回 Arc<Self>（属主失败回报端口需要宿主弱引用）
-            // 对等网络上下文装配端口由 lib 注入（peer_net_cmds::peer_ctx
-            // 读 tauri managed state + server 端口装配；无头 harness 不传 → HEADLESS_UNAVAILABLE）
             let plugin_host = wasm_core::PluginHost::new(
-                db.clone(),
+                storage_parts,
                 &plugins_dir,
                 &user_plugins_dir,
-                Some(app_handle_arc.clone()),
-                peer_ctx_provider,
                 first_party_dirs,
                 // 桌面 ABI 规格（端事实由宿主注入：wasm-core 零端 ABI 知识，
                 // 版本上限 + abi-form 要求来自桌面 SDK 组装后的契约）
@@ -771,6 +866,11 @@ fn assemble_plugin_host(assembly: HostAssembly) {
                 Some(service_registry.clone()),
             )
             .await;
+
+            // 插件安装包读取/展开端口：zip 格式安全（路径穿越 / 符号链接 / 条目与
+            // 体积上限 / 损坏包）由能力仓共享适配 crate 承担，核心只消费窄结果；
+            // 未注入时安装 / 预读入口按缺省 fail-visible 报错。
+            plugin_host.set_archive_reader(std::sync::Arc::new(wasmnest_plugin_archive::ZipPluginArchive::new()));
 
             // 注入消息总线 dispatcher（两阶段初始化）
             plugin_host.init_message_bus().await;
@@ -840,11 +940,11 @@ fn assemble_plugin_host(assembly: HostAssembly) {
             #[cfg(debug_assertions)]
             {
                 let runtime_handle = tokio::runtime::Handle::current();
-                let _dev_watcher = wasm_core::watcher::PluginDevWatcher::start(
+                let _dev_watcher = crate::plugin::dev_watcher::PluginDevWatcher::start(
                     plugins_dir.to_path_buf(),
                     runtime_handle,
-                    // 整核抽出：watcher 不再经 AppContext::global() 取宿主，改由
-                    // bootstrap 注入弱引用（plugin_host 在此处已创建，见上）
+                    // 监听实现住宿主：bootstrap 注入 PluginHost 弱引用（plugin_host
+                    // 在此处已创建，见上），宿主释放后事件自动跳过
                     Arc::downgrade(&plugin_host),
                 );
                 // dev_watcher 需要 hold 住生命周期，存入 AppContext 或 leak

@@ -261,6 +261,134 @@ pub trait HostPty {
     fn pty_is_running(&self, pty_id: &str) -> Result<bool, HostError>;
 }
 
+// ==================== 输出搬运（host-pty-stream）====================
+
+/// `pty_stream_attach` 的 config-json 组装器（camelCase；未设置字段省略）
+///
+/// 只装**窗口与节奏参数**：搬运的字节来源（`pty_id`）与去向（`endpoint_id` /
+/// `client_id`）是调用参数，不在这里重复。
+#[derive(Debug, Clone)]
+pub struct PtyStreamConfig {
+    from_offset: u64,
+    chunk_bytes: Option<u32>,
+    high_water_bytes: Option<u64>,
+    low_water_bytes: Option<u64>,
+    park_max_cycles: Option<u32>,
+    poll_ms: Option<u64>,
+}
+
+impl PtyStreamConfig {
+    /// `from_offset` = 客户端即将收到的第一个字节在环上的绝对偏移
+    pub fn new(from_offset: u64) -> Self {
+        Self {
+            from_offset,
+            chunk_bytes: None,
+            high_water_bytes: None,
+            low_water_bytes: None,
+            park_max_cycles: None,
+            poll_ms: None,
+        }
+    }
+
+    /// 单次搬运窗口（字节）：省略取宿主单次拉取上限
+    pub fn chunk_bytes(mut self, chunk_bytes: u32) -> Self {
+        self.chunk_bytes = Some(chunk_bytes);
+        self
+    }
+
+    /// 未确认积压达到它 → 抑制新数据
+    pub fn high_water_bytes(mut self, high_water_bytes: u64) -> Self {
+        self.high_water_bytes = Some(high_water_bytes);
+        self
+    }
+
+    /// 驻留后未确认低于它 → 解除抑制（必须严格小于上沿）
+    pub fn low_water_bytes(mut self, low_water_bytes: u64) -> Self {
+        self.low_water_bytes = Some(low_water_bytes);
+        self
+    }
+
+    /// 连续抑制轮数上限（超过即强制放行一轮，防记账错位死锁）
+    pub fn park_max_cycles(mut self, park_max_cycles: u32) -> Self {
+        self.park_max_cycles = Some(park_max_cycles);
+        self
+    }
+
+    /// 无新字节时的轮询间隔（ms）
+    pub fn poll_ms(mut self, poll_ms: u64) -> Self {
+        self.poll_ms = Some(poll_ms);
+        self
+    }
+
+    /// 序列化为 `pty_stream_attach` 的 config-json
+    pub fn to_json(&self) -> String {
+        let mut root = serde_json::Map::new();
+        root.insert(
+            "fromOffset".to_string(),
+            serde_json::json!(self.from_offset),
+        );
+        if let Some(chunk_bytes) = self.chunk_bytes {
+            root.insert("chunkBytes".to_string(), serde_json::json!(chunk_bytes));
+        }
+        if let Some(high_water_bytes) = self.high_water_bytes {
+            root.insert(
+                "highWaterBytes".to_string(),
+                serde_json::json!(high_water_bytes),
+            );
+        }
+        if let Some(low_water_bytes) = self.low_water_bytes {
+            root.insert(
+                "lowWaterBytes".to_string(),
+                serde_json::json!(low_water_bytes),
+            );
+        }
+        if let Some(park_max_cycles) = self.park_max_cycles {
+            root.insert(
+                "parkMaxCycles".to_string(),
+                serde_json::json!(park_max_cycles),
+            );
+        }
+        if let Some(poll_ms) = self.poll_ms {
+            root.insert("pollMs".to_string(), serde_json::json!(poll_ms));
+        }
+        serde_json::Value::Object(root).to_string()
+    }
+}
+
+/// PTY 输出搬运（host-pty-stream）—— 签名与 WIT `host-pty-stream` 一一对应
+///
+/// 宿主把 PTY 输出环读到 WS 客户端；插件只保留策略（订阅 / 重放起点 / 确认换算 /
+/// 重锚 / 停止帧）。宿主只发**二进制帧**，文本协议帧仍由插件自己发送。
+///
+/// 一条连接同一时刻至多一条流：重新 `attach` 前必须先 `detach` 旧流。
+pub trait HostPtyStream {
+    /// 把输出环接到端点客户端，返回流句柄 `ptys-<uuid>`（`pty:io`）
+    ///
+    /// 前置条件：句柄属于本插件；客户端在端点名下在线（不静默接受死连接）。
+    fn pty_stream_attach(
+        &self,
+        pty_id: &str,
+        endpoint_id: &str,
+        client_id: &str,
+        config_json: &str,
+    ) -> Result<String, HostError>;
+
+    /// 客户端累计确认（**环绝对偏移**：本地计数 + 重锚基准，换算在插件侧完成）
+    fn pty_stream_ack(&self, stream_id: &str, acked_offset: u64) -> Result<(), HostError>;
+
+    /// 状态快照（JSON，camelCase）：游标 / 水位 / 驻留 / 截断缺口 / 发送统计
+    ///
+    /// `truncated = true` 时 `gapFrom` / `blockStart` 给出缺口范围：插件据此发
+    /// `ring_resync` 与清屏，再以 `blockStart` 重新 `attach` 续传。
+    fn pty_stream_status(&self, stream_id: &str) -> Result<String, HostError>;
+
+    /// 停止搬运并摘除流，返回最终状态（形状同 [`HostPtyStream::pty_stream_status`]）
+    ///
+    /// 返回前保证搬运任务已退出（不再有并发发货）；**不补发残留字节**——收尾尾帧
+    /// 仍由插件按自己的协议取净。
+    fn pty_stream_detach(&self, stream_id: &str) -> Result<String, HostError>;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

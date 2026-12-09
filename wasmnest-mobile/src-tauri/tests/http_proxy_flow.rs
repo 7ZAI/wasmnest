@@ -2,7 +2,7 @@
 //! 报文对齐 / 并发 request_id / 取消 / Egress 判定
 //!
 //! 起本地 actix mock 桌面端（dev-dependency，仅测试用），验证代理产出报文的
-//! 语义与链路加密信封字节级互通（mock 侧用 wasmnest-link-crypto 解密/加密回）。
+//! 语义与链路加密信封字节级互通（mock 侧用 wasmnest-server-link-crypto 解密/加密回）。
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -62,14 +62,14 @@ fn envelope(code: u16, msg: &str, data: Option<Value>) -> actix_web::HttpRespons
 ///
 /// 响应复用请求协商的同一会话（桌面端不重新协商临时密钥；响应头固定 "v1"
 /// 无公钥——spec §4，客户端按 `=== "v1"` 判定）
-fn crypto_response(path: &str, keys: &wasmnest_link_crypto::HttpTrafficKeys, body: &str) -> actix_web::HttpResponse {
-    use wasmnest_link_crypto::{encrypt_http_body, http_aad, Direction};
+fn crypto_response(path: &str, keys: &wasmnest_server_link_crypto::HttpTrafficKeys, body: &str) -> actix_web::HttpResponse {
+    use wasmnest_server_link_crypto::{encrypt_http_body, http_aad, Direction};
     let aad = http_aad(Direction::Outbound, path);
     let sealed = encrypt_http_body(&keys.response, body.as_bytes(), &aad).expect("seal");
     actix_web::HttpResponse::Ok()
         .insert_header((
             "X-WasmNest-Crypto",
-            format!("v{}", wasmnest_link_crypto::PROTOCOL_VERSION),
+            format!("v{}", wasmnest_server_link_crypto::PROTOCOL_VERSION),
         ))
         .body(sealed)
 }
@@ -230,7 +230,7 @@ async fn mock_crypto(
     req: actix_web::HttpRequest,
     state: actix_web::web::Data<MockState>,
 ) -> actix_web::HttpResponse {
-    use wasmnest_link_crypto::{decrypt_http_body, derive_http_keys, http_aad, Direction};
+    use wasmnest_server_link_crypto::{decrypt_http_body, derive_http_keys, http_aad, Direction};
     record(&state, "/crypto", req.headers(), &String::from_utf8_lossy(&body));
     // 解密请求信封（mock 持 kd 私钥；X25519 对称 → 相同 shared）
     let negotiation = req
@@ -255,8 +255,8 @@ async fn mock_crypto(
 async fn mock_reject_plaintext() -> actix_web::HttpResponse {
     actix_web::HttpResponse::BadRequest()
         .insert_header((
-            wasmnest_link_crypto::ERROR_HEADER,
-            wasmnest_link_crypto::CODE_ENCRYPTION_UNSUPPORTED,
+            wasmnest_server_link_crypto::ERROR_HEADER,
+            wasmnest_server_link_crypto::CODE_ENCRYPTION_UNSUPPORTED,
         ))
         .json(json!({ "code": 1003, "message": "plaintext is not accepted" }))
 }
@@ -628,7 +628,7 @@ async fn plaintext_request_surfaces_peer_refusal_code() {
         .expect_err("对端显式拒绝必须按码失败");
     assert!(
         err.to_string()
-            .contains(wasmnest_link_crypto::CODE_ENCRYPTION_UNSUPPORTED),
+            .contains(wasmnest_server_link_crypto::CODE_ENCRYPTION_UNSUPPORTED),
         "got: {err}"
     );
     reset_egress();

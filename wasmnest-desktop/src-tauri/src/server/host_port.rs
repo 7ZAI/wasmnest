@@ -1,8 +1,8 @@
 //! 端口可用性检查模块
 //!
 //! 服务器启动前检查端口是否被占用，被占用时弹窗提示用户选择新端口。
-//! 检查的是 HTTP 与 WS **共用的那一个**端口（actix 单端口模型），旧文案里的
-//! 「WebSocket 服务器」是历史遗留
+//! HTTP 面与 WS 面**各有一个独立端口**，两个都要检查；写回配置时只改对应槽位，
+//! 不互相覆盖。
 
 use crate::system::config::AppConfig;
 use crate::system::constants::{BIND_ADDRESS, MAX_PORT, PORT_SEARCH_MAX_ATTEMPTS};
@@ -38,8 +38,26 @@ fn find_next_available_port(start_port: u16, max_attempts: u16) -> Option<u16> {
     None
 }
 
-/// 保存端口到配置文件
-fn save_port_to_config(app_handle: &AppHandle, port: u16) -> Result<()> {
+/// 端口槽位（HTTP 面 / WS 面各写各的配置项，互不覆盖）
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PortSlot {
+    /// `network.port`（HTTP 面）
+    Http,
+    /// `network.ws_port`（WebSocket 面）
+    WebSocket,
+}
+
+impl PortSlot {
+    fn label(self) -> &'static str {
+        match self {
+            PortSlot::Http => "HTTP",
+            PortSlot::WebSocket => "WebSocket",
+        }
+    }
+}
+
+/// 保存端口到配置文件的对应槽位
+fn save_port_to_config(app_handle: &AppHandle, port: u16, slot: PortSlot) -> Result<()> {
     let config_path = app_handle
         .path()
         .app_data_dir()
@@ -47,17 +65,20 @@ fn save_port_to_config(app_handle: &AppHandle, port: u16) -> Result<()> {
         .join("config.properties");
 
     let mut config = AppConfig::load(&config_path)?;
-    config.network.port = port;
+    match slot {
+        PortSlot::Http => config.network.port = port,
+        PortSlot::WebSocket => config.network.ws_port = port,
+    }
     config.save(&config_path)?;
 
-    tracing::info!("Port {} saved to config", port);
+    tracing::info!(%port, slot = slot.label(), "Port saved to config");
     Ok(())
 }
 
 /// 检查端口可用性，被占用时让用户选择新端口
 ///
 /// 返回可用的端口号，如果用户取消则返回原端口
-pub fn check_and_resolve_port(app_handle: &AppHandle, preferred_port: u16) -> Result<u16> {
+pub fn check_and_resolve_port(app_handle: &AppHandle, preferred_port: u16, slot: PortSlot) -> Result<u16> {
     // 首先检查首选端口是否可用
     if is_port_available(preferred_port) {
         tracing::info!("Port {} is available", preferred_port);
@@ -72,12 +93,15 @@ pub fn check_and_resolve_port(app_handle: &AppHandle, preferred_port: u16) -> Re
     // 构建提示消息
     let message = if let Some(suggested) = suggested_port {
         format!(
-            "端口 {} 已被其他程序占用。\n\n建议使用端口 {}。\n是否使用建议的端口？",
-            preferred_port, suggested
+            "{} 端口 {} 已被其他程序占用。\n\n建议使用端口 {}。\n是否使用建议的端口？",
+            slot.label(),
+            preferred_port,
+            suggested
         )
     } else {
         format!(
-            "端口 {} 已被其他程序占用。\n\n请手动在设置中修改端口后重启应用。",
+            "{} 端口 {} 已被其他程序占用。\n\n请手动在设置中修改端口后重启应用。",
+            slot.label(),
             preferred_port
         )
     };
@@ -96,8 +120,8 @@ pub fn check_and_resolve_port(app_handle: &AppHandle, preferred_port: u16) -> Re
     // 用户确认使用建议端口
     if let Some(new_port) = suggested_port {
         // 保存到配置文件
-        save_port_to_config(app_handle, new_port)?;
-        tracing::info!("User selected port {}", new_port);
+        save_port_to_config(app_handle, new_port, slot)?;
+        tracing::info!(%new_port, slot = slot.label(), "User selected port");
         return Ok(new_port);
     }
 

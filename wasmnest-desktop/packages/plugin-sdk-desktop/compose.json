@@ -26,11 +26,11 @@
       "package": "wasmnest:ws"
     },
     "notify": {
-      "file": "../wasmnest-lib/wasmnest-os-contract/wit/notify.wit",
+      "file": "../wasmnest-lib/wasmnest-contract/wit/notify.wit",
       "package": "wasmnest:notify"
     },
     "clipboard": {
-      "file": "../wasmnest-lib/wasmnest-os-contract/wit/clipboard.wit",
+      "file": "../wasmnest-lib/wasmnest-contract/wit/clipboard.wit",
       "package": "wasmnest:clipboard"
     },
     "http-endpoint": {
@@ -88,10 +88,6 @@
     "audio": {
       "file": "../wasmnest-lib/wasmnest-audio-engine/wit/audio.wit",
       "package": "wasmnest:audio"
-    },
-    "stt": {
-      "file": "../wasmnest-lib/wasmnest-stt-engine/wit/stt.wit",
-      "package": "wasmnest:stt"
     },
     "browser": {
       "file": "../wasmnest-lib/wasmnest-server-browser/wit/browser.wit",

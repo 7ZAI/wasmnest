@@ -58,7 +58,7 @@ fn manager_injects_registry_and_releases_on_all_exit_paths() {
         "set_service_registry",
         "release_services_for",
         "release_all_for",
-        "service_registry: Arc<wasmnest_server_base::service::ServiceRegistry>",
+        "service_registry: Arc<wasmnest_base::service::ServiceRegistry>",
     ] {
         assert!(
             manager.contains(needle),

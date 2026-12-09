@@ -133,7 +133,7 @@ package wasmnest:plugin@0.1.0;
 ///   minor bump `0.1.0 → 0.2.0`（WIT 包 semver，ADR 0051 D4；整数 ABI 已退役，
 ///   本文件保留的 vNN 号是历史台账，不再递增）**——功能级交集统一：
 ///   ① 桌面 `host-events-desktop`（notify）整 interface 退役——`notify` 本体
-///   进双端共享契约 `wasmnest-os-contract/wit/notify.wit` 的 `host-notify`
+///   进双端共享契约 `wasmnest-contract/wit/notify.wit` 的 `host-notify`
 ///   （签名统一为 `notify(title, body, options-json)`，桌面静默忽略不支持的
 ///   vibrate/sound）
 ///   ② 桌面 `host-platform-desktop.pick-folders` 退役——与 core

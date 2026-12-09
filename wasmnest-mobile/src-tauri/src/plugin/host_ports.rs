@@ -129,6 +129,8 @@ impl WsReconnectPolicyPort for ReconnectPolicyBridge {
 /// [`HostPorts::new`] 读运行时预热缓存，[`HostPorts::with_downloads_dir`] 供
 /// 无 `AppHandle` 的测试直接注入。
 pub struct HostPorts {
+    /// 装配期捕获的本端句柄（T10：SAF / 选择器 / egress 不再由内核传参）
+    app: Option<Arc<tauri::AppHandle>>,
     /// `host-config.app.downloads_dir` 投影值；`None` = 未预热 / 解析失败
     /// （内核 config 域转显性错误，fail-visible）
     downloads_dir: Option<String>,
@@ -139,21 +141,33 @@ impl HostPorts {
     ///
     /// 调用点必须保证预热先行（`PluginManager::init_wasm_runtime_with` 在
     /// 构造本结构前 `prewarm_downloads_dir`）——插件 `activate()` 期就可能读该键。
-    pub fn new() -> Self {
+    pub fn new(app: Option<Arc<tauri::AppHandle>>) -> Self {
         Self {
+            app,
             downloads_dir: crate::peer::ports::downloads_dir_cache(),
         }
     }
 
     /// 测试装配：直接注入下载目录端事实（无 `AppHandle` 下驱动依赖该键的插件）
     pub fn with_downloads_dir(dir: Option<String>) -> Self {
-        Self { downloads_dir: dir }
+        Self {
+            app: None,
+            downloads_dir: dir,
+        }
+    }
+
+    /// 本端句柄（未捕获 = 无头/测试）
+    fn app(&self) -> Option<&Arc<tauri::AppHandle>> {
+        self.app.as_ref()
     }
 }
 
 impl Default for HostPorts {
     fn default() -> Self {
-        Self::new()
+        Self {
+            app: None,
+            downloads_dir: crate::peer::ports::downloads_dir_cache(),
+        }
     }
 }
 
@@ -182,7 +196,10 @@ impl HostEnginePorts for HostPorts {
 
     /// 三层判定 + NeedConsent 授权弹窗一次完成（原 host_impl/http.rs
     /// `check_egress` 的宿主侧完整形态）
-    async fn egress_check(&self, app: &tauri::AppHandle, url: &str, source: &str) -> std::result::Result<(), String> {
+    async fn egress_check(&self, url: &str, source: &str) -> std::result::Result<(), String> {
+        let app = self
+            .app()
+            .ok_or_else(|| "app_handle unavailable, rejected".to_string())?;
         match crate::egress::policy().decide(url, source) {
             crate::egress::EgressDecision::Allow(_) => Ok(()),
             crate::egress::EgressDecision::Deny(e) => {
@@ -203,10 +220,6 @@ impl HostEnginePorts for HostPorts {
                 }
             }
         }
-    }
-
-    fn egress_redirect_policy(&self) -> reqwest::redirect::Policy {
-        crate::egress::redirect_policy()
     }
 
     // ==================== auth / token ====================
@@ -241,21 +254,27 @@ impl HostEnginePorts for HostPorts {
         )
     }
 
-    fn current_node_id(&self, app: &tauri::AppHandle) -> Option<String> {
-        crate::peer::net::current_node_id(app)
+    fn current_node_id(&self) -> Option<String> {
+        self.app().and_then(|app| crate::peer::net::current_node_id(app))
     }
 
     // ==================== platform / fs / config / db / notify ====================
 
-    async fn platform_pick_files(&self, app: &tauri::AppHandle) -> wasmnest_wasm_core::Result<Vec<String>> {
-        crate::peer::transfer::peer_pick_files(app.clone()).await
+    async fn platform_pick_files(&self) -> wasmnest_wasm_core::Result<Vec<String>> {
+        let app = self
+            .app()
+            .ok_or_else(|| crate::AppError::Internal("app_handle unavailable, rejected".to_string()))?;
+        crate::peer::transfer::peer_pick_files(app.as_ref().clone()).await
     }
 
     async fn platform_pick_shared_directory(&self) -> wasmnest_wasm_core::Result<Option<(String, String, String)>> {
         crate::plugin::android_plugins::pick_shared_directory_android().await
     }
 
-    async fn resolve_downloads_dir(&self, app: &tauri::AppHandle) -> wasmnest_wasm_core::Result<String> {
+    async fn resolve_downloads_dir(&self) -> wasmnest_wasm_core::Result<String> {
+        let app = self
+            .app()
+            .ok_or_else(|| crate::AppError::Internal("app_handle unavailable, rejected".to_string()))?;
         crate::plugin::android_plugins::resolve_app_downloads_dir(app)
             .await
             .ok_or_else(|| crate::AppError::Internal("downloads dir not available".to_string()))
@@ -275,20 +294,23 @@ impl HostEnginePorts for HostPorts {
         crate::plugin::android_plugins::delete_file(&path).await
     }
 
-    async fn is_within_app_downloads_dir(
-        &self,
-        app: &tauri::AppHandle,
-        path: &str,
-    ) -> wasmnest_wasm_core::Result<bool> {
+    async fn is_within_app_downloads_dir(&self, path: &str) -> wasmnest_wasm_core::Result<bool> {
+        let app = self
+            .app()
+            .ok_or_else(|| crate::AppError::Internal("app_handle unavailable, rejected".to_string()))?;
         Ok(crate::plugin::android_plugins::is_within_app_downloads_dir(app, path).await)
     }
 
-    fn saf_io(&self, app: &tauri::AppHandle) -> Option<Arc<dyn SafIoPort>> {
+    fn saf_io(&self) -> Option<Arc<dyn SafIoPort>> {
+        let app = self.app()?;
         let state = app.state::<crate::plugin::saf_io::SafIoState>();
         Some(Arc::new(SafIoBridge(state.inner().0.clone())))
     }
 
-    async fn app_data_dir(&self, app: &tauri::AppHandle) -> wasmnest_wasm_core::Result<PathBuf> {
+    async fn app_data_dir(&self) -> wasmnest_wasm_core::Result<PathBuf> {
+        let app = self
+            .app()
+            .ok_or_else(|| crate::AppError::Internal("app_handle unavailable, rejected".to_string()))?;
         crate::peer::net::app_data_dir(app)
     }
 
@@ -433,7 +455,7 @@ mod tests {
     fn host_ports_new_projects_prewarmed_downloads_dir() {
         crate::peer::ports::set_downloads_dir_for_test(Some("/test/Download".to_string()));
         assert_eq!(
-            HostPorts::new().app_downloads_dir().as_deref(),
+            HostPorts::new(None).app_downloads_dir().as_deref(),
             Some("/test/Download"),
             "生产端口必须回读预热的下载目录（缺省 None = 插件激活读配置失败）"
         );
@@ -443,5 +465,87 @@ mod tests {
     #[test]
     fn host_ports_app_downloads_dir_defaults_to_none() {
         assert_eq!(HostPorts::with_downloads_dir(None).app_downloads_dir(), None);
+    }
+}
+
+// ==================== T10：宿主句柄登记与三类窄口适配 ====================
+
+use std::sync::OnceLock;
+use wasmnest_wasm_core::host_api::ports::{EventSink, HostPaths, PromptSink};
+
+static APP_HANDLE: OnceLock<Arc<tauri::AppHandle>> = OnceLock::new();
+
+/// 登记本端句柄（`PluginManager::init_wasm_runtime_with` 装配期调用）
+pub fn install_app_handle(app: Arc<tauri::AppHandle>) {
+    let _ = APP_HANDLE.set(app);
+}
+
+/// 当前句柄（未登记 = 无头/单测）
+pub fn app_handle() -> Option<&'static Arc<tauri::AppHandle>> {
+    APP_HANDLE.get()
+}
+
+/// 前端事件投递（`AppHandle::emit` 包装）
+pub struct MobileEventSink {
+    app: Arc<tauri::AppHandle>,
+}
+
+impl MobileEventSink {
+    pub fn new(app: Arc<tauri::AppHandle>) -> Self {
+        Self { app }
+    }
+}
+
+impl EventSink for MobileEventSink {
+    fn emit(&self, event: &str, payload: serde_json::Value) -> Result<(), String> {
+        use tauri::Emitter;
+        self.app.emit(event, payload).map_err(|e| e.to_string())
+    }
+}
+
+/// 授权询问投递（FS / 网络弹窗）
+pub struct MobilePromptSink {
+    app: Arc<tauri::AppHandle>,
+}
+
+impl MobilePromptSink {
+    pub fn new(app: Arc<tauri::AppHandle>) -> Self {
+        Self { app }
+    }
+}
+
+impl PromptSink for MobilePromptSink {
+    fn emit_prompt(&self, event: &str, payload: serde_json::Value) -> Result<(), String> {
+        use tauri::Emitter;
+        self.app.emit(event, payload).map_err(|e| e.to_string())
+    }
+}
+
+/// 宿主路径（配置 / AOT 缓存目录）
+pub struct MobileHostPaths {
+    app: Arc<tauri::AppHandle>,
+}
+
+impl MobileHostPaths {
+    pub fn new(app: Arc<tauri::AppHandle>) -> Self {
+        Self { app }
+    }
+}
+
+impl HostPaths for MobileHostPaths {
+    fn config_dir(&self) -> Result<PathBuf, String> {
+        use tauri::Manager;
+        self.app
+            .path()
+            .app_config_dir()
+            .map_err(|e| format!("app config dir unavailable: {e}"))
+    }
+
+    fn cache_dir(&self) -> Result<PathBuf, String> {
+        use tauri::Manager;
+        self.app
+            .path()
+            .app_cache_dir()
+            .map_err(|e| format!("app cache dir unavailable: {e}"))
     }
 }

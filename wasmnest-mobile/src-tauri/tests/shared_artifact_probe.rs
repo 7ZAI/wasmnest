@@ -119,7 +119,7 @@ fn mobile_runtime(aot_cache_dir: Option<PathBuf>) -> WasmRuntime {
     // 接线路径，无头降级正是无头环境的真实形态。crate 侧 OnceLock 幂等（首装胜出）。
     wasmnest_mobile_lib::plugin::peer_ports::install(
         None,
-        std::sync::Arc::new(wasmnest_server_base::service::ServiceRegistry::new()),
+        std::sync::Arc::new(wasmnest_base::service::ServiceRegistry::new()),
     );
 
     // 发现域端口同理：插件 `host-mdns.browse` 走**类型中枢**（ADR 0054），中枢的泵任务

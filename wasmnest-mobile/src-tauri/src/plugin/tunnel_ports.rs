@@ -17,8 +17,8 @@ use std::any::Any;
 use std::sync::{Arc, OnceLock};
 
 use async_trait::async_trait;
-use wasmnest_server_base::face::PeerFaceResolver;
-use wasmnest_server_base::service::ServiceRegistry;
+use wasmnest_base::face::PeerFaceResolver;
+use wasmnest_base::service::ServiceRegistry;
 use wasmnest_server_peer_net::tunnel::plugin_binding::{BoxedBlocked, TunnelPorts};
 use wasmnest_server_peer_net::tunnel::{
     PeerFaceListener, PeerFaceStarter, TunnelError, TunnelManager, CODE_TUNNEL_UNAVAILABLE,

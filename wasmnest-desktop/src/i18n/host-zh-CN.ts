@@ -451,8 +451,6 @@ export default {
         tunnelProbe: { title: '穿透探测', desc: '探测中继连通性（不建立数据通道）' },
         audioCapture: { title: '麦克风采集', desc: '占用麦克风采集音频（开/启/停/关会话，高风险）' },
         audioIo: { title: '音频数据面', desc: '枚举音频设备、查询会话状态、读取帧环与电平（不采集麦克风）' },
-        sttInfer: { title: '语音识别推理', desc: '使用本地语音识别模型做转写（建会话 / 提任务 / 查模型清单）' },
-        sttModel: { title: '语音识别模型管理', desc: '下载、删除或导入本地语音识别模型' },
         uiGlobalEntry: { title: '全局入口', desc: '在本机壳的全局入口区登记一个快捷入口，点击直接打开本应用；入口可随时关闭。' },
         networkHttp: { title: '网络请求', desc: '发起 HTTP 请求访问外部服务' },
         networkBrowser: {

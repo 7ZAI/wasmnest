@@ -38,6 +38,7 @@ use wasmnest_wasm_core::permission::PERMISSION_MDNS;
 // 该 crate 的 inventory 自报静态不进最终二进制（装载期 missing 方向点名）；漏白名单
 // ⇒ unlisted 方向点名。判据：白名单条目与强制引用行必须同处，漏一处即装载期点名。
 wasmnest_host_kit::expect_host_module!(wasmnest_discovery_engine::MODULE_NAME);
+use crate::plugin::peer_ctx::CtxPeerCtx;
 use wasmnest_discovery_engine as _;
 
 /// 端口的宿主实现
@@ -71,12 +72,11 @@ impl DiscoveryPorts for HostDiscoveryPorts {
     }
 
     fn local_node_id(&self) -> Option<String> {
-        // `app_handle()` 在无头环境为 None ⇒ 返回 None ⇒ 能力域按「无法比对即不拦
-        // 自播」口径处理；对等网络上下文经端口取（无头 / 测试未注入 → None，同口径）
+        // provider 未登记（无头 / 测试）⇒ None ⇒ 能力域按「无法比对即不拦自播」
+        // 口径处理；对等网络上下文经宿主登记的端口取（同口径）
         let ctx = self.ctx();
-        let app = ctx.app_handle()?;
         let provider = ctx.peer_ctx_provider()?;
-        let peer_ctx = provider(app);
+        let peer_ctx = provider();
         wasmnest_server_peer_net::current_node_id(&peer_ctx)
     }
 

@@ -56,24 +56,32 @@ export const EXPECTED_LIB_TAG = 'lib-v0.1.1'
 
 /**
  * 宿主直接消费的能力仓 crate 清单（14 条；`wasmnest-server-peer-net-base` 已并入
- * `wasmnest-server-peer-net`，音频 / 语音识别 / 浏览器渲染为新增能力域）。
+ * `wasmnest-server-peer-net`，音频 / 浏览器渲染为新增能力域；
+ * `wasmnest-server-core` / `wasmnest-server-transport-api` 已并入 `wasmnest-base`；
+ * T03/T09/T14 新增 `wasmnest-host-sqlite`（主库唯一实现）/
+ * `wasmnest-plugin-archive`（安装包解包唯一实现）/
+ * `wasmnest-server-link-crypto`（链路加密协议与宿主域））。
  * 增删拆分 crate 时同步本清单——清单外/缺失都会转红。
+ *
+ * 注：清单里的 crate 目前在 `src-tauri/Cargo.toml` 只有 path 形态（dev），发布形态的
+ * `version + git tag` 注释行与 `release-manifest.json` 的 `repos.lib.tag` 同批补
+ * （发布动作，见 docs/public/versioning.md §1：协作者不自行 bump tag）。
  */
 export const EXPECTED_LIB_CRATES = [
-  'wasmnest-link-crypto',
-  'wasmnest-server-base',
+  'wasmnest-base',
   'wasmnest-host-kit',
   'wasmnest-wasm-core',
+  'wasmnest-host-sqlite',
+  'wasmnest-plugin-archive',
   'wasmnest-pty-engine',
   'wasmnest-discovery-engine',
   'wasmnest-crypto-engine',
-  'wasmnest-server-core',
+  'wasmnest-server-link-crypto',
   'wasmnest-server-browser',
   'wasmnest-server-http',
   'wasmnest-server-websocket',
   'wasmnest-server-peer-net',
   'wasmnest-audio-engine',
-  'wasmnest-stt-engine',
 ]
 
 const LIB_GIT_URL = 'https://github.com/7ZAI/wasmnest-lib'
@@ -86,14 +94,12 @@ const LIB_GIT_URL = 'https://github.com/7ZAI/wasmnest-lib'
  * Cargo.toml 的注释行（发布门禁逐条对账）。
  */
 export const LIB_CRATE_VERSION_OVERRIDES = {
-  'wasmnest-link-crypto': '0.1.0',
   'wasmnest-wasm-core': '0.1.2',
   'wasmnest-discovery-engine': '0.1.0',
   'wasmnest-crypto-engine': '0.1.0',
   'wasmnest-server-browser': '0.1.0',
   'wasmnest-server-http': '0.2.0',
   'wasmnest-audio-engine': '0.1.0',
-  'wasmnest-stt-engine': '0.1.0',
 }
 
 /**

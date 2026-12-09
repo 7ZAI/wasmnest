@@ -464,8 +464,6 @@ export default {
         tunnelProbe: { title: 'Tunnel Probe', desc: 'Probe relay reachability (does not open a data channel)' },
         audioCapture: { title: 'Microphone Capture', desc: 'Use the microphone to capture audio (open/start/stop/close sessions, high risk)' },
         audioIo: { title: 'Audio Data Plane', desc: 'List audio devices, query session status, and read frame rings and levels (does not capture the microphone)' },
-        sttInfer: { title: 'Speech Recognition', desc: 'Transcribe with a local speech model (create sessions / submit jobs / list models)' },
-        sttModel: { title: 'Speech Model Management', desc: 'Download, delete, or import local speech recognition models' },
         uiGlobalEntry: { title: 'Global Entry', desc: 'Register a quick entry in the shell global entry area; tapping it opens this app directly. The entry can be turned off at any time.' },
         networkHttp: { title: 'Network Requests', desc: 'Make HTTP requests to external services' },
         networkBrowser: {

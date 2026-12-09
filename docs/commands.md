@@ -48,7 +48,7 @@
 | `pnpm run test:e2e` | WDIO E2E（需 debug 二进制 + 已构建前端；`e2e/specs/{smoke,bench}.spec.ts`） |
 | `pnpm run bench:zip` | 基准数据打包（宿主侧基准驱动已迁至 `../wasmnest-test/perf-tests`） |
 | `cd src-tauri && cargo test` | 宿主 Rust 全量（含能力层 / CSP 锁、生命周期注册锁、e2e；**部分用例要求先构建随包插件产物** `resources/plugins/desktop`，见各测试头注释） |
-| `pnpm run target:size` | target 治理（§6；`prebuild` 钩子自动跑） |
+| `pnpm run target:size` | target 治理（§6；显式运行，不挂 `prebuild`） |
 
 ### 3.1 通用宿主 runtime crate（L2，可选增强）
 
@@ -125,7 +125,7 @@ Windows 三个坑与发布链同口径，勿在本 workflow 里简化：短 `CAR
 | `cd packages/plugin-sdk-mobile && pnpm run test:run` | 移动 SDK 契约测试（独立 vitest 配置） |
 | `cd src-tauri && cargo test` | 移动宿主 Rust 全量（含纯净性 / 退役面 / 注册完整性等锁） |
 | `pnpm run tauri:android:dev:log` | Android 日志流（`scripts/android-dev-log.js`） |
-| `pnpm run target:size` | target 治理（§6；`prebuild` 钩子自动跑） |
+| `pnpm run target:size` | target 治理（§6；显式运行，不挂 `prebuild`） |
 
 ### 4.1 Android 真机无线调试（adb，联调 / 手工验收）
 
@@ -210,9 +210,9 @@ Windows 三个坑与发布链同口径，勿在本 workflow 里简化：短 `CAR
 
 ## 6. 构建资源与 target 治理
 
-> **手工精确清理（磁盘吃紧时）→ `docs/target-governance.md`**：四仓落点全景（可清 / 禁清）、三级阶梯（测试产物 → `cargo clean -p` → incremental）、前置检查与完成验证。本节只保留自动治理与落点归属口径。
+> **手工精确清理（磁盘吃紧时）→ `docs/target-governance.md`**：四仓落点全景（可清 / 禁清）、三级阶梯（测试产物 → `cargo clean -p` → incremental）、前置检查与完成验证。本节只保留显式治理与落点归属口径。
 
-- 宿主 `src-tauri/target` 阈值 **15GB**：`prebuild` 自动 `cargo clean`（`scripts/check-target-size.js`）；历史值与理由见脚本头注释，改阈值前先读它。
+- 宿主 `src-tauri/target` 阈值 **15GB**：`pnpm run target:size` 显式触发 `cargo clean`（`scripts/check-target-size.js`）。**不再挂 `prebuild`**——普通前端构建不得顺手清掉 Rust 增量缓存；历史值与理由见脚本头注释，改阈值前先读它。
 - **共享 target 目录只报告不自动删**：宿主 `target/fixtures`、`target/wasm-apps`（应用共享）等——删掉等于丢共享编译缓存；`cargo clean` 只对宿主自己的 target 目录用。
 - 仓库根级历史共享落点 `target/server-libs`（server-lib 拆出后 6 crate 的共享落点）/ `target/host-kits`（wasm-core-lib-split 后机制内核 + 能力域同族）由桌面端治理脚本**报告**（不删）；跨端测试迁出后 `wasmnest-test` 的 target 不在本仓统计内。
 - sccache 是编译缓存主力：`cargo clean` 后依赖不重编（命中缓存）。

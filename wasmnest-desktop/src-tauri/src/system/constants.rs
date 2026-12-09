@@ -1,6 +1,6 @@
 //! 应用常量定义
 //!
-//! **迁移**：机制常量真源在 `wasmnest-server-base` crate 的 `constants` 模块，
+//! **迁移**：机制常量真源在 `wasmnest-base` crate 的 `constants` 模块，
 //! 本文件 `pub use ...::*` 保留模块路径与公开名字，宿主其余代码经
 //! `crate::system::constants::*` 引用不受影响。
 //!
@@ -9,7 +9,7 @@
 //! 副本已删；宿主的选图 / 复制 / 校验命令面自持同值（值与插件声明必须一致，
 //! 由契约测试的「真文件 ⇒ 200」闭环间接钉住）。
 
-pub use wasmnest_server_base::constants::*;
+pub use wasmnest_base::constants::*;
 
 /// 终端背景图片文件名前缀（复制后的文件统一命名为 `<前缀>.<ext>`）
 pub const TERMINAL_BG_FILE_PREFIX: &str = "terminal_bg";

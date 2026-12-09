@@ -31,6 +31,16 @@ tauri-build = { version = "2", features = [] }
 # `tests/retired_mobile_wasm_core_fork_lock.rs` 拦截。
 # wasmnest-wasm-core = { version = "0.1.2", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1", default-features = false }
 wasmnest-wasm-core = { path = "../../../wasmnest-lib/wasmnest-wasm-core", default-features = false }
+
+# 主库 / 插件私有库的唯一 SQLite 实现（能力仓 T04 / wasmnest-lib#24）：
+# 与桌面宿主同一份连接加固 + schema + 迁移；移动端不再有任何 DDL 副本
+# （`tests/kernel_schema_single_truth_lock.rs` 指向本 crate 的 schema.sql）。
+wasmnest-host-sqlite = { path = "../../../wasmnest-lib/wasmnest-host-sqlite" }
+
+# 插件安装包读取/展开唯一共享实现（T14）：zip 格式安全（路径穿越 / 符号链接 /
+# 条目与体积上限 / 损坏包）只在能力仓一份，移动宿主不再自持解压逻辑
+# wasmnest-plugin-archive = { version = "0.0.1", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1" }
+wasmnest-plugin-archive = { path = "../../../wasmnest-lib/wasmnest-plugin-archive" }
 tauri = { version = "2", features = ["protocol-asset", "test"] }
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
@@ -110,8 +120,7 @@ regex = "1"
 # SHA256 hash (plugin download verification)
 sha2 = "0.10"
 
-# ZIP archive (plugin package install)
-zip = "4.6"
+# ZIP archive 驱动只在测试夹具构造：生产解压已迁 `wasmnest-plugin-archive`
 
 # Android logging
 log = "0.4"
@@ -136,8 +145,8 @@ wasmnest-server-peer-net = { path = "../../../wasmnest-lib/wasmnest-server-peer-
 # 2026-11-08（能力仓 P0）起默认不编译 mdns-sd / flume。
 # 不开 `tauri-compat`（移动端不走 Tauri 错误转换）与 `system-info`（移动端自持
 # 异步 SystemInfo 采集，不用 base 的同步采集实现）。
-# wasmnest-server-base = { version = "0.1.1", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1", features = ["mdns"] }
-wasmnest-server-base = { path = "../../../wasmnest-lib/wasmnest-server-base", features = ["mdns"] }
+# wasmnest-base = { version = "0.1.1", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1", features = ["mdns"] }
+wasmnest-base = { path = "../../../wasmnest-lib/wasmnest-base", features = ["mdns"] }
 
 # 出站 HTTP 能力域（host-http 的 WIT 实现随绑定层迁入宿主
 # `plugin/host_domains/http.rs`，执行本体仍在 serve-http 的 plugin_binding::egress）
@@ -157,9 +166,8 @@ wasmnest-host-kit = { path = "../../../wasmnest-lib/wasmnest-host-kit" }
 # 能力模块自报（ModuleEntry / expect_host_module! 的 linker-section 静态）
 inventory = "0.3"
 
-# 链路报文加密协议核心（与桌面 server 共同消费的共享 crate）
-# wasmnest-link-crypto = { version = "0.1.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1" }
-wasmnest-link-crypto = { path = "../../../wasmnest-lib/wasmnest-link-crypto" }
+# 链路加密协议与宿主域（与桌面统一消费同一 crate）
+wasmnest-server-link-crypto = { path = "../../../wasmnest-lib/wasmnest-server-link-crypto" }
 p256 = { version = "0.13", features = ["ecdsa", "pkcs8"] }
 
 [dev-dependencies]
@@ -174,6 +182,9 @@ wasmnest-plugin-api-mobile = { path = "../packages/plugin-sdk-mobile/rust" }
 # wasmnest-wasm-core = { version = "0.1.2", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1", default-features = false, features = ["test-support"] }
 wasmnest-wasm-core = { path = "../../../wasmnest-lib/wasmnest-wasm-core", default-features = false, features = ["test-support"] }
 tempfile = "3"
+
+# ZIP archive 驱动仅用于构造测试安装包（生产解压走 `wasmnest-plugin-archive`）
+zip = "4.6"
 
 # 组件测试编码（ticket 02 宿主单测：测试组件 core module → 组件；spike 实证 0.256）
 wit-component = "=0.256.0"
@@ -194,23 +205,29 @@ x25519-dalek = "2"
 # 不再拖垮整个应用（abort 会让一切 panic 处理机制失效，任何 panic 直接闪退）
 panic = "unwind"
 
-# fat LTO + 单 codegen unit 会在最终链接阶段合并全部 bitcode，峰值内存 8GB+（含 wasmtime/cranelift 时更甚），
-# 在 12~16GB 内存机器上触发 OOM；改用 thin LTO + 并行 codegen，性能损失 ~2-5%，峰值内存大幅下降
-# （与桌面端 release profile 对齐，2026-09 整改统一两端策略）
-codegen-units = 16
+# 发布产物按「当前 12~16GB 构建机可稳定完成」的上限优化（与桌面端策略对齐）：
+# - thin LTO：fat LTO + 单 codegen unit 历史实测峰值内存 8GB+，在 16GB 机器上 OOM
+#   （见根 .cargo/config.toml）；thin 与 fat 的性能差距约 2-5%；
+# - codegen-units = 1：用发布构建时长换最佳跨函数优化（并行 codegen 被关闭）；
+# - opt-level = 3：运行性能优先（原 "s" 是体积优先）。
+codegen-units = 1
 lto = "thin"
-opt-level = "s"
+opt-level = 3
 strip = true
 
-# ==================== 开发模式优化 ====================
+# ==================== 开发模式优化（快速编译优先） ====================
+# 日常开发不做断点调试；控制台日志由 tracing / android_logger 输出，不依赖 DWARF 调试信息。
+# debug = false：不生成调试信息与 .dwp（不关闭 debug_assertions），编译最快；
+# 如需 panic 回溯行号，临时改回 "line-tables-only"。
 [profile.dev]
-# debug = 1 全量调试信息使 rustc 编译巨型 crate（含 wasmtime）时内存峰值过高，
-# 在 collect_and_partition_mono_items 阶段 OOM（0xc0000409，页面文件被禁用的机器上必现）。
-# line-tables-only 保留行号回溯（debugger 变量查看不可用），编译内存与 target 体积大幅下降
-# （与桌面端 dev profile 对齐，避免 wasmtime OOM）
-debug = "line-tables-only"
+debug = false
 incremental = true
-split-debuginfo = "packed"
 
 [profile.dev.package."*"]
-opt-level = 2
+# 依赖统一 O0（原为 O2）：wasmtime / cranelift 等巨型依赖的 O2 优化是 dev 首次构建的最大耗时项。
+# 代价：dev 下 wasm 插件执行/加载会变慢；发布版走上面的 [profile.release]，不受影响。
+opt-level = 0
+
+# 桌面端已有同样配置；移动端测试同样关闭 wasmtime 的 debug assertions，避免测试构建过慢。
+[profile.test.package.wasmtime]
+debug-assertions = false

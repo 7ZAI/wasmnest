@@ -30,6 +30,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use support::sdk_fixture_artifact_bytes;
+use wasmnest_base::service::TRANSPORT_SERVICE_KEY;
+use wasmnest_base::service::{AcquireOutcome, ReleaseOutcome, ServiceRegistry};
 use wasmnest_desktop_lib::db::Database;
 use wasmnest_desktop_lib::plugin::services::{acquire_for_surface, plugin_uses_transport, release_for_surface};
 use wasmnest_desktop_lib::server::composition::install_server_ports;
@@ -40,8 +42,6 @@ use wasmnest_desktop_lib::system::info::SystemInfo;
 use wasmnest_desktop_lib::wasm_core::PluginHost;
 use wasmnest_desktop_lib::AppConfig;
 use wasmnest_discovery_engine::advertiser::MdnsAdvertiser;
-use wasmnest_server_base::service::TRANSPORT_SERVICE_KEY;
-use wasmnest_server_base::service::{AcquireOutcome, ReleaseOutcome, ServiceRegistry};
 
 const HTTP_PLUGIN_ID: &str = "com.wasmnest.http-test";
 /// 同一 wasm 产物的「运行期传输租约」变体（manifest `backgroundTransport: true`）
@@ -133,11 +133,9 @@ async fn service_lease_lifecycle_flow() {
 
     let registry = Arc::new(ServiceRegistry::new());
     let plugin_host = PluginHost::new(
-        db.clone(),
+        support::sqlite_storage_parts_for_db(db.clone()),
         &plugins_dir,
         &user_plugins_dir,
-        None,
-        None,
         Vec::new(),
         wasmnest_desktop_lib::wasm_core::manager::runtime::AbiPolicy {
             form: Some(wasmnest_desktop_lib::wasm_core::manager::runtime::FORM_COMPONENT),
@@ -165,9 +163,11 @@ async fn service_lease_lifecycle_flow() {
 
     install_server_ports();
 
+    // 双端口模型（HTTP 面 / WS 面各自监听）：两次探测各取一个空闲端口
     let port = pick_free_port();
+    let ws_port = pick_free_port();
     let supervisor = ServerSupervisor::global();
-    supervisor.init_config(port).await;
+    supervisor.init_config(port, ws_port).await;
     TransportService::register(&registry).expect("register net.transport");
 
     // ==================== 1. 零 holder：零监听 / 零广播 ====================

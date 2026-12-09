@@ -21,11 +21,11 @@ use wasmnest_plugin_api_mobile::permission::{PERMISSION_BUS, PERMISSION_WS_CLIEN
 /// 线程并发进同一 Store——wasmtime Store 非 Sync，并发即 UB。捕获型投递器
 /// 让「宿主 → 总线」段真实投递、断言在测试线程侧完成，不触碰 Store。
 struct CapturingDispatcher {
-    captured: Arc<std::sync::Mutex<Vec<wasmnest_server_base::wire::BusMessage>>>,
+    captured: Arc<std::sync::Mutex<Vec<wasmnest_base::wire::BusMessage>>>,
 }
 
 impl wasmnest_wasm_core::bus::MessageDispatcher for CapturingDispatcher {
-    fn dispatch_to_wasm(&self, _plugin_id: &str, msg: &wasmnest_server_base::wire::BusMessage) -> anyhow::Result<()> {
+    fn dispatch_to_wasm(&self, _plugin_id: &str, msg: &wasmnest_base::wire::BusMessage) -> anyhow::Result<()> {
         self.captured.lock().unwrap().push(msg.clone());
         Ok(())
     }
@@ -97,7 +97,7 @@ fn ws_client_domain_full_loop_with_real_component() {
 
         // ---- 捕获型投递器 + 真实组件实例化（权限 = ws:client）----
         let host_ctx = build_host_ctx();
-        let captured: Arc<std::sync::Mutex<Vec<wasmnest_server_base::wire::BusMessage>>> =
+        let captured: Arc<std::sync::Mutex<Vec<wasmnest_base::wire::BusMessage>>> =
             Arc::new(std::sync::Mutex::new(Vec::new()));
         host_ctx
             .message_bus

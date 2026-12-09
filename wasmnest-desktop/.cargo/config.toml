@@ -1,9 +1,9 @@
 # ==================== 桌面端专属依赖重定向（发布形态切换用，不进发布包） ====================
-# 双端共享的 10 条能力仓 patch 住平台仓根 `.cargo/config.toml`（见其「端级拆分」段）。
-# 本文件只放**桌面独有**的 3 条：移动端不消费这三个 crate，留在根 config 会让移动端
+# 双端共享的 9 条能力仓 patch 住平台仓根 `.cargo/config.toml`（见其「端级拆分」段）。
+# 本文件只放**桌面独有**的 2 条：移动端不消费这两个 crate，留在根 config 会让移动端
 # lock 记 `[[patch.unused]]`、每次 cargo 报「was not used in the crate graph」警告
 # （2026-11-29 拆分；cargo config 按目录层级合并，桌面 crate 从本目录发起构建时
-# 两处合并后仍见完整 13 条）。
+# 两处合并后仍见完整 11 条）。
 #
 # 路径基准 = `.cargo` 目录所在目录（`wasmnest-desktop/`）——config 相对路径以它为
 # 基准，到能力仓兄弟目录是两级上跳 `../../wasmnest-lib`（根 config 从平台仓根出发
@@ -13,4 +13,3 @@
 [patch."https://github.com/7ZAI/wasmnest-lib"]
 wasmnest-pty-engine = { path = "../../wasmnest-lib/wasmnest-pty-engine" }
 wasmnest-audio-engine = { path = "../../wasmnest-lib/wasmnest-audio-engine" }
-wasmnest-stt-engine = { path = "../../wasmnest-lib/wasmnest-stt-engine" }

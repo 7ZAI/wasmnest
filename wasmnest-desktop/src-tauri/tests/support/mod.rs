@@ -121,10 +121,48 @@ pub fn session_apis() -> Vec<String> {
 /// `network.port` 读 ServerSupervisor）——与 `PluginHost::new` 生产注入同一实现，
 /// 供共享产物激活期 `platform()` 探测与 `config_get` 用例使用。
 pub fn setup_wasm_runtime() -> (WasmRuntime, Arc<WasmHostContext>) {
-    let (runtime, ctx) = wasmnest_desktop_lib::wasm_core::test_support::setup_wasm_runtime();
+    let (runtime, ctx) = wasmnest_desktop_lib::wasm_core::test_support::setup_wasm_runtime_with_parts(
+        wasmnest_desktop_lib::wasm_core::manager::runtime::EngineSetup::new(
+            wasmnest_desktop_lib::wasm_core::config::CoreConfig::default(),
+        ),
+        sqlite_storage_parts(),
+    );
     runtime.set_guest_events(Arc::new(wasmnest_desktop_lib::plugin::guest_events::DesktopGuestEvents));
     ctx.set_host_facts(Arc::new(wasmnest_desktop_lib::plugin::host_facts::DesktopHostFacts));
     (runtime, ctx)
+}
+
+/// 桌面测试持久化面（独立内存库；无头运行时装配用）
+fn sqlite_storage_parts() -> wasmnest_desktop_lib::wasm_core::host_api::context::HostStorageParts {
+    let db = wasmnest_desktop_lib::db::Database::new(std::path::Path::new(":memory:")).expect("in-memory db");
+    db.init_schema().expect("init schema");
+    sqlite_storage_parts_for_db(Arc::new(std::sync::Mutex::new(db)))
+}
+
+/// 用调用方主库构造宿主持久化装配面（集成测试自建库时复用；与 `setup_host`
+/// 同一份五件套绑定，不复制第二份装配语义）
+pub fn sqlite_storage_parts_for_db(
+    db: Arc<std::sync::Mutex<Database>>,
+) -> wasmnest_desktop_lib::wasm_core::host_api::context::HostStorageParts {
+    use wasmnest_desktop_lib::wasm_core::host_api::context::HostStorageParts;
+    use wasmnest_desktop_lib::wasm_core::storage::PluginStorage;
+    use wasmnest_host_sqlite::{
+        SqliteAuthLedger, SqliteKvRepository, SqlitePluginDbFactory, SqliteSecretsStore, SqliteSettingsStore,
+    };
+
+    HostStorageParts {
+        storage: Arc::new(PluginStorage::from_ports(
+            Arc::new(SqliteKvRepository::new(db.clone())),
+            Arc::new(SqliteAuthLedger::new(db.clone())),
+        )),
+        settings: Arc::new(SqliteSettingsStore::new(db.clone())),
+        secrets: Arc::new(SqliteSecretsStore::new(db)),
+        plugin_db_factory: Arc::new(SqlitePluginDbFactory::new()),
+        plugin_db_root: Some(wasmnest_desktop_lib::wasm_core::test_support::plugin_db_root()),
+        events: None,
+        prompts: None,
+        paths: Arc::new(wasmnest_desktop_lib::wasm_core::host_api::ports::UnimplementedHostPaths),
+    }
 }
 // 常用类型 re-export（05c 批量迁移文件的公共面；pty 一族见文末 host-pty 段）
 pub use wasmnest_desktop_lib::db::Database;
@@ -181,12 +219,26 @@ pub async fn setup_host() -> Arc<PluginHost> {
     let user_plugins_dir = std::env::temp_dir().join(format!("wasmnest-hosttest-userplugins-{}", std::process::id()));
     std::fs::create_dir_all(&user_plugins_dir).expect("user plugins dir");
 
+    let storage = std::sync::Arc::new(wasmnest_desktop_lib::wasm_core::storage::PluginStorage::from_ports(
+        std::sync::Arc::new(wasmnest_host_sqlite::SqliteKvRepository::new(db.clone())),
+        std::sync::Arc::new(wasmnest_host_sqlite::SqliteAuthLedger::new(db.clone())),
+    ));
+    let plugin_db_root = std::env::temp_dir().join(format!("wasmnest-hosttest-pluginroot-{}", std::process::id()));
+    let parts = wasmnest_desktop_lib::wasm_core::host_api::context::HostStorageParts {
+        storage,
+        settings: std::sync::Arc::new(wasmnest_host_sqlite::SqliteSettingsStore::new(db.clone())),
+        secrets: std::sync::Arc::new(wasmnest_host_sqlite::SqliteSecretsStore::new(db)),
+        plugin_db_factory: std::sync::Arc::new(wasmnest_host_sqlite::SqlitePluginDbFactory::new()),
+        plugin_db_root: Some(plugin_db_root),
+        events: None,
+        prompts: None,
+        paths: std::sync::Arc::new(wasmnest_desktop_lib::wasm_core::host_api::ports::UnimplementedHostPaths),
+    };
+
     let host = PluginHost::new(
-        db,
+        parts,
         &plugins_dir,
         &user_plugins_dir,
-        None,
-        None,
         Vec::new(),
         wasmnest_wasm_core::manager::runtime::AbiPolicy {
             form: Some(wasmnest_desktop_lib::wasm_core::manager::runtime::FORM_COMPONENT),
@@ -197,10 +249,8 @@ pub async fn setup_host() -> Arc<PluginHost> {
     )
     .await;
 
-    // 无头私有库根注入（认证中心配对/历史真源在插件私有库，无私有库则无法驱动）
-    host.wasm_host_ctx().set_plugin_db_root(Some(
-        std::env::temp_dir().join(format!("wasmnest-hosttest-pluginroot-{}", std::process::id())),
-    ));
+    // 插件安装包读取/展开端口（与生产 bootstrap 同款装配；安装链测试依赖）
+    host.set_archive_reader(std::sync::Arc::new(wasmnest_plugin_archive::ZipPluginArchive::new()));
 
     host
 }

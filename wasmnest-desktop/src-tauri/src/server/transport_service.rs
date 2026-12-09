@@ -1,21 +1,21 @@
 //! `net.transport` 应用作用域服务
 //!
 //! 把 [`ServerSupervisor`] 的生命周期映射到
-//! [`wasmnest_server_base::service::ScopedService`]：0→1 启动 Actix（WS + HTTP
-//! 同一端口）+ mDNS 广播 + 防休眠 + 指标采样，1→0 全部关停。
+//! [`wasmnest_base::service::ScopedService`]：0→1 启动 HTTP 面与 WS 面两个 Actix
+//! 实例（各自端口）+ mDNS 广播 + 防休眠 + 指标采样，1→0 全部关停。
 //!
-//! 键由 `wasmnest-server-base` 定义（内核按 manifest 声明 acquire 时不能依赖
+//! 键由 `wasmnest-base` 定义（内核按 manifest 声明 acquire 时不能依赖
 //! 宿主的 actix 实现），本模块再导出；调用方只 import 常量，不另写字符串。
 
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use wasmnest_server_base::service::{ScopedService, ServiceError, ServiceRegistry};
+use wasmnest_base::service::{ScopedService, ServiceError, ServiceRegistry};
 
 use crate::server::supervisor::ServerSupervisor;
 
-/// 传输面服务键（真源 = `wasmnest_server_base::service::TRANSPORT_SERVICE_KEY`）
-pub use wasmnest_server_base::service::TRANSPORT_SERVICE_KEY;
+/// 传输面服务键（真源 = `wasmnest_base::service::TRANSPORT_SERVICE_KEY`）
+pub use wasmnest_base::service::TRANSPORT_SERVICE_KEY;
 
 /// 传输面服务实现：只做「怎么起、怎么停」，记账在注册表模板里。
 pub struct TransportService {
@@ -47,8 +47,11 @@ impl ScopedService for TransportService {
 
     async fn start(&self) -> Result<(), String> {
         // 端口以 supervisor 当前配置为准（用户改端口后无需重建服务）
-        let port = self.supervisor.get_status_info().await.port;
-        self.supervisor.start(port).await.map_err(|e| e.to_string())
+        let status = self.supervisor.get_status_info().await;
+        self.supervisor
+            .start(status.port, status.ws_port)
+            .await
+            .map_err(|e| e.to_string())
     }
 
     async fn stop(&self) -> Result<(), String> {

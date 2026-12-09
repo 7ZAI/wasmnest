@@ -44,11 +44,13 @@ impl PluginManager {
                 .and_then(|h| h.path().app_config_dir().ok())
                 .as_deref(),
         );
+        let parts = self.storage_parts();
         let runtime = Arc::new(WasmRuntime::with_setup(
             self.storage.clone(),
-            self.app_handle.as_ref().cloned(),
             crate::plugin::wasm_runtime::EngineSetup::new(core_config)
-                .with_abi(crate::plugin::wasm_runtime::AbiPolicy { form: None }),
+                .with_abi(crate::plugin::wasm_runtime::AbiPolicy { form: None })
+                .with_paths(parts.paths.clone())
+                .with_prompts(parts.prompts.clone()),
         )?);
         // guest 事件派发器：`events` 导出是各端契约事实，内核零绑定
         // ——注入移动实现（词汇：on-bus-message / on-auth-success / on-disconnect /
@@ -124,16 +126,17 @@ impl PluginManager {
         // 转成显性错误（fail-visible）。
         if let Some(handle) = self.app_handle.as_ref() {
             crate::peer::ports::prewarm_downloads_dir(handle.as_ref()).await;
+            crate::plugin::host_ports::install_app_handle(handle.clone());
         }
 
         let host_ctx = Arc::new(WasmHostContext::new_with_ports(
-            self.plugin_db.clone(),
-            self.storage.clone(),
-            self.app_handle.as_ref().cloned(),
+            parts,
             self.fs_auth.clone(),
             self.message_bus.clone(),
             status_reporter,
-            Arc::new(crate::plugin::host_ports::HostPorts::new()), // 宿主引擎端口装配
+            Arc::new(crate::plugin::host_ports::HostPorts::new(
+                self.app_handle.as_ref().cloned(),
+            )), // 宿主引擎端口装配（捕获本端句柄）
         ));
         // 运行监控出口（WIT `host-metrics`）：快照源 = 本运行时注册表。
         // 与桌面 `PluginHost::new` 同一条装配路径（两阶段注入，实例化前写入）。
@@ -151,7 +154,7 @@ impl PluginManager {
         // 宿主端事实（平台标识 = "mobile" / 无入站服务器）：单形态收口后从 wasm-core
         // 迁出的端差异实现，在插件实例化 / 激活之前注入（file-transfer 激活期探测
         // `host-platform.platform()`；晚注入 = 激活失败）
-        host_ctx.set_host_facts(Arc::new(crate::plugin::host_ports::HostPorts::new()));
+        host_ctx.set_host_facts(Arc::new(crate::plugin::host_ports::HostPorts::new(self.app_handle.as_ref().cloned())));
 
         // 服务租约注册表：必须早于任何激活（load_all 在 init 之后触发；激活期
         // 端点注册 / host-peer.start-node 会 acquire）

@@ -162,7 +162,7 @@ export const NET_CONFIG_PLUGIN_ID = 'com.wasmnest.net-config'
 export const LANBITOU_PLUGIN_ID = 'com.wasmnest.lanbitou'
 /** 新闻聚合（今日 / 圈子 / 实时；应用仓 `apps/news`） */
 export const NEWS_PLUGIN_ID = 'com.wasmnest.news'
-/** 语音识别服务（服务型 wasm：L2 内部业务；应用仓 `servers/speech`，本地 host-stt 与远端供应商调度） */
+/** 语音识别服务（服务型 wasm：L2 内部业务；应用仓 `servers/speech`，识别全部走远端供应商） */
 export const SPEECH_PLUGIN_ID = 'com.wasmnest.speech'
 /** 图像识别服务（服务型 wasm：L2 内部业务；应用仓 `servers/vision`，本地 Ollama 与国内 VLM 供应商调度） */
 export const VISION_PLUGIN_ID = 'com.wasmnest.vision'

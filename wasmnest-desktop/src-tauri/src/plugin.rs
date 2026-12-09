@@ -24,6 +24,7 @@
 //! `host-events-desktop` 退役，`notify` 归共享域契约 `host-notify`，桌面实现落
 //! 本目录 `notify.rs`。
 
+pub mod api_bridge;
 pub mod api_call;
 pub mod app;
 /// 应用前端挂载包目录的宿主事实（壳装载 app 整包的路径真源）
@@ -34,11 +35,22 @@ pub mod auth;
 pub mod bindings;
 /// 浏览器渲染（host-browser 能力域端口 adapter + 装配自报）
 pub mod browser;
+/// 宿主侧窄口适配器（T10；`bootstrap/run.rs` 在**生产装配**里注入
+/// `HostStorageParts`，故本模块不得门控——release 也要编入）
+pub mod host_adapters;
+/// 宿主应用句柄登记（T10）
+pub mod host_app;
+/// 宿主侧测试上下文构造（T09；仅 dev/test 构建）
+#[cfg(any(test, debug_assertions))]
+pub mod test_ctx;
 
 /// 剪贴板（共享域契约 `host-clipboard` 的桌面实现）
 pub mod clipboard;
 pub mod connection;
 pub mod crypto;
+/// 开发模式插件产物监听（notify + 前端 dev-reload 事件）：平台驱动住宿主
+#[cfg(debug_assertions)]
+pub mod dev_watcher;
 pub mod fs;
 /// 桌面 guest 事件派发器：`events` 导出的调用契约面
 pub mod guest_events;
@@ -54,6 +66,8 @@ pub mod mdns;
 /// 通知（共享域契约 `host-notify` 的桌面实现；2026-10-13 自 events.rs 统一迁来）
 pub mod notify;
 pub mod peer;
+/// 对等网络上下文装配端口的宿主侧登记（provider 捕获本端句柄；核心零 `PeerCtx` 类型）
+pub mod peer_ctx;
 pub mod platform;
 /// 平台选择器（`host-platform.pick-*` 的桌面实现：原生对话框）——与 `host_facts`
 /// 同批从内核迁出的端差异实现（内核只持 `PlatformPickerPort` 端口词汇）
@@ -62,8 +76,6 @@ pub mod process;
 pub mod pty;
 /// 应用作用域服务租约的宿主侧 acquire 薄壳（endpoint 注册 → net.transport）
 pub mod services;
-/// 本地语音识别（host-stt）能力域端口 adapter 与装配自报
-pub mod stt;
 pub mod task;
 pub mod timer;
 /// 内网穿透（`host-tunnel`）：端口 adapter + 对等面启动器 + 装配自报

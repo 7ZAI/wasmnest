@@ -6,7 +6,7 @@
 //! 服务器启动时登记 mDNS 广播，停止时注销（`await` 保证时序确定性）。
 //!
 //! 本结构不自启、不猜何时该跑：生产宿主经
-//! `wasmnest_server_base::service::ServiceRegistry` 按应用引用计数调用
+//! `wasmnest_base::service::ServiceRegistry` 按应用引用计数调用
 //! [`ServerSupervisor::start`] / [`ServerSupervisor::stop`]（见 `transport_service` 模块）。
 
 use std::collections::VecDeque;
@@ -15,16 +15,16 @@ use std::sync::{Arc, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::RwLock;
 
-use wasmnest_server_base::constants::{
-    DEFAULT_SERVER_PORT, METRICS_HISTORY_CAPACITY, METRICS_SAMPLING_INTERVAL_SECS, SERVER_RESTART_DELAY_MS,
-    SERVICE_NAME_PREFIX, TXT_KEY_DEVICE_NAME, TXT_KEY_INSTANCE_ID, TXT_KEY_PLATFORM, TXT_KEY_VERSION,
-    TXT_VALUE_PLATFORM,
+use wasmnest_base::constants::{
+    DEFAULT_SERVER_PORT, DEFAULT_WS_PORT, METRICS_HISTORY_CAPACITY, METRICS_SAMPLING_INTERVAL_SECS,
+    SERVER_RESTART_DELAY_MS, SERVICE_NAME_PREFIX, TXT_KEY_DEVICE_NAME, TXT_KEY_INSTANCE_ID, TXT_KEY_PLATFORM,
+    TXT_KEY_VERSION, TXT_VALUE_PLATFORM,
 };
-use wasmnest_server_base::error::AppError;
-use wasmnest_server_base::error::Result;
-use wasmnest_server_base::metrics::{MetricsCollector, ServerMetrics};
-use wasmnest_server_base::ports::ServerLifecycleEvent;
-use wasmnest_server_base::status::{ServerStatus, ServerStatusInfo};
+use wasmnest_base::error::AppError;
+use wasmnest_base::error::Result;
+use wasmnest_base::metrics::{MetricsCollector, ServerMetrics};
+use wasmnest_base::ports::ServerLifecycleEvent;
+use wasmnest_base::status::{ServerStatus, ServerStatusInfo};
 
 /// crash monitor 轮询间隔（毫秒）
 ///
@@ -78,7 +78,10 @@ struct SupervisorInner {
     status: ServerStatus,
     metrics: ServerMetrics,
     metrics_history: VecDeque<TimestampedMetrics>,
-    port: u16,
+    /// HTTP 面端口
+    http_port: u16,
+    /// WebSocket 面端口（独立监听）
+    ws_port: u16,
     /// 服务器启动时间，用于 uptime 计算
     start_time: Option<std::time::Instant>,
     /// sysinfo 采集器，用于 CPU/内存指标
@@ -113,7 +116,8 @@ impl ServerSupervisor {
                 status: ServerStatus::Stopped,
                 metrics: ServerMetrics::default(),
                 metrics_history: VecDeque::with_capacity(METRICS_HISTORY_CAPACITY),
-                port: DEFAULT_SERVER_PORT,
+                http_port: DEFAULT_SERVER_PORT,
+                ws_port: DEFAULT_WS_PORT,
                 start_time: None,
                 sys: Arc::new(std::sync::Mutex::new(sysinfo::System::new())),
                 metrics_task_cancel: Arc::new(AtomicBool::new(false)),
@@ -127,10 +131,11 @@ impl ServerSupervisor {
         &INSTANCE
     }
 
-    /// 初始化配置（只记录端口；启停由服务租约决定）
-    pub async fn init_config(&self, port: u16) {
+    /// 初始化配置（只记录两面端口；启停由服务租约决定）
+    pub async fn init_config(&self, http_port: u16, ws_port: u16) {
         let mut inner = self.inner.write().await;
-        inner.port = port;
+        inner.http_port = http_port;
+        inner.ws_port = ws_port;
     }
 
     /// 共享同一底层状态的句柄（服务实现持有；状态仍单一）
@@ -140,8 +145,8 @@ impl ServerSupervisor {
         }
     }
 
-    /// 启动服务器（主进程内 Actix Web；已运行 → 幂等 `Ok`）
-    pub async fn start(&self, port: u16) -> Result<()> {
+    /// 启动服务器（主进程内两个 Actix 实例：HTTP 面 + WS 面；已运行 → 幂等 `Ok`）
+    pub async fn start(&self, http_port: u16, ws_port: u16) -> Result<()> {
         {
             // 检查与置位必须在同一把写锁内：跨读/写两把锁的 check-then-act
             // 会让两个并发 start 都通过检查（生产主路径靠 ServiceRegistry
@@ -152,21 +157,22 @@ impl ServerSupervisor {
                 ServerStatus::Starting => return Err(AppError::WebSocket("Server already starting".to_string())),
                 ServerStatus::Stopped => {
                     inner.status = ServerStatus::Starting;
-                    inner.port = port;
+                    inner.http_port = http_port;
+                    inner.ws_port = ws_port;
                 }
             }
         }
 
         // 委托宿主壳注入的 ServerLifecyclePort 启动 Actix Web（宿主组合根的
         // 服务器运行时持有句柄与崩溃监控）
-        let Some(ports) = wasmnest_server_base::ports::get() else {
+        let Some(ports) = wasmnest_base::ports::get() else {
             let mut inner = self.inner.write().await;
             inner.status = ServerStatus::Stopped;
             return Err(AppError::WebSocket(
                 "server lifecycle port unavailable (no runtime context)".to_string(),
             ));
         };
-        match ports.lifecycle.start_server(port).await {
+        match ports.lifecycle.start_server(http_port, ws_port).await {
             Ok(()) => {
                 // 重置指标采集器，确保 uptime 和计数器从零开始
                 MetricsCollector::global().reset();
@@ -186,14 +192,18 @@ impl ServerSupervisor {
                 // 指标采样与崩溃监控：采样按配置开关，监控始终启动
                 self.spawn_runtime_monitors(ports, cancel_flag);
 
-                tracing::info!("Server started on port {} (in-process)", port);
+                tracing::info!(
+                    http_port,
+                    ws_port,
+                    "Transport servers started in-process (http face + websocket face)"
+                );
 
                 // 服务器启动后自动阻止系统休眠
                 ports.power.enable();
 
                 // 广播登记必须成功：失败 → 回滚 server（不留「起了但对外不可见」的空壳）
-                if let Err(error) = start_mdns_advertisement(port).await {
-                    tracing::error!(port, error = %error, "mDNS advertisement failed; rolling back server start");
+                if let Err(error) = start_mdns_advertisement(http_port).await {
+                    tracing::error!(port = http_port, error = %error, "mDNS advertisement failed; rolling back server start");
                     {
                         let inner = self.inner.read().await;
                         inner.metrics_task_cancel.store(true, Ordering::Relaxed);
@@ -213,7 +223,7 @@ impl ServerSupervisor {
             Err(e) => {
                 let mut inner = self.inner.write().await;
                 inner.status = ServerStatus::Stopped;
-                tracing::error!(error = %e, port, "Failed to start server");
+                tracing::error!(error = %e, http_port, ws_port, "Failed to start server");
                 Err(e)
             }
         }
@@ -225,14 +235,14 @@ impl ServerSupervisor {
     /// Running 时必须换新标志重新拉起，否则指标采样与崩溃发现会永久停摆。
     fn spawn_runtime_monitors(
         &self,
-        ports: &'static Arc<wasmnest_server_base::ports::ServerPorts>,
+        ports: &'static Arc<wasmnest_base::ports::ServerPorts>,
         cancel_flag: Arc<AtomicBool>,
     ) {
         // 指标采样按配置总开关启动（network.metrics_enabled，默认关闭；
         // 调试者需在 config.properties 开启后重启服务生效）
         if ports.config.network().metrics_enabled {
             let inner = self.inner.clone();
-            wasmnest_server_base::error_boundary::spawn_with_error_boundary(
+            wasmnest_base::error_boundary::spawn_with_error_boundary(
                 "server_metrics_sampling",
                 metrics_sampling_task(inner, cancel_flag.clone()),
             );
@@ -245,7 +255,7 @@ impl ServerSupervisor {
         let event_rx = ports.lifecycle.subscribe();
         let inner_for_monitor = self.inner.clone();
         let monitor_cancel = cancel_flag;
-        wasmnest_server_base::error_boundary::spawn_with_error_boundary("server_crash_monitor", async move {
+        wasmnest_base::error_boundary::spawn_with_error_boundary("server_crash_monitor", async move {
             let mut rx = event_rx;
             loop {
                 if monitor_cancel.load(Ordering::Relaxed) {
@@ -309,7 +319,7 @@ impl ServerSupervisor {
         }
 
         // 委托宿主壳注入的 ServerLifecyclePort 停止 Actix Web
-        let Some(ports) = wasmnest_server_base::ports::get() else {
+        let Some(ports) = wasmnest_base::ports::get() else {
             return Err(AppError::WebSocket(
                 "server lifecycle port unavailable (no runtime context)".to_string(),
             ));
@@ -335,7 +345,7 @@ impl ServerSupervisor {
         inner.start_time = None;
 
         // 服务器停止后释放休眠阻止
-        if let Some(ports) = wasmnest_server_base::ports::get() {
+        if let Some(ports) = wasmnest_base::ports::get() {
             ports.power.disable();
         }
 
@@ -348,27 +358,28 @@ impl ServerSupervisor {
 
     /// 重启服务器
     pub async fn restart(&self) -> Result<()> {
-        let (port, is_running) = {
+        let (http_port, ws_port, is_running) = {
             let inner = self.inner.read().await;
-            (inner.port, inner.status == ServerStatus::Running)
+            (inner.http_port, inner.ws_port, inner.status == ServerStatus::Running)
         };
         if is_running {
             self.stop().await?;
             tokio::time::sleep(std::time::Duration::from_millis(SERVER_RESTART_DELAY_MS)).await;
         }
-        self.start(port).await
+        self.start(http_port, ws_port).await
     }
 
     /// 获取服务器状态信息
     pub async fn get_status_info(&self) -> ServerStatusInfo {
         let inner = self.inner.read().await;
-        let local_ips = wasmnest_server_base::ports::get()
+        let local_ips = wasmnest_base::ports::get()
             .map(|p| p.system_info.local_ipv4_addresses())
             .unwrap_or_default();
         let uptime_secs = inner.start_time.map(|t| t.elapsed().as_secs());
         ServerStatusInfo {
             status: inner.status.clone(),
-            port: inner.port,
+            port: inner.http_port,
+            ws_port: inner.ws_port,
             local_ips,
             uptime_secs,
         }
@@ -389,10 +400,11 @@ impl ServerSupervisor {
         self.inner.read().await.status == ServerStatus::Running
     }
 
-    /// 更新端口配置
-    pub async fn update_port(&self, port: u16) -> Result<()> {
+    /// 更新两面端口配置（HTTP 面 / WebSocket 面各自一个）
+    pub async fn update_ports(&self, http_port: u16, ws_port: u16) -> Result<()> {
         let mut inner = self.inner.write().await;
-        inner.port = port;
+        inner.http_port = http_port;
+        inner.ws_port = ws_port;
         Ok(())
     }
 }
@@ -442,7 +454,7 @@ async fn metrics_sampling_task(inner: Arc<RwLock<SupervisorInner>>, cancel: Arc<
         drop(inner_guard);
 
         // 异步获取连接数（宿主壳经 ServerLifecyclePort 代理 WsSessionRegistry）
-        let connections = match wasmnest_server_base::ports::get() {
+        let connections = match wasmnest_base::ports::get() {
             Some(ports) => ports.lifecycle.connections_snapshot().await,
             None => 0,
         };
@@ -472,7 +484,7 @@ async fn metrics_sampling_task(inner: Arc<RwLock<SupervisorInner>>, cancel: Arc<
 
 /// 登记 mDNS 广播（经宿主壳注入的 MdnsAdvertiserPort；await = 登记完成）
 async fn start_mdns_advertisement(port: u16) -> Result<()> {
-    let Some(ports) = wasmnest_server_base::ports::get() else {
+    let Some(ports) = wasmnest_base::ports::get() else {
         return Err(AppError::WebSocket(
             "mdns advertiser port unavailable (no runtime context)".to_string(),
         ));
@@ -500,7 +512,7 @@ async fn start_mdns_advertisement(port: u16) -> Result<()> {
 
 /// 注销 mDNS 广播（await = 注销完成；失败只记录，不上抛）
 async fn stop_mdns_advertisement() {
-    if let Some(ports) = wasmnest_server_base::ports::get() {
+    if let Some(ports) = wasmnest_base::ports::get() {
         ports.mdns_advertiser.stop().await;
     }
 }
@@ -555,7 +567,7 @@ mod tests {
         let supervisor = ServerSupervisor::new();
         supervisor.inner.write().await.status = ServerStatus::Running;
         supervisor
-            .start(12345)
+            .start(12345, 12346)
             .await
             .expect("已在 running 的 start 必须幂等成功");
     }
@@ -570,7 +582,7 @@ mod tests {
     async fn start_failure_leaves_status_stopped() {
         let supervisor = ServerSupervisor::new();
         let error = supervisor
-            .start(12345)
+            .start(12345, 12346)
             .await
             .expect_err("无端口装配时 start 必须显性失败");
         assert!(

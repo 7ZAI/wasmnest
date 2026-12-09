@@ -296,7 +296,6 @@ impl PluginLoader {
         wasm_runtime.instantiate_component(&component, plugin_id, wasm_host_ctx.clone(), &[], None)
     }
 
-
     /// 根据 .wasmnest-source 标记判断插件来源
     fn detect_source(plugin_dir: &Path) -> PluginSource {
         let marker = plugin_dir.join(PLUGIN_SOURCE_MARKER);

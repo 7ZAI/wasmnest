@@ -4,7 +4,7 @@
 //! `wasmnest-server-browser`；本文件补宿主才有的那一半：权限门、出站授权复用、
 //! 审计事件与 sidecar 装配。
 //!
-//! 四件同处（与 http / stt / pty 样板一致）：端口实现 / `install` 装配自报 /
+//! 四件同处（与 http / pty 样板一致）：端口实现 / `install` 装配自报 /
 //! 白名单声明 + 强制引用行 / 装配器静态。
 //!
 //! `render` 的授权复用既有站点授权记录库（与 `network:http` 同库）：同一 origin
@@ -24,6 +24,7 @@ use crate::browser_runtime::{BrowserRenderService, BrowserRuntime};
 static BROWSER_RUNTIME: std::sync::OnceLock<Arc<BrowserRuntime>> = std::sync::OnceLock::new();
 
 wasmnest_host_kit::expect_host_module!(wasmnest_server_browser::MODULE_NAME);
+use crate::plugin::host_app::CtxAppHandle;
 use wasmnest_server_browser as _;
 
 /// 宿主闸门：权限判定与出站授权。
@@ -150,7 +151,7 @@ fn normalized_origin(raw: &str) -> String {
 /// 装配回调：端口（实例级 + 进程级）与浏览器运行时。
 fn install(host: Arc<dyn HostPorts>) {
     let ctx = downcast_host::<WasmHostContext>(host.as_ref());
-    let runtime = BrowserRuntime::from_app(ctx.app_handle());
+    let runtime = BrowserRuntime::from_app(ctx.app_handle().map(|a| a.as_ref()));
     let _ = BROWSER_RUNTIME.set(Arc::clone(&runtime));
     let backend: Arc<dyn BrowserRenderService> = runtime;
     let ports: Arc<dyn BrowserPorts> = Arc::new(HostBrowserPorts {

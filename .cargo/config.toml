@@ -23,8 +23,10 @@
 
 #
 # 与 profile 级内存措施互补（profile 段只能写在 src-tauri/Cargo.toml，cargo config 不支持）：
-#   release: lto = "thin" + codegen-units = 16  —— 弃用 fat LTO + 单 codegen unit，峰值 8GiB+ → 数 GiB
-#   dev:     debug = "line-tables-only"          —— 弃用全量 DWARF，避免 wasmtime 编译期 OOM
+#   release: lto = "thin" + codegen-units = 1 + opt-level = 3
+#            —— 运行性能优先；fat LTO + 单 codegen unit 历史实测峰值 8GiB+ 会 OOM，改用 thin 折中
+#   dev:     debug = false + 依赖 opt-level = 0
+#            —— 快速编译优先；控制台日志不依赖调试信息，不再生成 .dwp/调试符号
 [build]
 jobs = 4
 
@@ -100,10 +102,10 @@ linker = "rust-lld"
 # patch 不适用（fail-visible，不会静默退回远端副本）。
 # 路径基准 = 本 config 文件所在目录的上一级（平台仓根），见 Cargo「Config-relative paths」。
 #
-# **端级拆分（2026-11-29）**：本段只保留**双端都消费**的 10 条——桌面独有的
-# `wasmnest-pty-engine` / `wasmnest-audio-engine` / `wasmnest-stt-engine` 3 条下沉到
+# **端级拆分（2026-11-29）**：本段只保留**双端都消费**的 9 条——桌面独有的
+# `wasmnest-pty-engine` / `wasmnest-audio-engine` 2 条下沉到
 # `wasmnest-desktop/.cargo/config.toml`（cargo config 按目录层级合并，桌面两处合并后
-# 仍见 13 条）。不拆的话，移动端图里没有这 3 个 crate，lock 把它们记成
+# 仍见 11 条）。不拆的话，移动端图里没有这 2 个 crate，lock 把它们记成
 # `[[patch.unused]]`，每次 cargo 都报「was not used in the crate graph」警告。
 #
 # 原 `[patch.crates-io]`（桌面 SDK `wasmnest-plugin-api` / `-macros` → 工作树 SDK）已摘除
@@ -113,13 +115,11 @@ linker = "rust-lld"
 # crates.io，死 patch 只会在 cargo 图外报「was not used in the crate graph」警告。
 # SDK 若未来回归 crates.io 消费，再按当时依赖形态补回。
 [patch."https://github.com/7ZAI/wasmnest-lib"]
-wasmnest-link-crypto = { path = "../wasmnest-lib/wasmnest-link-crypto" }
-wasmnest-server-base = { path = "../wasmnest-lib/wasmnest-server-base" }
+wasmnest-base = { path = "../wasmnest-lib/wasmnest-base" }
 wasmnest-host-kit = { path = "../wasmnest-lib/wasmnest-host-kit" }
 wasmnest-wasm-core = { path = "../wasmnest-lib/wasmnest-wasm-core" }
 wasmnest-discovery-engine = { path = "../wasmnest-lib/wasmnest-discovery-engine" }
 wasmnest-crypto-engine = { path = "../wasmnest-lib/wasmnest-crypto-engine" }
-wasmnest-server-core = { path = "../wasmnest-lib/wasmnest-server-core" }
 wasmnest-server-http = { path = "../wasmnest-lib/wasmnest-server-http" }
 wasmnest-server-websocket = { path = "../wasmnest-lib/wasmnest-server-websocket" }
 wasmnest-server-peer-net = { path = "../wasmnest-lib/wasmnest-server-peer-net" }

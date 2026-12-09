@@ -7,7 +7,7 @@
 //!   调用方声明 + Rust 校验在途/已连接目标，阻止任意外网 URL 借 desktop 逃逸）；
 //!   `kind="external"`（默认）走 L1/L2/L3 全层判定，未命中弹授权窗（fail-closed）
 //! - JWT 注入（`/api/auth/*` 白名单除外）
-//! - 链路加密信封（wasmnest-link-crypto；`enabled ∧ encrypt_http ∧ 已 pin` 且非 auth
+//! - 链路加密信封（wasmnest-server-link-crypto；`enabled ∧ encrypt_http ∧ 已 pin` 且非 auth
 //!   路径；GET/HEAD 无 body 仍带协商头；失败 fail-closed）
 //! - 超时默认 30s + `http_cancel(request_id)`（oneshot + tokio::select!）
 //! - 报文对齐：forbidden 头丢弃、POST/PUT 无 body 补 `Content-Length: 0`、
@@ -221,8 +221,8 @@ fn peer_requires_encryption(
 pub fn crypto_refusal_code(headers: &HashMap<String, String>) -> Option<&'static str> {
     headers
         .iter()
-        .find(|(name, _)| name.eq_ignore_ascii_case(wasmnest_link_crypto::ERROR_HEADER))
-        .and_then(|(_, value)| wasmnest_link_crypto::parse_code(value))
+        .find(|(name, _)| name.eq_ignore_ascii_case(wasmnest_server_link_crypto::ERROR_HEADER))
+        .and_then(|(_, value)| wasmnest_server_link_crypto::parse_code(value))
 }
 
 // ==================== 核心命令 ====================
@@ -421,7 +421,7 @@ pub async fn execute_proxy(
     let voluntary = should_encrypt(&path);
     let encryption_active =
         !local_target && path_allows_crypto && (host_request || desktop_target_request) && (voluntary || peer_required);
-    let mut request_keys: Option<wasmnest_link_crypto::HttpTrafficKeys> = None;
+    let mut request_keys: Option<wasmnest_server_link_crypto::HttpTrafficKeys> = None;
     let mut body_bytes: Option<Vec<u8>> = request.body.clone().map(String::into_bytes);
 
     if encryption_active {
@@ -439,13 +439,13 @@ pub async fn execute_proxy(
             .map_err(|e| AppError::Egress(format!("pin b64 decode failed: {e}")))?
             .try_into()
             .map_err(|v: Vec<u8>| AppError::Egress(format!("pin length mismatch: expected 32, got {}", v.len())))?;
-        let (eph_priv, eph_pub) = wasmnest_link_crypto::generate_ephemeral();
-        let keys = wasmnest_link_crypto::derive_http_keys(&eph_priv, &kd_pub, &path)
+        let (eph_priv, eph_pub) = wasmnest_server_link_crypto::generate_ephemeral();
+        let keys = wasmnest_server_link_crypto::derive_http_keys(&eph_priv, &kd_pub, &path)
             .map_err(|e| AppError::Egress(format!("derive http keys failed: {e}")))?;
-        let aad = wasmnest_link_crypto::http_aad(wasmnest_link_crypto::Direction::Inbound, &path);
+        let aad = wasmnest_server_link_crypto::http_aad(wasmnest_server_link_crypto::Direction::Inbound, &path);
         if has_request_body(method.as_str()) {
             let plain = body_bytes.clone().unwrap_or_default();
-            let sealed = wasmnest_link_crypto::encrypt_http_body(&keys.request, &plain, &aad)
+            let sealed = wasmnest_server_link_crypto::encrypt_http_body(&keys.request, &plain, &aad)
                 .map_err(|e| AppError::Egress(format!("encrypt http body failed: {e}")))?;
             body_bytes = Some(sealed);
         }
@@ -565,8 +565,8 @@ pub async fn execute_proxy(
     let body_text = if encryption_active {
         match request_keys {
             Some(keys) if has_crypto_resp_header => {
-                let aad = wasmnest_link_crypto::http_aad(wasmnest_link_crypto::Direction::Outbound, &path);
-                let plain = wasmnest_link_crypto::decrypt_http_body(&keys.response, &raw_body, &aad)
+                let aad = wasmnest_server_link_crypto::http_aad(wasmnest_server_link_crypto::Direction::Outbound, &path);
+                let plain = wasmnest_server_link_crypto::decrypt_http_body(&keys.response, &raw_body, &aad)
                     .map_err(|e| AppError::Egress(format!("decrypt http body failed: {e}")))?;
                 String::from_utf8(plain).unwrap_or_else(|_| {
                     tracing::warn!(request_id = %request_id, "http proxy: decrypted body not utf-8");
@@ -751,16 +751,16 @@ mod tests {
     fn crypto_refusal_code_reads_only_registered_codes() {
         let mut headers = HashMap::new();
         headers.insert(
-            wasmnest_link_crypto::ERROR_HEADER.to_ascii_lowercase(),
-            wasmnest_link_crypto::CODE_ENCRYPTION_UNSUPPORTED.to_string(),
+            wasmnest_server_link_crypto::ERROR_HEADER.to_ascii_lowercase(),
+            wasmnest_server_link_crypto::CODE_ENCRYPTION_UNSUPPORTED.to_string(),
         );
         assert_eq!(
             crypto_refusal_code(&headers),
-            Some(wasmnest_link_crypto::CODE_ENCRYPTION_UNSUPPORTED)
+            Some(wasmnest_server_link_crypto::CODE_ENCRYPTION_UNSUPPORTED)
         );
 
         headers.insert(
-            wasmnest_link_crypto::ERROR_HEADER.to_ascii_lowercase(),
+            wasmnest_server_link_crypto::ERROR_HEADER.to_ascii_lowercase(),
             "some-other-reason".to_string(),
         );
         assert_eq!(crypto_refusal_code(&headers), None, "非登记码不得被采信");

@@ -178,7 +178,7 @@ wasmnest-mobile/src-tauri/resources/plugins/mobile/<id>/     { 同上 }
 
 - 能力仓是**全部内部依赖 crate 的唯一真源**：平台宿主 Cargo path 写死 `../../../wasmnest-lib/<crate>`，不复制、不镜像、不挂 submodule。
 - 能力仓改动一律去 `../wasmnest-lib` 提交、打 tag（`lib-vX.Y.Z`），平台只更新 `release-manifest.json` 的 `repos.lib.tag`（完整流程见 docs/git.md §1 与 docs/contracts.md §3）。
-- 常用真源落点：`wasmnest-wasm-core/wit/core.wit`、能力域 `wit/<domain>.wit`（pty / http / ws 等）、`wasmnest-contract/src/lib.rs`、`wasmnest-server-base/src/constants.rs`（`PLUGIN_DEV_RELOAD = "plugin:dev-reload"` 等事件名）、`wasmnest-server-base` 的 `error.rs`（ADR 0030 错误信封）。
+- 常用真源落点：`wasmnest-wasm-core/wit/core.wit`、能力域 `wit/<domain>.wit`（pty / http / ws 等）、`wasmnest-contract/src/lib.rs`、`wasmnest-base/src/constants.rs`（`PLUGIN_DEV_RELOAD = "plugin:dev-reload"` 等事件名）、`wasmnest-base` 的 `error.rs`（ADR 0030 错误信封）。
 - `WASMNEST_LIB_ROOT` 可覆盖默认兄弟目录；node 侧唯一 resolver = `scripts/lib-paths.mjs`，测试仓 = `tests/common/repo_paths.rs::lib_root()`。
 
 ## 6. 任务路由：改 X 先读 Y

@@ -40,13 +40,13 @@ use wasmnest_server_peer_net as _;
 pub struct HostPeerPorts {
     app: Option<Arc<tauri::AppHandle>>,
     /// 应用作用域服务注册表（与桌面同机制；节点启停按插件 id 记账）
-    service_registry: Arc<wasmnest_server_base::service::ServiceRegistry>,
+    service_registry: Arc<wasmnest_base::service::ServiceRegistry>,
 }
 
 impl HostPeerPorts {
     pub fn new(
         app: Option<Arc<tauri::AppHandle>>,
-        service_registry: Arc<wasmnest_server_base::service::ServiceRegistry>,
+        service_registry: Arc<wasmnest_base::service::ServiceRegistry>,
     ) -> Self {
         Self { app, service_registry }
     }
@@ -90,7 +90,7 @@ impl PeerPorts for HostPeerPorts {
         wasmnest_wasm_core::runtime_util::block_on_async(fut)
     }
 
-    fn service_registry(&self) -> Option<Arc<wasmnest_server_base::service::ServiceRegistry>> {
+    fn service_registry(&self) -> Option<Arc<wasmnest_base::service::ServiceRegistry>> {
         // 生产装配恒为 Some：host-peer.start-node / stop-node 按插件引用记账
         Some(Arc::clone(&self.service_registry))
     }
@@ -99,7 +99,7 @@ impl PeerPorts for HostPeerPorts {
 /// 装配进程级端口（开机期调用一次；crate 侧 OnceLock 幂等——首装胜出）
 pub fn install(
     app: Option<Arc<tauri::AppHandle>>,
-    service_registry: Arc<wasmnest_server_base::service::ServiceRegistry>,
+    service_registry: Arc<wasmnest_base::service::ServiceRegistry>,
 ) {
     wasmnest_server_peer_net::plugin_binding::install_ports(Arc::new(HostPeerPorts::new(app, service_registry)));
 }
@@ -112,7 +112,7 @@ mod tests {
     /// 不走「无租约兼容路径」）。
     #[test]
     fn production_port_always_exposes_service_registry() {
-        let registry = Arc::new(wasmnest_server_base::service::ServiceRegistry::new());
+        let registry = Arc::new(wasmnest_base::service::ServiceRegistry::new());
         let ports = HostPeerPorts::new(None, registry);
         assert!(ports.service_registry().is_some(), "移动生产端口必须装配服务注册表");
     }
