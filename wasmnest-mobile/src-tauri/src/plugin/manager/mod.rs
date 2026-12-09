@@ -184,22 +184,17 @@ impl PluginManager {
             secrets: Arc::new(wasmnest_host_sqlite::SqliteSecretsStore::new(self.plugin_db.clone())),
             plugin_db_factory: Arc::new(wasmnest_host_sqlite::SqlitePluginDbFactory::new()),
             plugin_db_root: Some(self.plugins_dir.clone()),
-            events: self
-                .app_handle
-                .clone()
-                .map(|app| {
-                    Arc::new(crate::plugin::host_ports::MobileEventSink::new(app))
-                        as Arc<dyn wasmnest_wasm_core::host_api::ports::EventSink>
-                }),
+            events: self.app_handle.clone().map(|app| {
+                Arc::new(crate::plugin::host_ports::MobileEventSink::new(app))
+                    as Arc<dyn wasmnest_wasm_core::host_api::ports::EventSink>
+            }),
             prompts: self.app_handle.clone().map(|app| {
                 Arc::new(crate::plugin::host_ports::MobilePromptSink::new(app))
                     as Arc<dyn wasmnest_wasm_core::host_api::ports::PromptSink>
             }),
             paths: match self.app_handle.clone() {
                 Some(app) => Arc::new(crate::plugin::host_ports::MobileHostPaths::new(app)),
-                None => Arc::new(
-                    wasmnest_wasm_core::host_api::ports::UnimplementedHostPaths,
-                ),
+                None => Arc::new(wasmnest_wasm_core::host_api::ports::UnimplementedHostPaths),
             },
         }
     }
@@ -222,12 +217,10 @@ impl PluginManager {
         // 统一判定链（wasm-core `security::fs_auth`）：移动无 first-party 免弹窗
         // 概念 ⇒ 归属清单传空表；弹窗投递端口由 app_handle 装配（无头为 None ⇒
         // 授权请求一律拒绝，fail-closed 与迁移前逐字一致）
-        let prompts: Option<Arc<dyn wasmnest_wasm_core::host_api::ports::PromptSink>> = app_handle
-            .clone()
-            .map(|app| {
-                Arc::new(crate::plugin::host_ports::MobilePromptSink::new(app))
-                    as Arc<dyn wasmnest_wasm_core::host_api::ports::PromptSink>
-            });
+        let prompts: Option<Arc<dyn wasmnest_wasm_core::host_api::ports::PromptSink>> = app_handle.clone().map(|app| {
+            Arc::new(crate::plugin::host_ports::MobilePromptSink::new(app))
+                as Arc<dyn wasmnest_wasm_core::host_api::ports::PromptSink>
+        });
         let fs_auth = Arc::new(wasmnest_wasm_core::security::fs_auth::FsAuthChecker::new(
             storage.clone(),
             prompts,

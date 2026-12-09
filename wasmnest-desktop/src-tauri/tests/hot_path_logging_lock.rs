@@ -233,8 +233,9 @@ fn window_between(src: &str, start_fn: &str, end_fn: &str) -> Option<String> {
 ///
 /// **路径可以是宿主 `src/` 以外的位置**：热路径随能力域 crate 化（wasm-core-lib-split
 /// 票 03/04）后会离开 `src-tauri/src`，锁必须跟着走，否则「函数不在登记里」会被
-/// 读成「扫描器失效」。WS 帧路径现居**能力仓** `../wasmnest-lib/wasmnest-server-websocket/src/
-/// plugin_binding.rs`（2026-10-07 能力域 lib 迁根，故登记路径是 `../../../wasmnest-lib/…`）。
+/// 读成「扫描器失效」。WS 帧路径现居**能力仓** `../wasmnest-lib/wasmnest-base/src/`
+/// `ws_frame.rs`（2026-12-09 issue #17：丢弃结算 / 计数下沉地基层，websocket 面只剩
+/// `pub use` 再导出；更早 2026-10-07 能力域 lib 迁根，故登记路径是 `../../../wasmnest-lib/…`）。
 const LOCKED_SITES: &[(&str, &str, &str)] = &[
     (
         // wasm-core-whole-crate：wasm_core 整核迁入 `wasmnest-wasm-core` crate，
@@ -253,7 +254,10 @@ const LOCKED_SITES: &[(&str, &str, &str)] = &[
         "按文件操作触发：插件每次读写都过一次放行判定",
     ),
     (
-        "../../../wasmnest-lib/wasmnest-server-websocket/src/plugin_binding.rs",
+        // 2026-12-09：丢弃结算下沉地基层（issue #17：内核总线插座与 WS 面共用同一份
+        // 计数 / 去重标记），`plugin_binding.rs` 只剩 `pub use` 再导出——按函数体扫描
+        // 必须指向真实现所在文件，否则站点「函数体未找到」= 锁失效。
+        "../../../wasmnest-lib/wasmnest-base/src/ws_frame.rs",
         "record_dropped_frame",
         "按帧触发：未导出 events-ws 的插件每条 WS 帧都到这里",
     ),
@@ -405,12 +409,16 @@ fn scanner_detects_planted_and_real_violations() {
     );
 
     // --- 2. 真实文件反例 ---
-    // `plugin_binding::dispatch_frame` 不在 LOCKED_SITES 里，且其函数体确实带
+    // `wasmnest_base::ws_frame::settle` 不在 LOCKED_SITES 里，且其函数体确实带
     // `tracing::debug!`（同名函数名一经重命名即失效，见步骤 2b）；把它当锁定站点
     // 扫，必须报违规——证明扫描器跑在真实文件上也能命中，不是只对 fixture 有效。
-    let raw = read_source("../../../wasmnest-lib/wasmnest-server-websocket/src/plugin_binding.rs");
+    //
+    // 2026-12-09 换锚点：原锚点 `plugin_binding::dispatch_frame` 已改为薄委托
+    // （只调 `ws_frame::settle`），体内不再有 debug 行；结算本体（含中间态 debug）
+    // 随 issue #17 下沉到 `wasmnest-base/src/ws_frame.rs`。
+    let raw = read_source("../../../wasmnest-lib/wasmnest-base/src/ws_frame.rs");
     let masked = blank_out_comments_and_strings(&raw);
-    let real_body = extract_fn_body(&masked, "dispatch_frame").expect("真实文件里必须能抽出 dispatch_frame 函数体");
+    let real_body = extract_fn_body(&masked, "settle").expect("真实文件里必须能抽出 settle 函数体");
     assert!(
         !debug_log_lines(&real_body).is_empty(),
         "扫描器对真实文件失效：dispatch_frame 的已知 debug 未被命中 —— C-004 反例失去证据力"

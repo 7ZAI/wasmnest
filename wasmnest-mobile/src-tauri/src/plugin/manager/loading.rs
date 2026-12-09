@@ -154,7 +154,9 @@ impl PluginManager {
         // 宿主端事实（平台标识 = "mobile" / 无入站服务器）：单形态收口后从 wasm-core
         // 迁出的端差异实现，在插件实例化 / 激活之前注入（file-transfer 激活期探测
         // `host-platform.platform()`；晚注入 = 激活失败）
-        host_ctx.set_host_facts(Arc::new(crate::plugin::host_ports::HostPorts::new(self.app_handle.as_ref().cloned())));
+        host_ctx.set_host_facts(Arc::new(crate::plugin::host_ports::HostPorts::new(
+            self.app_handle.as_ref().cloned(),
+        )));
 
         // 服务租约注册表：必须早于任何激活（load_all 在 init 之后触发；激活期
         // 端点注册 / host-peer.start-node 会 acquire）

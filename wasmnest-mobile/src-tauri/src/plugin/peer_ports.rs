@@ -97,10 +97,7 @@ impl PeerPorts for HostPeerPorts {
 }
 
 /// 装配进程级端口（开机期调用一次；crate 侧 OnceLock 幂等——首装胜出）
-pub fn install(
-    app: Option<Arc<tauri::AppHandle>>,
-    service_registry: Arc<wasmnest_base::service::ServiceRegistry>,
-) {
+pub fn install(app: Option<Arc<tauri::AppHandle>>, service_registry: Arc<wasmnest_base::service::ServiceRegistry>) {
     wasmnest_server_peer_net::plugin_binding::install_ports(Arc::new(HostPeerPorts::new(app, service_registry)));
 }
 

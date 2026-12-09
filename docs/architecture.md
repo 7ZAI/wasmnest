@@ -64,6 +64,7 @@
 
 - **单形态运行时（单一 crate · 一份壳）**：机制内核 = 能力仓 `../wasmnest-lib/wasmnest-wasm-core`（**无 common/bare 形态之分**）。桌面开 `desktop-assembly` 装配面；移动 `default-features = false` 拿统一机制 + 运行时壳。**WIT 绑定、端事实与端 SDK 依赖全部在各端宿主**（`src-tauri/src/plugin/**`）：宿主各域实现经统一注册汇入 Linker，`AbiPolicy` 由宿主装配时注入（桌面要求组件形态 `abi-form`，移动不约束）。
 - **双端契约各自演进（compose 组合，不做 union）**：核心 WIT + 能力域分片可被任意端组合；端独有功能的声明与实现都住端宿主（桌面端 / 移动端各一目录的 `wit-src/cap-*.wit`，ADR 0061 一域一文件）。**移动不跟演**桌面部分 ABI 破坏性变更；但**跨端协议（HTTP / WS / QR / 认证）改动必须两端同步部署**（§6）。
+- **入站服务器端口（2026-12-09：桌面双端口 / 移动单端口）**：桌面把入站面拆成**两个独立实例、两个端口**——HTTP 面 `network.port`、WS 面 `network.ws_port`（`config.properties` 同名键；各自绑定 / 各自优雅停机，任一面起不来回滚另一面，端口冲突按各自槽位回写）。移动仍是**单端口单实例**（HTTP 与 WS 同入口）。插件经 `host-config` 取**运行态**端口：`network.port` 与 `network.ws-port`——**桌面拼 WS 地址必须用 `network.ws-port`，不得假设与 HTTP 同端口**；移动端 `HostFactsPort::inbound_ws_port` 缺省实现显式返回 Err（没有入站 WS 面），不静默复用 HTTP 端口。内网穿透 `kind=http` 的 loopback 入口仍是**单入口双面**（一个逻辑端口同时承载 HTTP 与 WS），隧道内客户端按该入口拼接。
 - **WASI 面是共享机制**：双端默认全开，开 / 关走运行期配置，不要把它当形态差异轴。
 - **双端单产物（file-transfer / news）**：移动宿主为共享产物实际引用到的桌面专属 interface 提供 **fail-visible 桩**（`desktop-compat`，`Err("unsupported on mobile: …")`）——桩只为 import 闭合，**不是「移动端实现桌面能力」**；真实调用 = 平台探测失效，错误当场点名。桩成员按产物逐个登记（file-transfer：`api-call` / `platform-desktop`；news：`clipboard` / `timer`），真源在桌面 `plugin-face.wit` 的 binding-only `world desktop-compat`。
 - **共享模块形态不同**：桌面挂载包**自带全部依赖**（无 externals；宿主锁禁止 `__WASMNEST_SHARED__`）；移动共享 vue / vue-i18n / pinia 于宿主全局 `__WASMNEST_SHARED__`（经 SDK 代理访问，插件不直接操作全局）。

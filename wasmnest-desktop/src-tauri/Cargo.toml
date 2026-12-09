@@ -299,12 +299,17 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 # 不再拖垮整个应用（abort 会让一切 panic 处理机制失效，任何 panic 直接闪退）
 panic = "unwind"
 
-# 发布产物按「当前 16GB 构建机可稳定完成」的上限优化：
+# 发布产物按「当前 16GB 构建机可稳定完成」优化：
 # - thin LTO：fat LTO + 单 codegen unit 历史实测峰值内存 8GB+，在 16GB 机器上 OOM
 #   （见根 .cargo/config.toml）；thin 与 fat 的性能差距约 2-5%；
-# - codegen-units = 1：用发布构建时长换最佳跨函数优化（并行 codegen 被关闭）；
-# - opt-level = 3：运行性能优先（原 "s" 是体积优先）。
-codegen-units = 1
+# - **codegen-units = 16（勿改 1）**：cargo 的 profile 级 CU 对**整条依赖图**生效，
+#   不只是本 crate——写 1 会让 ~700 个依赖（wasmtime / cranelift / actix …）也退化成
+#   单 CGU 串行 codegen，发布构建时长成倍上升，而跨函数优化的收益只在本 crate 一侧；
+#   且「单 CGU + LTO」正是历史上 8GB+ 峰值 / OOM 的形态。0.0.4 发布线即本值（实测可用）。
+#   若确要为本 crate 买这部分优化，用 `[profile.release.package.wasmnest-desktop-runtime]`
+#   定点开 CU=1，并先量峰值内存（`/usr/bin/time -v` 或轮询 /proc/*/status VmHWM）。
+# - opt-level = 3：运行性能优先（原 "s" 是体积优先；CU 数不变，仅优化级别提高）。
+codegen-units = 16
 lto = "thin"
 opt-level = 3
 strip = true
@@ -320,6 +325,10 @@ incremental = true
 [profile.dev.package."*"]
 # 依赖统一 O0（原为 O2）：wasmtime / cranelift 等巨型依赖的 O2 优化是 dev 首次构建的最大耗时项。
 # 代价：dev 下 wasm 插件执行/加载会变慢；发布版走上面的 [profile.release]，不受影响。
+# 实测（2026-12-09，本机 16 核 / 13GiB）：`cargo test --no-fail-fast` 全量 227s，
+# 其中性能敏感用例 `ws_output_perf`（10 条，含帧吞吐断言）35.5s 全绿——O0 未把
+# dev/test 的 wasm 执行压到超时级别。若后续出现「测试莫名超时 / 插件激活慢」，
+# 优先给 wasmtime / cranelift-* 单独 opt-level = 2 再量，不要整体回退 O2。
 opt-level = 0
 
 [profile.test.package.wasmtime]

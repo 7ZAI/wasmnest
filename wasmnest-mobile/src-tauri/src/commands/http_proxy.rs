@@ -565,7 +565,8 @@ pub async fn execute_proxy(
     let body_text = if encryption_active {
         match request_keys {
             Some(keys) if has_crypto_resp_header => {
-                let aad = wasmnest_server_link_crypto::http_aad(wasmnest_server_link_crypto::Direction::Outbound, &path);
+                let aad =
+                    wasmnest_server_link_crypto::http_aad(wasmnest_server_link_crypto::Direction::Outbound, &path);
                 let plain = wasmnest_server_link_crypto::decrypt_http_body(&keys.response, &raw_body, &aad)
                     .map_err(|e| AppError::Egress(format!("decrypt http body failed: {e}")))?;
                 String::from_utf8(plain).unwrap_or_else(|_| {

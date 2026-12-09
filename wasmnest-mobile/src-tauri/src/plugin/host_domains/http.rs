@@ -66,9 +66,11 @@ impl HttpPorts for StateHttpPorts {
         // 能力域只见三态结论。无 app_handle 的无头 / 测试上下文 = 判定失败
         // （fail-closed：弹窗事务没有载体，收紧而非放行）。
         let origin = normalize_origin(url);
-        let Some(app_handle) = self.app_handle.clone() else {
+        // 只做「有无」判定：egress 三层判定经 `ports.egress_check(url, source)` 完成，
+        // 句柄不再传参；无头 / 测试上下文仍必须拒绝（fail-closed，语义不变）。
+        if self.app_handle.is_none() {
             return OutboundAuth::CheckFailed("egress denied: app_handle unavailable (headless/test)".to_string());
-        };
+        }
         let ports = self.ports.clone();
         let source = format!("plugin:{}", plugin_id);
         let url_owned = url.to_string();
@@ -259,12 +261,17 @@ impl OutboundEnvelope for MobileHttpEnvelope {
         headers.retain(|(name, _)| !name.eq_ignore_ascii_case(wasmnest_server_link_crypto::NEGOTIATION_HEADER));
         headers.push((
             wasmnest_server_link_crypto::NEGOTIATION_HEADER.to_string(),
-            format!("v{} {}", wasmnest_server_link_crypto::PROTOCOL_VERSION, self.ephemeral_b64),
+            format!(
+                "v{} {}",
+                wasmnest_server_link_crypto::PROTOCOL_VERSION,
+                self.ephemeral_b64
+            ),
         ));
         match body {
             // GET/HEAD 无 body：协商头足以派生响应密钥（与桌面入站过滤器同语义）
             Some(plain) if !plain.is_empty() => {
-                let aad = wasmnest_server_link_crypto::http_aad(wasmnest_server_link_crypto::Direction::Inbound, &self.path);
+                let aad =
+                    wasmnest_server_link_crypto::http_aad(wasmnest_server_link_crypto::Direction::Inbound, &self.path);
                 wasmnest_server_link_crypto::encrypt_http_body(&self.request_key, &plain, &aad)
                     .map(Some)
                     .map_err(|error| format!("encrypt http body failed: {error}"))
@@ -441,8 +448,8 @@ mod tests {
         assert!(!sealed.windows(5).any(|w| w == b"hello"), "body 必须是密文");
 
         let aad = wasmnest_server_link_crypto::http_aad(wasmnest_server_link_crypto::Direction::Inbound, TEST_PATH);
-        let plain =
-            wasmnest_server_link_crypto::decrypt_http_body(&envelope.request_key, &sealed, &aad).expect("decrypt sealed body");
+        let plain = wasmnest_server_link_crypto::decrypt_http_body(&envelope.request_key, &sealed, &aad)
+            .expect("decrypt sealed body");
         assert_eq!(plain, b"hello");
     }
 
@@ -463,9 +470,12 @@ mod tests {
         let _guard = CRYPTO_CTX_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let envelope = envelope_fixture();
         let aad = wasmnest_server_link_crypto::http_aad(wasmnest_server_link_crypto::Direction::Outbound, TEST_PATH);
-        let sealed =
-            wasmnest_server_link_crypto::encrypt_http_body(&envelope.response_key, b"ok", &aad).expect("encrypt response");
-        let negotiated = vec![(wasmnest_server_link_crypto::NEGOTIATION_HEADER.to_string(), "v1".to_string())];
+        let sealed = wasmnest_server_link_crypto::encrypt_http_body(&envelope.response_key, b"ok", &aad)
+            .expect("encrypt response");
+        let negotiated = vec![(
+            wasmnest_server_link_crypto::NEGOTIATION_HEADER.to_string(),
+            "v1".to_string(),
+        )];
 
         assert_eq!(envelope.open_response(&negotiated, sealed).expect("open"), b"ok");
 

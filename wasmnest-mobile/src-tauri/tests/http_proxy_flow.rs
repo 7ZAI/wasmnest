@@ -62,7 +62,11 @@ fn envelope(code: u16, msg: &str, data: Option<Value>) -> actix_web::HttpRespons
 ///
 /// 响应复用请求协商的同一会话（桌面端不重新协商临时密钥；响应头固定 "v1"
 /// 无公钥——spec §4，客户端按 `=== "v1"` 判定）
-fn crypto_response(path: &str, keys: &wasmnest_server_link_crypto::HttpTrafficKeys, body: &str) -> actix_web::HttpResponse {
+fn crypto_response(
+    path: &str,
+    keys: &wasmnest_server_link_crypto::HttpTrafficKeys,
+    body: &str,
+) -> actix_web::HttpResponse {
     use wasmnest_server_link_crypto::{encrypt_http_body, http_aad, Direction};
     let aad = http_aad(Direction::Outbound, path);
     let sealed = encrypt_http_body(&keys.response, body.as_bytes(), &aad).expect("seal");

@@ -830,6 +830,10 @@ name = "wasmnest-audio-engine"
 version = "0.0.1"
 
 [[patch.unused]]
+name = "wasmnest-base"
+version = "0.0.1"
+
+[[patch.unused]]
 name = "wasmnest-crypto-engine"
 version = "0.0.1"
 
@@ -842,19 +846,7 @@ name = "wasmnest-host-kit"
 version = "0.1.0"
 
 [[patch.unused]]
-name = "wasmnest-link-crypto"
-version = "0.0.1"
-
-[[patch.unused]]
 name = "wasmnest-pty-engine"
-version = "0.0.1"
-
-[[patch.unused]]
-name = "wasmnest-server-base"
-version = "0.0.1"
-
-[[patch.unused]]
-name = "wasmnest-server-core"
 version = "0.0.1"
 
 [[patch.unused]]
@@ -867,10 +859,6 @@ version = "0.0.1"
 
 [[patch.unused]]
 name = "wasmnest-server-websocket"
-version = "0.0.1"
-
-[[patch.unused]]
-name = "wasmnest-stt-engine"
 version = "0.0.1"
 
 [[patch.unused]]

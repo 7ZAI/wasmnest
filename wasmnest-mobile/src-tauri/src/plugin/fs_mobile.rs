@@ -72,9 +72,11 @@ fn saf_io_checked(
         return Err("permission denied: fs:write".to_string());
     }
     let ctx = ctx_of(state);
-    let Some(app) = crate::plugin::host_ports::app_handle() else {
+    // 只做「有无」判定：SAF 桥经端口取（`ports.saf_io()`），句柄本身不再参与调用，
+    // 但无头 / 测试上下文仍必须显式拒绝（fail-closed，语义与迁移前一致）。
+    if crate::plugin::host_ports::app_handle().is_none() {
         return Err("app_handle unavailable, rejected".to_string());
-    };
+    }
     let ports = ctx.ports.clone();
     let plugin_id = state.plugin_id.clone();
 
