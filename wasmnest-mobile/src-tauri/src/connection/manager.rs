@@ -91,11 +91,30 @@ fn build_router(event_tx: broadcast::Sender<MobileEvent>) -> Result<ClientBusine
         .build()
 }
 
+/// 目标地址是否为本机回环（隧道单入口场景）
+///
+/// 隧道 `kind=http` 的入口在本机环回；直连目标来自局域网地址 / 主机名。
+/// 回环目标允许在缺少 `wsPort` 时按单入口端口回退，非回环直连必须 fail-visible。
+fn is_loopback_address(address: &str) -> bool {
+    let address = address.trim_matches(['[', ']']);
+    address == "localhost"
+        || address
+            .parse::<std::net::IpAddr>()
+            .map(|ip| ip.is_loopback())
+            .unwrap_or(false)
+}
+
 /// 目标设备信息
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TargetDevice {
     pub address: String,
     pub port: u16,
+    /// 对端 WS 面端口（`/api/health` 的 `wsPort` 探测结果）
+    ///
+    /// 桌面双端口形态下 WS 面与 HTTP 面各自监听；`None` = 尚未探测 / 旧对端
+    /// 未提供字段。直连缺字段时建连 fail-visible；隧道单入口（环回地址）
+    /// 回退到 `port`。
+    pub ws_port: Option<u16>,
     pub name: Option<String>,
 }
 
@@ -184,7 +203,14 @@ impl ConnectionManager {
     /// 监督任务建立事件 WS 前共用。
     pub async fn set_target(&self, address: String, port: u16, name: Option<String>) {
         self.manual_disconnect.store(false, Ordering::SeqCst);
-        *self.target.write().await = Some(TargetDevice { address, port, name });
+        // health 探测通常先于 connect：从缓存取探测到的 WS 端口，取不到即 None
+        let ws_port = crate::state::desktop_ws_port(&address, port);
+        *self.target.write().await = Some(TargetDevice {
+            address,
+            port,
+            ws_port,
+            name,
+        });
         tracing::debug!("Target device saved");
     }
 
@@ -348,11 +374,29 @@ impl ConnectionManager {
             .clone()
             .ok_or_else(|| crate::AppError::WebSocket("No target device".to_string()))?;
 
+        // 运行态 WS 端口：优先目标上的探测值，其次健康探测缓存；两者都没有时
+        // 仅隧道单入口（环回）可回退 HTTP 端口——直连对端缺 `wsPort` 说明它
+        // 不支持双端口发现，静默改用 HTTP 端口只会得到「路由不存在」的误诊。
+        let ws_port = match target.ws_port {
+            Some(port) => port,
+            None => match crate::state::desktop_ws_port(&target.address, target.port) {
+                Some(port) => port,
+                None if is_loopback_address(&target.address) => target.port,
+                None => {
+                    return Err(crate::AppError::WebSocket(format!(
+                        "对端未提供 WS 端口（/api/health 缺 wsPort）：直连 {}:{} 需要双端口发现，\
+                         请同步升级两端；隧道单入口请改用环回地址",
+                        target.address, target.port
+                    )));
+                }
+            },
+        };
+
         let plugin_event = PluginEventRouter::new(self.event_tx.clone());
         let client = self
             .establish_ws_client(
                 &target.address,
-                target.port,
+                ws_port,
                 WS_PLUGIN_SESSION_CONTROL_PATH,
                 app_handle.clone(),
                 Some(plugin_event.clone()),
@@ -388,7 +432,7 @@ impl ConnectionManager {
         tracing::info!(
             "[EventWs] session-control channel ready at {}:{} (jwt auth sent, len {})",
             target.address,
-            target.port,
+            ws_port,
             token.len()
         );
         Ok(client)

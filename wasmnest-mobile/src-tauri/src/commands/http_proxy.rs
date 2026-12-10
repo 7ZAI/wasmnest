@@ -606,6 +606,21 @@ pub async fn execute_proxy(
                     .unwrap_or_default();
                 crate::state::set_link_crypto_server(&parsed.host, port, active, policies);
             }
+            // 桌面双端口发现：health 的 `wsPort` 是事件 WS 建连的唯一端口来源。
+            // probe 早于 ws_connect（target 尚未建立），先按 (host, http_port)
+            // 缓存；旧对端缺字段 = 不缓存（调用方按直连 fail-visible / 隧道回退）。
+            if let Some(ws_port) = value.get("wsPort").and_then(|v| v.as_u64()) {
+                match (u16::try_from(ws_port), parsed.port) {
+                    (Ok(ws_port), Some(http_port)) if ws_port != 0 => {
+                        crate::state::set_desktop_ws_port(&parsed.host, http_port, ws_port);
+                    }
+                    _ => tracing::warn!(
+                        request_id = %request_id,
+                        ws_port,
+                        "http proxy: health wsPort out of range / zero or missing HTTP port"
+                    ),
+                }
+            }
         }
     }
 

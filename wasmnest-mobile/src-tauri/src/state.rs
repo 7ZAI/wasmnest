@@ -208,6 +208,34 @@ pub fn link_crypto_server(host: &str, port: u16) -> Option<ServerLinkCrypto> {
         .cloned()
 }
 
+// ==================== 桌面 WS 端口发现 ====================
+
+/// 桌面端 WS 面端口缓存（`/api/health` 的 `wsPort`）
+///
+/// 前端 `httpProbe` 发生在 `ws_connect` 建立目标之前，探测结果不能只写
+/// `ConnectionManager.target`；这里按 `(host, http_port)` 缓存，`set_target` /
+/// 建事件 WS 时按同一键取回。旧对端缺字段 = 未缓存，调用方按直连 / 隧道
+/// 各自处置（不静默猜端口）。
+static DESKTOP_WS_PORTS: LazyLock<std::sync::RwLock<HashMap<(String, u16), u16>>> =
+    LazyLock::new(|| std::sync::RwLock::new(HashMap::new()));
+
+/// 记录对端 WS 面端口（health 探测响应解析后调用；覆盖旧值）
+pub fn set_desktop_ws_port(host: &str, http_port: u16, ws_port: u16) {
+    DESKTOP_WS_PORTS
+        .write()
+        .unwrap()
+        .insert((host.to_lowercase(), http_port), ws_port);
+}
+
+/// 读取对端 WS 面端口（未探测 = None）
+pub fn desktop_ws_port(host: &str, http_port: u16) -> Option<u16> {
+    DESKTOP_WS_PORTS
+        .read()
+        .unwrap()
+        .get(&(host.to_lowercase(), http_port))
+        .copied()
+}
+
 /// 对端过滤器是否在链上（未知 = None → 调用方按明文处理）
 pub fn link_crypto_server_active(host: &str, port: u16) -> Option<bool> {
     link_crypto_server(host, port).map(|state| state.active)
