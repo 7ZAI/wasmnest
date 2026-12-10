@@ -24,7 +24,7 @@ use wasmnest_mobile_lib as _;
 use wasmnest_mobile_lib::plugin::guest_events::MobileGuestEvents;
 use wasmnest_mobile_lib::plugin::host_ports::HostPorts;
 use wasmnest_mobile_lib::plugin::manager::mobile_core_config;
-use wasmnest_wasm_core::manager::runtime::AbiPolicy;
+use wasmnest_wasm_core::runtime::AbiPolicy;
 use wasmnest_wasm_core::permission::{
     PERMISSION_FS_READ, PERMISSION_FS_WRITE, PERMISSION_NETWORK_HTTP, PERMISSION_STORAGE,
 };
@@ -41,7 +41,7 @@ const WASM_REL: &str = "resources/plugins/mobile/com.wasmnest.ai-chatbox/wasmnes
 ///
 /// 用 `mobile_core_config` 而不是测试默认：生产引擎配置（含移动端固定项「关信号式
 /// trap」）必须与用例一致，否则本条闭环测不到产品实际装配态。
-fn mobile_runtime(aot_cache_dir: Option<std::path::PathBuf>) -> wasmnest_wasm_core::manager::runtime::WasmRuntime {
+fn mobile_runtime(aot_cache_dir: Option<std::path::PathBuf>) -> wasmnest_wasm_core::runtime::WasmRuntime {
     let runtime = setup_headless_runtime_with_config(aot_cache_dir, AbiPolicy { form: None }, mobile_core_config(None))
         .expect("create wasm runtime");
     runtime.set_guest_events(Arc::new(MobileGuestEvents));
@@ -54,7 +54,7 @@ struct Fixture {
     _tmp: tempfile::TempDir,
     data_dir: std::path::PathBuf,
     host_ctx: Arc<wasmnest_wasm_core::host_api::WasmHostContext>,
-    runtime: wasmnest_wasm_core::manager::runtime::WasmRuntime,
+    runtime: wasmnest_wasm_core::runtime::WasmRuntime,
 }
 
 impl Fixture {
@@ -90,7 +90,7 @@ impl Fixture {
     }
 
     /// 实例化真产物（每次新建实例：插件实例不可跨用例复用，Store 状态会被前一个用例污染）
-    fn instantiate(&self) -> wasmnest_wasm_core::manager::runtime::LoadedWasmPlugin {
+    fn instantiate(&self) -> wasmnest_wasm_core::runtime::LoadedWasmPlugin {
         let component = Component::from_file(runtime_engine(&self.runtime), WASM_REL)
             .expect("ai-chatbox 产物缺失或不可编译：先跑 `pnpm run plugins:build`");
         self.runtime

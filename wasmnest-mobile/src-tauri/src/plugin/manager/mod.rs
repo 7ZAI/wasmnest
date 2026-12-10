@@ -10,7 +10,7 @@ use crate::plugin::loader::PluginLoader;
 use crate::plugin::registry::builtin_manifests;
 use crate::plugin::storage::PluginStorage;
 use crate::plugin::types::*;
-use crate::plugin::wasm_runtime::{LoadedWasmPlugin, WasmHostContext, WasmRuntime};
+use crate::plugin::wasm_runtime::{LoadedWasmPlugin, WasmRuntime};
 use crate::system::constants::plugin::PLUGIN_AUTOSTART_KEY_PREFIX;
 use crate::system::constants::plugin::PLUGIN_DATA_DIR;
 use crate::system::constants::plugin::PLUGIN_ENABLED_KEY_PREFIX;
@@ -23,6 +23,7 @@ use std::sync::Arc;
 use std::sync::OnceLock;
 use tauri::{Emitter, Manager};
 use tokio::sync::{Mutex as TokioMutex, RwLock};
+use wasmnest_wasm_core::host_api::WasmHostContext;
 
 mod events;
 mod lifecycle;

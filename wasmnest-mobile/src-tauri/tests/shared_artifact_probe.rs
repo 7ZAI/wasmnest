@@ -35,7 +35,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use wasmnest_wasm_core::manager::runtime::{AbiPolicy, WasmRuntime};
+use wasmnest_wasm_core::runtime::{AbiPolicy, WasmRuntime};
 use wasmnest_wasm_core::test_support::{build_host_ctx as build_bare_host_ctx, runtime_engine};
 use wasmtime::component::Component;
 

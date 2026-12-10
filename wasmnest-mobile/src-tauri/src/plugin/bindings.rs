@@ -30,8 +30,8 @@ bindgen!({
 // ==================== 公共 helper ====================
 
 /// 从统一 state 取移动宿主上下文（类型不符即 panic——装配期编程错误，fail-visible）
-pub fn ctx_of(state: &wasmnest_host_kit::WasmPluginState) -> &crate::plugin::wasm_runtime::WasmHostContext {
-    wasmnest_host_kit::ports::downcast_host::<crate::plugin::wasm_runtime::WasmHostContext>(state.host.as_ref())
+pub fn ctx_of(state: &wasmnest_host_kit::WasmPluginState) -> &wasmnest_wasm_core::host_api::WasmHostContext {
+    wasmnest_host_kit::ports::downcast_host::<wasmnest_wasm_core::host_api::WasmHostContext>(state.host.as_ref())
 }
 
 /// 插件权限门（宿主 adapter 统一入口）

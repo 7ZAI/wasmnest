@@ -16,8 +16,8 @@
 //! fire-and-forget，单个处理失败不该拖垮分发链）；调用级失败（trap / 导出缺失）
 //! 上抛，由内核侧记 trap 并按机制处理。
 
-use wasmnest_wasm_core::manager::runtime::guest_events::GuestEventDispatcher;
-use wasmnest_wasm_core::manager::runtime::WasmPluginState;
+use wasmnest_wasm_core::runtime::guest_events::GuestEventDispatcher;
+use wasmnest_wasm_core::runtime::WasmPluginState;
 use wasmtime::Store;
 
 use super::bindings;

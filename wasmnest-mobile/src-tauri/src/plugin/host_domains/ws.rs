@@ -391,7 +391,7 @@ pub(crate) fn ws_connect(state: &WasmPluginState, config_json: &str) -> Result<S
     guarded_host_call(
         &state.plugin_id,
         "host_websocket_connect",
-        Err("ws connect: handshake timed out after 5s".to_string()),
+        Err("ws connect: handshake timed out after 10s".to_string()),
         || {
             block_on_async(
                 async move { wasmnest_ws_client_engine::engine::connect(&ports, &plugin_id, config_json).await },

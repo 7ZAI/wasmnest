@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use wasmnest_host_kit::WasmPluginState;
-use wasmnest_wasm_core::manager::runtime::{LoadedWasmPlugin, WasmRuntime};
+use wasmnest_wasm_core::runtime::{LoadedWasmPlugin, WasmRuntime};
 // 夹具构建器（票 08 批次三：住宿主测试 support，不再经内核 test_support）
 #[path = "support/fixtures.rs"]
 mod fixtures;
@@ -12,7 +12,7 @@ use fixtures::build_test_component;
 use wasmnest_wasm_core::test_support::{build_host_ctx, test_engine, TEST_PLUGIN_ID};
 use wasmtime::component::Component;
 
-use wasmnest_plugin_api_mobile::permission::{PERMISSION_BUS, PERMISSION_WS_CLIENT};
+use wasmnest_plugin_api_mobile::permission::{PERMISSION_BROADCAST, PERMISSION_WS_CLIENT};
 
 /// 捕获型投递器：记录总线消息，不进 guest
 ///
@@ -50,7 +50,7 @@ fn mobile_runtime(aot_cache_dir: Option<std::path::PathBuf>) -> WasmRuntime {
     // 由 linker 的 import 名逐字匹配裁决，不再有"上限"可注入。
     let runtime = wasmnest_wasm_core::test_support::setup_headless_runtime_with_abi(
         aot_cache_dir,
-        wasmnest_wasm_core::manager::runtime::AbiPolicy { form: None },
+        wasmnest_wasm_core::runtime::AbiPolicy { form: None },
     )
     .expect("create wasm runtime");
     runtime.set_guest_events(std::sync::Arc::new(
@@ -124,7 +124,7 @@ fn ws_client_domain_full_loop_with_real_component() {
                         TEST_PLUGIN_ID,
                         &[
                             PERMISSION_WS_CLIENT.to_string(),
-                            wasmnest_plugin_api_mobile::permission::PERMISSION_BUS.to_string(),
+                            wasmnest_plugin_api_mobile::permission::PERMISSION_BROADCAST.to_string(),
                         ],
                     );
                     Arc::clone(&host_ctx)

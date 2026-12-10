@@ -2,7 +2,7 @@
 //! （票 12 · ABI v15；票 05 迁移动宿主集成测试）
 
 use std::sync::Arc;
-use wasmnest_wasm_core::manager::runtime::{LoadedWasmPlugin, WasmRuntime};
+use wasmnest_wasm_core::runtime::{LoadedWasmPlugin, WasmRuntime};
 // 夹具构建器（票 08 批次三：住宿主测试 support，不再经内核 test_support）
 #[path = "support/fixtures.rs"]
 mod fixtures;
@@ -53,7 +53,7 @@ fn mobile_runtime(aot_cache_dir: Option<std::path::PathBuf>) -> WasmRuntime {
     // ⇒ `form: None`（= `UNCONSTRAINED`，语义已窄化为形态，ADR 0051 D2）
     let runtime = wasmnest_wasm_core::test_support::setup_headless_runtime_with_abi(
         aot_cache_dir,
-        wasmnest_wasm_core::manager::runtime::AbiPolicy { form: None },
+        wasmnest_wasm_core::runtime::AbiPolicy { form: None },
     )
     .expect("create wasm runtime");
     runtime.set_guest_events(std::sync::Arc::new(
