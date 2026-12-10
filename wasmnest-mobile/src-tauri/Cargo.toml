@@ -32,10 +32,18 @@ tauri-build = { version = "2", features = [] }
 # wasmnest-wasm-core = { version = "0.1.2", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1", default-features = false }
 wasmnest-wasm-core = { path = "../../../wasmnest-lib/wasmnest-wasm-core", default-features = false }
 
+# 应用更新判定的共享纯逻辑（自 wasm-core `app_update.rs` 下沉；零内部依赖，错误类型
+# 归该 crate，宿主在边界映射回本端信封）。发布形态的 git tag 行随下一次 lib tag 补上。
+wasmnest-app-update = { path = "../../../wasmnest-lib/wasmnest-app-update" }
+
 # 主库 / 插件私有库的唯一 SQLite 实现（能力仓 T04 / wasmnest-lib#24）：
 # 与桌面宿主同一份连接加固 + schema + 迁移；移动端不再有任何 DDL 副本
 # （`tests/kernel_schema_single_truth_lock.rs` 指向本 crate 的 schema.sql）。
 wasmnest-host-sqlite = { path = "../../../wasmnest-lib/wasmnest-host-sqlite" }
+
+# 授权账本窄仓储端口（`AuthLedger`）：egress 记录 / 策略直接经该端口读写主库
+# wasmnest-host-api-core = { version = "0.0.1", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1" }
+wasmnest-host-api-core = { path = "../../../wasmnest-lib/wasmnest-host-api-core" }
 
 # 插件安装包读取/展开唯一共享实现（T14）：zip 格式安全（路径穿越 / 符号链接 /
 # 条目与体积上限 / 损坏包）只在能力仓一份，移动宿主不再自持解压逻辑

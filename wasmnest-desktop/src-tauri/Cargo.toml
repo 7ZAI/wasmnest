@@ -191,6 +191,10 @@ wasmnest-host-kit = { path = "../../../wasmnest-lib/wasmnest-host-kit" }
 # wasmnest-wasm-core = { version = "0.1.2", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1" }
 wasmnest-wasm-core = { path = "../../../wasmnest-lib/wasmnest-wasm-core" }
 
+# 应用更新判定的共享纯逻辑（自 wasm-core `app_update.rs` 下沉；零内部依赖，错误类型
+# 归该 crate，宿主在边界映射回本端信封）。发布形态的 git tag 行随下一次 lib tag 补上。
+wasmnest-app-update = { path = "../../../wasmnest-lib/wasmnest-app-update" }
+
 # 主库 / 插件私有库的唯一 SQLite 实现（能力仓 T04 / wasmnest-lib#24）：
 # 连接加固 + schema.sql 单一真源 + 幂等迁移。桌面宿主在组合根直接开库
 # （`bootstrap/run.rs`），不再经 wasm-core 的 `db` 垫片间接取实现。
@@ -232,10 +236,14 @@ wasmnest-server-browser = { path = "../../../wasmnest-lib/wasmnest-server-browse
 # wasmnest-server-http = { version = "0.2.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1", features = ["common-host"] }
 wasmnest-server-http = { path = "../../../wasmnest-lib/wasmnest-server-http", features = ["common-host"] }
 
-# WebSocket 传输面（conn/channel/registry/endpoint/routes/manager）
-# client-wss 为桌面出站连接启用 TLS（系统根证书）；移动端不跟演。
-# wasmnest-server-websocket = { version = "0.1.1", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1", features = ["common-host", "client-wss"] }
-wasmnest-server-websocket = { path = "../../../wasmnest-lib/wasmnest-server-websocket", features = ["common-host", "client-wss"] }
+# WebSocket 传输面（conn/channel/registry/endpoint/routes/manager + 服务端域引擎 API）
+# wasmnest-server-websocket = { version = "0.1.1", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1", features = ["common-host"] }
+wasmnest-server-websocket = { path = "../../../wasmnest-lib/wasmnest-server-websocket", features = ["common-host"] }
+
+# WS 出站客户端能力域（host-websocket 客户端 5 原语 + 心跳 / 重连 / 帧信封）。
+# client-wss 为桌面出站连接启用 TLS（系统根证书，与旧 server-websocket 客户端段语义一致）。
+# wasmnest-ws-client-engine = { version = "0.0.1", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1", features = ["client-wss"] }
+wasmnest-ws-client-engine = { path = "../../../wasmnest-lib/wasmnest-ws-client-engine", features = ["client-wss"] }
 
 # 对等网络引擎域（节点身份/节点与发现守护生命周期/host-peer 引擎转发）
 # wasmnest-server-peer-net = { version = "0.1.1", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1", features = ["common-host", "relay"] }
@@ -255,8 +263,8 @@ nosleep = "0.2"
 async-trait = "0.1"
 
 # WebSocket
-# 出站 TLS 由上面的 wasmnest-server-websocket 的 client-wss feature 经 feature
-# unification 提升为带 TLS 的同一构建；此处不重复声明 feature，避免两处分叉。
+# 出站 TLS 由 wasmnest-ws-client-engine 的 client-wss feature 引入；本行仅供
+# 测试与工具面直接使用（生产客户端机制在能力域 crate）。
 tokio-tungstenite = "0.24"
 futures-util = "0.3"
 dirs = "6.0.0"
@@ -293,6 +301,13 @@ serde_json = "1"
 
 # 集成测试直连插件私有库（认证记录下沉后 pairing/历史真源在私有库，白盒断言用）
 rusqlite = { version = "0.32", features = ["bundled"] }
+
+
+# wasm-core 测试基建（`test_support` / `host_api::grant_permissions` / 认证中心测试闸门）
+# 只在测试构建带入：内核已把它们从 `desktop-assembly` 的生产编译面摘除（收窄到
+# `test-support`），宿主 `src/` 内的 `#[cfg(test)]` 单测与 `tests/` 集成测试经本 dev
+# 依赖的 feature 拿到——cargo 在测试构建里合并 dev 依赖的 feature，生产构建不受影响。
+wasmnest-wasm-core = { path = "../../../wasmnest-lib/wasmnest-wasm-core", features = ["test-support"] }
 
 [profile.release]
 # unwind：panic 可被 catch_unwind（错误边界/插件宿主）捕获，插件业务 panic
