@@ -298,10 +298,10 @@ mod tests {
     /// 能力域 crate 自持分片 bindgen 锁
     ///
     /// 能力域 crate 的 provider 侧 `bindgen!` 不得指回端 SDK 生成物目录：
-    /// 共享交集域的绑定源必须是**能力域自己的契约文件**（`<crate>/wit/<domain>.wit`）；
-    /// 特例：`wasmnest-server-websocket` 是桌面侧服务端 /
-    /// 客户端引擎 crate，其客户端实现的 provider 绑定直接指共享契约真源
-    /// `wasmnest-ws-client-engine/wit/ws.wit`（不再是自家副本，也不回接端 SDK）。
+    /// 共享交集域的绑定源必须是**能力域自己的契约文件**（`<crate>/wit/<domain>.wit`）。
+    /// WS 客户端是特例：绑定唯一落点已迁**宿主装配面**（`src/plugin/ws.rs`，
+    /// 指向共享契约真源 `wasmnest-ws-client-engine/wit/ws.wit`），能力域 crate
+    /// 不再自报客户端 WIT 模块（D06b）。
     /// 回接形态 = path 又指回端生成物目录（`plugin-sdk-desktop/rust/wit`）或 world 用
     /// 整份 `plugin`——那是 POC 实测的第一性问题。
     ///
@@ -321,12 +321,6 @@ mod tests {
                 "src/plugin_binding.rs",
                 "wit/http.wit",
                 "cap-http",
-            ),
-            (
-                "../wasmnest-lib/wasmnest-server-websocket",
-                "src/plugin_binding.rs",
-                "../wasmnest-ws-client-engine/wit/ws.wit",
-                "cap-ws",
             ),
             (
                 "../wasmnest-lib/wasmnest-server-peer-net",
@@ -376,6 +370,34 @@ mod tests {
                 }
             }
         }
+
+        // D06b：WS 客户端绑定唯一落点是宿主装配面，能力域不再自报客户端 WIT 模块
+        let host_ws_path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/plugin/ws.rs");
+        let host_ws_src =
+            std::fs::read_to_string(&host_ws_path).unwrap_or_else(|e| panic!("不可读 {}: {e}", host_ws_path.display()));
+        let host_ws_code: Vec<&str> = host_ws_src
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .collect();
+        for needle in [
+            "path: \"../../../wasmnest-lib/wasmnest-ws-client-engine/wit/ws.wit\"",
+            "world: \"cap-ws\"",
+        ] {
+            assert!(
+                host_ws_code.iter().any(|l| l.contains(needle)),
+                "桌面客户端 WIT 绑定未指向共享契约真源（缺 `{needle}`）"
+            );
+        }
+        let ws_binding_path = repo_root.join("../wasmnest-lib/wasmnest-server-websocket/src/plugin_binding.rs");
+        let ws_binding_src = std::fs::read_to_string(&ws_binding_path)
+            .unwrap_or_else(|e| panic!("不可读 {}: {e}", ws_binding_path.display()));
+        assert!(
+            !ws_binding_src
+                .lines()
+                .filter(|l| !l.trim_start().starts_with("//"))
+                .any(|l| l.contains("bindgen!")),
+            "server-websocket 不得再自报客户端 WIT 绑定（已迁宿主装配面）"
+        );
     }
 
     /// 端清单 ↔ 宿主装配面**动态**对照锁（静态版的加深）

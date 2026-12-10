@@ -18,7 +18,7 @@ use tokio::sync::RwLock;
 use wasmnest_base::constants::{
     DEFAULT_SERVER_PORT, DEFAULT_WS_PORT, METRICS_HISTORY_CAPACITY, METRICS_SAMPLING_INTERVAL_SECS,
     SERVER_RESTART_DELAY_MS, SERVICE_NAME_PREFIX, TXT_KEY_DEVICE_NAME, TXT_KEY_INSTANCE_ID, TXT_KEY_PLATFORM,
-    TXT_KEY_VERSION, TXT_VALUE_PLATFORM,
+    TXT_KEY_VERSION, TXT_KEY_WS_PORT, TXT_VALUE_PLATFORM,
 };
 use wasmnest_base::error::AppError;
 use wasmnest_base::error::Result;
@@ -202,7 +202,7 @@ impl ServerSupervisor {
                 ports.power.enable();
 
                 // 广播登记必须成功：失败 → 回滚 server（不留「起了但对外不可见」的空壳）
-                if let Err(error) = start_mdns_advertisement(http_port).await {
+                if let Err(error) = start_mdns_advertisement(http_port, ws_port).await {
                     tracing::error!(port = http_port, error = %error, "mDNS advertisement failed; rolling back server start");
                     {
                         let inner = self.inner.read().await;
@@ -483,7 +483,7 @@ async fn metrics_sampling_task(inner: Arc<RwLock<SupervisorInner>>, cancel: Arc<
 }
 
 /// 登记 mDNS 广播（经宿主壳注入的 MdnsAdvertiserPort；await = 登记完成）
-async fn start_mdns_advertisement(port: u16) -> Result<()> {
+async fn start_mdns_advertisement(port: u16, ws_port: u16) -> Result<()> {
     let Some(ports) = wasmnest_base::ports::get() else {
         return Err(AppError::WebSocket(
             "mdns advertiser port unavailable (no runtime context)".to_string(),
@@ -503,6 +503,8 @@ async fn start_mdns_advertisement(port: u16) -> Result<()> {
     txt_records.insert(TXT_KEY_DEVICE_NAME.to_string(), display_name);
     txt_records.insert(TXT_KEY_VERSION.to_string(), app_version);
     txt_records.insert(TXT_KEY_INSTANCE_ID.to_string(), mdns_instance_id().to_string());
+    // 双端口发现：WS 面与 HTTP 面端口不同，发现端必须拿到运行态 WS 端口
+    txt_records.insert(TXT_KEY_WS_PORT.to_string(), ws_port.to_string());
     ports
         .mdns_advertiser
         .advertise(service_name, port, txt_records)

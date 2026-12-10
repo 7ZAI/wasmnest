@@ -36,6 +36,7 @@ use wasmnest_base::ports::BusPort;
 use wasmnest_host_kit::ports::{downcast_host, HostPorts};
 use wasmnest_host_kit::{HostModule, HostModuleDesc, ModuleEntry, WasmPluginState};
 use wasmnest_server_websocket::plugin_binding::ports::{BoxedBlocked, FrameDispatch, WsFrameTarget, WsPorts};
+use wasmnest_ws_client_engine::ports::{BoxedTask, ReconnectPolicy, WsClientPorts, WsTask};
 
 use wasmnest_wasm_core::bus::{HostBusPort, MessageBus, WsFrameDispatch};
 use wasmnest_wasm_core::host_api::check_permission;
@@ -191,14 +192,17 @@ wasmnest_host_kit::submit_domain_ports_installer!(WS_PORTS_INSTALLER);
 
 /// 回收某插件的全部 WS 资源（显式回收入口 / 测试用）
 ///
-/// 转发到能力域（出站连接 + 入站端点 + 在线客户端，一次调用两侧一并回收）。
-/// **停用回收的常规路径已走自报钩子**（`wasmnest-server-websocket::plugin_binding::HOOKS`
-/// 的 `on_plugin_purge`）。
+/// 两侧一并回收：入站端点与在线客户端（`server-websocket`）+ 出站客户端连接
+/// （`ws-client-engine`）。**停用回收的常规路径已走各自的自报钩子**
+/// （服务端 `server-websocket::plugin_binding::HOOKS`、客户端本文件
+/// `WS_CLIENT_PURGE_HOOKS`），本函数供显式入口与测试复用（幂等）。
 pub fn purge_for_plugin(plugin_id: &str) -> usize {
-    wasmnest_server_websocket::plugin_binding::purge_for_plugin(
+    let ingress = wasmnest_server_websocket::plugin_binding::purge_for_plugin(
         plugin_id,
         &wasmnest_server_websocket::plugin_binding::ports::ports(),
-    )
+    );
+    let egress = wasmnest_ws_client_engine::engine::purge_for_plugin(plugin_id);
+    ingress + egress
 }
 
 // ==================== 声明端点激活钩子（#32） ====================
@@ -243,7 +247,7 @@ fn register_declared_ws_endpoints(host: &dyn HostPorts, plugin_id: &str, declara
         if path.is_empty()
             || path.contains('/')
             || path.contains('.')
-            || path.chars().count() > wasmnest_wasm_core::system::constants::PLUGIN_WS_ENDPOINT_PATH_MAX_LEN
+            || path.chars().count() > wasmnest_base::constants::PLUGIN_WS_ENDPOINT_PATH_MAX_LEN
         {
             tracing::warn!(
                 plugin_id = %plugin_id,
@@ -339,6 +343,228 @@ static WS_SERVER_MODULE: WsServerModule = WsServerModule;
 inventory::submit! {
     ModuleEntry { module: &WS_SERVER_MODULE }
 }
+
+// ==================== host-websocket 客户端域（WIT 绑定 + 端口） ====================
+//
+// 出站客户端机制（连接表 / reader-writer / 心跳 / 重连 / 帧信封）整面在
+// `wasmnest-ws-client-engine`；本段是桌面宿主的另一半——provider 侧 WIT 绑定
+// （独立 world `cap-ws`，与移动宿主各绑一份、机制同源）与 `WsClientPorts` 端口
+// 实现（权限门 / 总线条 / 运行时任务 / 全局退避）。
+
+mod client_binding {
+    //! 客户端 `host-websocket` 的 provider 侧绑定（world `cap-ws`）
+    //!
+    //! 与宿主全 world 的 `crate::plugin::bindings::wasmnest` 是**同名但不同类型**
+    //! 的两份生成物：那个 world 的客户端 ws `Host` 不由桌面实现，本模块独立
+    //! `add_to_linker` 注册同一个 interface —— 桌面只保留这一份注册点。
+    wasmtime::component::bindgen!({
+        path: "../../../wasmnest-lib/wasmnest-ws-client-engine/wit/ws.wit",
+        world: "cap-ws",
+        exports: { default: async },
+    });
+}
+
+/// 客户端宿主端口：权限门快照 + 总线 + 运行时任务 + 全局退避
+pub struct HostWsClientPorts {
+    bus: Arc<MessageBus>,
+    /// 宿主上下文（擦除形态；入站帧定向投递时还原 dispatcher）
+    host: Arc<dyn HostPorts>,
+    /// `ws:client` 权限快照（构造时向 PermissionManager 结算；引擎每次原语入口复问）
+    permitted: bool,
+}
+
+impl HostWsClientPorts {
+    /// 测试 / 同进程调用点：从具体宿主上下文构造客户端端口
+    pub fn from_ctx(ctx: Arc<WasmHostContext>, plugin_id: &str) -> Arc<dyn WsClientPorts> {
+        let host: Arc<dyn HostPorts> = ctx;
+        Self::build(host, plugin_id)
+    }
+
+    fn from_state(state: &WasmPluginState) -> Arc<dyn WsClientPorts> {
+        Self::build(state.host.clone(), &state.plugin_id)
+    }
+
+    fn build(host: Arc<dyn HostPorts>, plugin_id: &str) -> Arc<dyn WsClientPorts> {
+        let ctx = downcast_host::<WasmHostContext>(host.as_ref());
+        let bus = ctx.message_bus().clone();
+        let permitted = check_permission(
+            ctx,
+            plugin_id,
+            wasmnest_wasm_core::permission::PERMISSION_WS_CLIENT,
+            "host_websocket",
+        );
+        Arc::new(Self { bus, host, permitted })
+    }
+}
+
+/// 宿主运行时任务包装（tokio JoinHandle → 引擎 `WsTask`）
+struct RuntimeTask(tokio::task::JoinHandle<()>);
+
+impl WsTask for RuntimeTask {
+    fn cancel(&self) {
+        self.0.abort();
+    }
+}
+
+/// 桌面退避策略（引擎仅在 config 声明 `auto-reconnect` 时使用）
+///
+/// 桌面插件当下不声明自动重连；策略仍需实现端口契约。指数退避 + 上限钳制，
+/// 参数由引擎按宿主边界投影后传入。
+struct DesktopReconnectPolicy {
+    attempt: std::sync::atomic::AtomicU32,
+    base_ms: u64,
+    max_ms: u64,
+}
+
+#[async_trait::async_trait]
+impl ReconnectPolicy for DesktopReconnectPolicy {
+    async fn start(&self) -> Option<()> {
+        Some(())
+    }
+
+    async fn get_delay(&self) -> std::time::Duration {
+        let attempt = self.attempt.fetch_add(1, std::sync::atomic::Ordering::Relaxed).min(16);
+        let delay = self.base_ms.saturating_mul(1u64 << attempt);
+        std::time::Duration::from_millis(delay.min(self.max_ms))
+    }
+
+    async fn on_success(&self) {
+        self.attempt.store(0, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+impl WsClientPorts for HostWsClientPorts {
+    fn check_permission(&self, _plugin_id: &str) -> bool {
+        self.permitted
+    }
+
+    fn global_token(&self) -> String {
+        // 桌面无全局会话 token（jwt-auth 代发是移动端独有能力）
+        String::new()
+    }
+
+    fn reconnect_bounds(&self) -> (u64, u64) {
+        (1000, 60_000)
+    }
+
+    fn reconnect_policy(&self, _max_retries: u32, base_ms: u64, max_ms: u64) -> Box<dyn ReconnectPolicy> {
+        Box::new(DesktopReconnectPolicy {
+            attempt: std::sync::atomic::AtomicU32::new(0),
+            base_ms,
+            max_ms,
+        })
+    }
+
+    fn publish(&self, topic: &str, payload: serde_json::Value) {
+        self.bus.publish(topic, "host", payload);
+    }
+
+    fn publish_binary(&self, topic: &str, payload: Vec<u8>) {
+        self.bus.publish_binary(topic, "host", payload);
+    }
+
+    /// 桌面 SDK 的私有命名空间是 `<owner>::ws:<event>`（`::` 分隔），
+    /// 与引擎默认的移动形状不同；topic 形状由宿主总线契约决定，经端口注入。
+    fn event_topic(&self, plugin_id: &str, event: &str) -> String {
+        wasmnest_server_websocket::wire::owned_topic(plugin_id, event)
+    }
+
+    /// 入站帧 topic 与事件 topic 同源（桌面 SDK 的二进制 topic 形状）
+    fn message_topic(&self, plugin_id: &str) -> String {
+        wasmnest_server_websocket::wire::owned_topic(plugin_id, wasmnest_ws_client_engine::wire::WS_MESSAGE)
+    }
+
+    /// 桌面消费面 = `events-ws` 导出回调（插件实例定向投递，不经总线）
+    ///
+    /// 复用服务端帧投递的 dispatcher 与降级结算（未导出 → 丢弃 + 首次 warn +
+    /// 计数）；移动端不覆写，仍走默认的属主私有二进制 topic。
+    fn deliver_frame(&self, plugin_id: &str, handle: &str, kind: &str, payload: Vec<u8>) {
+        let ws_ports = HostWsPorts::from_erased(Arc::clone(&self.host));
+        let target = WsFrameTarget::Client(handle);
+        let label = target.label();
+        let outcome = ws_ports.dispatch_frame(plugin_id, target, kind, payload);
+        wasmnest_base::ws_frame::settle(plugin_id, &label, outcome);
+    }
+
+    fn spawn(&self, task_name: &'static str, task: BoxedTask) -> Arc<dyn WsTask> {
+        let handle =
+            tokio::runtime::Handle::try_current().expect("ws client background task must run inside the host runtime");
+        Arc::new(RuntimeTask(
+            wasmnest_wasm_core::runtime_util::spawn_with_error_boundary_on(&handle, task_name, task),
+        ))
+    }
+}
+
+impl client_binding::wasmnest::ws::host_websocket::Host for WasmPluginState {
+    fn connect(&mut self, config_json: String) -> Result<String, String> {
+        let ports = HostWsClientPorts::from_state(self);
+        let owner = self.plugin_id.clone();
+        wasmnest_wasm_core::runtime_util::block_on_async(async move {
+            wasmnest_ws_client_engine::engine::connect(&ports, &owner, &config_json).await
+        })
+    }
+
+    fn send_text(&mut self, handle: String, text: String) -> Result<(), String> {
+        let ports = HostWsClientPorts::from_state(self);
+        wasmnest_ws_client_engine::engine::send_text(&ports, &self.plugin_id, &handle, &text)
+    }
+
+    fn send_binary(&mut self, handle: String, payload: Vec<u8>) -> Result<(), String> {
+        let ports = HostWsClientPorts::from_state(self);
+        wasmnest_ws_client_engine::engine::send_binary(&ports, &self.plugin_id, &handle, payload)
+    }
+
+    fn close(&mut self, handle: String, close_json: String) -> Result<bool, String> {
+        let ports = HostWsClientPorts::from_state(self);
+        wasmnest_ws_client_engine::engine::close(&ports, &self.plugin_id, &handle, &close_json)
+    }
+
+    fn is_connected(&mut self, handle: String) -> Result<bool, String> {
+        let ports = HostWsClientPorts::from_state(self);
+        wasmnest_ws_client_engine::engine::is_connected(&ports, &self.plugin_id, &handle)
+    }
+}
+
+/// 客户端 WIT 模块（`wasmnest:ws/host-websocket`，5 条原语）
+pub struct WsClientModule;
+
+impl HostModule for WsClientModule {
+    fn desc(&self) -> HostModuleDesc {
+        wasmnest_server_websocket::plugin_binding::DESC
+    }
+
+    fn register(&self, linker: &mut wasmtime::component::Linker<WasmPluginState>) -> wasmtime::Result<()> {
+        type HasSelf = wasmtime::component::HasSelf<WasmPluginState>;
+        client_binding::wasmnest::ws::host_websocket::add_to_linker::<WasmPluginState, HasSelf>(linker, |s| s)
+    }
+}
+
+/// 静态单例（供 `inventory::submit!` 取址）
+static WS_CLIENT_MODULE: WsClientModule = WsClientModule;
+
+inventory::submit! {
+    ModuleEntry { module: &WS_CLIENT_MODULE }
+}
+
+/// 停用回收：出站客户端连接 / 重连会话（只碰属主）
+fn purge_ws_client(plugin_id: &str) {
+    let reclaimed = wasmnest_ws_client_engine::engine::purge_for_plugin(plugin_id);
+    tracing::debug!(
+        plugin_id = %plugin_id,
+        count = reclaimed,
+        "host-websocket: 出站客户端停用回收完成"
+    );
+}
+
+/// 客户端域生命周期钩子（与服务端 `websocket` 钩子分名，二者各自回收自己的资源）
+static WS_CLIENT_PURGE_HOOKS: wasmnest_host_kit::DomainHooks = wasmnest_host_kit::DomainHooks {
+    name: "ws-client-purge",
+    on_manifest_load: None,
+    on_plugin_activate: None,
+    on_plugin_purge: Some(purge_ws_client),
+};
+
+wasmnest_host_kit::submit_hooks!(WS_CLIENT_PURGE_HOOKS);
 
 // WIT 层：服务端域 10 条原语 → 服务器引擎 API（薄转发，与迁移前 impl 逐字同源）
 impl wasmnest::ws_server::host_websocket_server::Host for WasmPluginState {
