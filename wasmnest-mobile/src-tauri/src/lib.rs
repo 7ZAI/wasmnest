@@ -124,8 +124,6 @@ pub fn run() {
             // 初始化移动端设置管理器 (JSON 文件存储)
             let app_data_dir = app_handle.path().app_data_dir().expect("Failed to get app data dir");
 
-            // 初始化 Egress Policy（授权记忆持久层加载）
-            crate::egress::init(app_data_dir.clone());
             let settings_manager = Arc::new(SettingsManager::new(&app_data_dir)?);
             app.manage(settings_manager.clone());
 
@@ -163,6 +161,11 @@ pub fn run() {
                 .expect("plugin db lock poisoned")
                 .init_schema()
                 .map_err(|e| anyhow::anyhow!("Failed to init plugin DB schema: {}", e))?;
+
+            // 初始化 Egress Policy：授权记忆 / 策略真源 = 主库授权账本
+            // （与桌面同一 plugin_auth_records / plugin_auth_policies 形状；
+            // 旧 egress_grants.json / egress_policy.json 在此一次性迁移）。
+            crate::egress::init(plugin_db.clone(), app_data_dir.clone());
 
             // 旧文件落盘 KV（plugins/*.json）→ 主库 plugin_storage 表一次性迁移；
             // 随后旧版对等网络数据迁移（写入 DB-backed 插件存储；幂等，失败均不阻断启动）
@@ -336,6 +339,7 @@ pub fn run() {
             commands::connection::set_link_crypto_context,
             // Egress Policy（外网授权弹窗回执 + 桌面端目标声明；设置页管理面已随死路由退役）
             commands::egress::egress_consent_resolve,
+            commands::egress::egress_consent_resolve_batch,
             commands::egress::egress_declare_desktop_target,
             // HTTP 代理：前端唯一出站口，`request_id` 多路复用
             commands::http_proxy::http_request,

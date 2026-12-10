@@ -195,8 +195,11 @@ impl HostEnginePorts for HostPorts {
     // ==================== egress（闸门整体在宿主） ====================
 
     /// 三层判定 + NeedConsent 授权弹窗一次完成（原 host_impl/http.rs
-    /// `check_egress` 的宿主侧完整形态）
-    async fn egress_check(&self, url: &str, source: &str) -> std::result::Result<(), String> {
+    /// `check_egress` 的宿主侧完整形态）。
+    ///
+    /// `may_prompt=false`（后台 / 任务路径）不得弹窗：`NeedConsent` 直接按
+    /// 未声明拒绝并留痕，避免用户在错误时机看到授权框。
+    async fn egress_check(&self, url: &str, source: &str, may_prompt: bool) -> std::result::Result<(), String> {
         let app = self
             .app()
             .ok_or_else(|| "app_handle unavailable, rejected".to_string())?;
@@ -207,6 +210,17 @@ impl HostEnginePorts for HostPorts {
                 Err(format!("{}: {}", e.code, e.url))
             }
             crate::egress::EgressDecision::NeedConsent(mut req) => {
+                if !may_prompt {
+                    tracing::warn!(
+                        url = %url,
+                        code = %crate::egress::ERROR_URL_NOT_DECLARED,
+                        "egress: consent required but may_prompt=false (background path); rejected"
+                    );
+                    return Err(format!(
+                        "{}: {url} (background path cannot prompt for consent)",
+                        crate::egress::ERROR_URL_NOT_DECLARED
+                    ));
+                }
                 // 弹窗事务 id：插件路径无前端 request_id，宿主生成 UUID
                 req.id = uuid::Uuid::new_v4().to_string();
                 let allowed = crate::egress::policy()

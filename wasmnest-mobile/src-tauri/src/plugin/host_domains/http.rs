@@ -26,7 +26,8 @@ use wasmnest_host_kit::WasmPluginState;
 use wasmnest_server_http::plugin_binding::consent::request_egress_consent as core_request_egress_consent;
 use wasmnest_server_http::plugin_binding::egress::http_fetch as core_http_fetch;
 use wasmnest_server_http::plugin_binding::ports::{
-    BoxedBlocked, HttpEventSink, HttpPorts, OutboundAuth, OutboundEnvelope,
+    BatchAuthSource as CoreBatchAuthSource, BatchOutboundAuth, BatchOutboundVerdict, BoxedBlocked, HttpEventSink,
+    HttpPorts, OutboundAuth, OutboundEnvelope,
 };
 
 use crate::plugin::bindings::wasmnest;
@@ -61,13 +62,13 @@ impl HttpPorts for StateHttpPorts {
         self.granted.contains(permission)
     }
 
-    fn authorize_outbound(&self, plugin_id: &str, url: &str, _may_prompt: bool) -> OutboundAuth {
+    fn authorize_outbound(&self, plugin_id: &str, url: &str, may_prompt: bool) -> OutboundAuth {
         // egress 三层判定（桌面端目标 / 声明 / 记忆）+ NeedConsent 弹窗编排留宿主引擎：
         // 能力域只见三态结论。无 app_handle 的无头 / 测试上下文 = 判定失败
         // （fail-closed：弹窗事务没有载体，收紧而非放行）。
         let origin = normalize_origin(url);
-        // 只做「有无」判定：egress 三层判定经 `ports.egress_check(url, source)` 完成，
-        // 句柄不再传参；无头 / 测试上下文仍必须拒绝（fail-closed，语义不变）。
+        // 只做「有无」判定：egress 三层判定经 `ports.egress_check(url, source, may_prompt)`
+        // 完成；无头 / 测试上下文仍必须拒绝（fail-closed，语义不变）。
         if self.app_handle.is_none() {
             return OutboundAuth::CheckFailed("egress denied: app_handle unavailable (headless/test)".to_string());
         }
@@ -75,10 +76,41 @@ impl HttpPorts for StateHttpPorts {
         let source = format!("plugin:{}", plugin_id);
         let url_owned = url.to_string();
         match tokio::task::block_in_place(|| {
-            current_handle().block_on(async move { ports.egress_check(&url_owned, &source).await })
+            current_handle().block_on(async move { ports.egress_check(&url_owned, &source, may_prompt).await })
         }) {
             Ok(()) => OutboundAuth::Allowed { origin },
             Err(reason) => OutboundAuth::Denied { reason, origin },
+        }
+    }
+
+    fn authorize_outbound_batch(&self, plugin_id: &str, urls: &[String]) -> BatchOutboundAuth {
+        // 批量入口只提前询问、不发请求；归一化 / 记录过滤 / 一次弹窗 / 逐 origin
+        // 落账全部复用移动 egress 引擎（与单 URL 判定同源）。无 app_handle 的
+        // 无头 / 测试上下文没有弹窗载体：显性返回「不可用」，不伪造逐项结果。
+        let Some(app_handle) = self.app_handle.clone() else {
+            return BatchOutboundAuth::Unavailable("egress denied: app_handle unavailable (headless/test)".to_string());
+        };
+        let source = format!("plugin:{}", plugin_id);
+        let urls = urls.to_vec();
+        let outcome = tokio::task::block_in_place(|| {
+            current_handle().block_on(async move {
+                crate::egress::policy()
+                    .authorize_batch(&app_handle, &urls, &source)
+                    .await
+            })
+        });
+        match outcome {
+            crate::egress::BatchOutcome::Verdicts {
+                verdicts,
+                dropped_records,
+            } => BatchOutboundAuth::Verdicts {
+                verdicts: verdicts.into_iter().map(map_batch_verdict).collect(),
+                dropped_records,
+            },
+            crate::egress::BatchOutcome::AlwaysAsk => BatchOutboundAuth::AlwaysAsk,
+            crate::egress::BatchOutcome::Unavailable(detail) => BatchOutboundAuth::Unavailable(detail),
+            crate::egress::BatchOutcome::StoreFailed(detail) => BatchOutboundAuth::StoreFailed(detail),
+            crate::egress::BatchOutcome::Internal(detail) => BatchOutboundAuth::Internal(detail),
         }
     }
 
@@ -121,6 +153,34 @@ impl HttpPorts for StateHttpPorts {
     /// 的安全下限不能被本地「自愿加密」开关降级成提前失败。
     fn outbound_envelope(&self, plugin_id: &str, url: &str) -> Option<Arc<dyn OutboundEnvelope>> {
         mobile_http_envelope(plugin_id, url)
+    }
+}
+
+/// 批量裁决来源 → 能力域端口词汇（两处取值逐字一致）
+fn map_batch_source(source: crate::egress::BatchAuthSource) -> CoreBatchAuthSource {
+    use crate::egress::BatchAuthSource as EgressSource;
+    match source {
+        EgressSource::Record => CoreBatchAuthSource::Record,
+        EgressSource::AlwaysAllow => CoreBatchAuthSource::AlwaysAllow,
+        EgressSource::User => CoreBatchAuthSource::User,
+        EgressSource::DenyRecord => CoreBatchAuthSource::DenyRecord,
+        EgressSource::UserDenied => CoreBatchAuthSource::UserDenied,
+        EgressSource::UserDeniedAlways => CoreBatchAuthSource::UserDeniedAlways,
+    }
+}
+
+/// 单个批量裁决 → 能力域端口逐项结果
+fn map_batch_verdict(verdict: crate::egress::BatchOutcomeVerdict) -> BatchOutboundVerdict {
+    use crate::egress::BatchOutcomeVerdict as EgressVerdict;
+    match verdict {
+        EgressVerdict::Allowed { origin, source } => BatchOutboundVerdict::Allowed {
+            origin,
+            source: map_batch_source(source),
+        },
+        EgressVerdict::Denied { origin, source } => BatchOutboundVerdict::Denied {
+            origin,
+            source: map_batch_source(source),
+        },
     }
 }
 
@@ -736,13 +796,14 @@ mod tests {
         );
     }
 
-    /// 批量授权：移动端 v1 无批量弹窗面，显性返回稳定错误码（不伪造逐项成功）
+    /// 批量授权：无 app_handle 的无头上下文没有弹窗通道，显性返回稳定错误码
+    /// （`consent.unavailable`，不伪造逐项成功）
     #[test]
-    fn request_egress_consent_reports_unsupported_for_granted_plugin() {
+    fn request_egress_consent_unavailable_without_prompt_channel() {
         let st = granted_state("com.wasmnest.demo");
         let request = serde_json::json!({ "urls": ["https://registry.npmjs.org/x"] }).to_string();
         let err = request_egress_consent(&st, &request).unwrap_err();
-        assert_eq!(err, "consent.unsupported");
+        assert_eq!(err, "consent.unavailable");
     }
 
     /// 批量授权仍受 `network:http` 声明门约束

@@ -10,12 +10,14 @@
 //! - **拒绝**：以上均未通过 → fail-closed，请求不发，返回
 //!   `EXTERNAL_URL_NOT_DECLARED` / `EXTERNAL_URL_DENIED`。
 //!
-//! 裁决与记忆在 Rust 端（安全红线）：授权记忆存 Rust 持久层
-//! （`egress_grants.json`，app_data_dir），不落 localStorage。
+//! 裁决与记忆在 Rust 端（安全红线）：授权记忆与三档策略存宿主主库授权账本
+//! （`plugin_auth_records` / `plugin_auth_policies`，与桌面同一形状），不落 localStorage；
+//! 旧版 `egress_grants.json` / `egress_policy.json` 由 [`store`] 一次性迁移。
 //! 弹窗桥：Rust emit `egress_consent_request` → 前端渲染 → `egress_consent_resolve`
-//! 回 Rust 裁决（oneshot 通道 + 超时兜底，超时视为拒绝）。
+//! 回 Rust 裁决（oneshot 通道 + 超时兜底，超时视为拒绝）；批量询问走
+//! `plugin:network-auth-batch-request` + `egress_consent_resolve_batch`。
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock, RwLock as StdRwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -43,6 +45,7 @@ const GRANTS_FILE: &str = "egress_grants.json";
 const STRATEGY_FILE: &str = "egress_policy.json";
 
 mod policy;
+mod store;
 mod url;
 
 #[cfg(test)]
