@@ -15,15 +15,16 @@
 //! trait 签名（`host/*` 定义）保持不变，插件业务代码零改动。
 
 use crate::host::{
-    BrowserRenderRequest, BrowserRenderResponse, BrowserWaitUntil, ConfigKey, CryptoKeypair,
-    FsDirEntry, FsStat, HostApp, HostAuth, HostBrowser, HostBus, HostClipboard, HostConfig,
-    HostConnection, HostCrypto, HostError, HostEvents, HostFs, HostHttp, HostLog, HostMdns,
-    HostMetrics, HostNotify, HostPeer, HostPlatform, HostPluginDatabase, HostProcess, HostPty,
-    HostPtyStream, HostStorage, HostTask, HostTunnel, HostWebsocket, HostWorker, NotifyOptions,
-    PeerNodeConfig, PeerNodeInfo, ProcessSyncResult, PtyRingFetch, TunnelConfig,
-    TunnelExposeConfig,
+    AudioDeviceInfo, AudioLevelSnapshot, AudioRingFetch, BrowserRenderRequest, BrowserRenderResponse,
+    BrowserWaitUntil, ConfigKey, CryptoKeypair, FsDirEntry, FsStat, HostApp, HostAudio, HostAuth,
+    HostBrowser, HostBus, HostClipboard, HostConfig, HostConnection, HostCrypto, HostError, HostEvents,
+    HostFs, HostHttp, HostLog, HostMdns, HostMetrics, HostNotify, HostPeer, HostPlatform,
+    HostPluginDatabase, HostProcess, HostPty, HostPtyStream, HostStorage, HostTask, HostTunnel,
+    HostWebsocket, HostWorker, NotifyOptions, PeerNodeConfig, PeerNodeInfo, ProcessSyncResult,
+    PtyRingFetch, TunnelConfig, TunnelExposeConfig,
 };
 use crate::wasm::wasmnest::app::host_app;
+use crate::wasm::wasmnest::audio::host_audio;
 use crate::wasm::wasmnest::auth_center::host_auth_center;
 use crate::wasm::wasmnest::browser::host_browser;
 use crate::wasm::wasmnest::clipboard::host_clipboard;
@@ -897,6 +898,74 @@ impl HostWebsocket for WasmHost {
     ) -> Result<String, HostError> {
         host_websocket_server::connection_context(endpoint_id, client_id)
             .map_err(|e| host_err("ws_connection_context", e))
+    }
+}
+
+// ==================== host-audio（v1 插件私有音频采集）====================
+
+impl HostAudio for WasmHost {
+    fn audio_list_devices(&self) -> Result<Vec<AudioDeviceInfo>, HostError> {
+        host_audio::list_devices()
+            .map(|devices| {
+                devices
+                    .into_iter()
+                    .map(|d| AudioDeviceInfo {
+                        id: d.id,
+                        name: d.name,
+                        is_default: d.is_default,
+                        max_input_channels: d.max_input_channels,
+                        sample_rates: d.sample_rates,
+                    })
+                    .collect()
+            })
+            .map_err(|e| host_err("audio_list_devices", e))
+    }
+
+    fn audio_status(&self, stream_id: &str) -> Result<String, HostError> {
+        host_audio::status(stream_id).map_err(|e| host_err("audio_status", e))
+    }
+
+    fn audio_open(&self, config_json: &str) -> Result<String, HostError> {
+        host_audio::open(config_json).map_err(|e| host_err("audio_open", e))
+    }
+
+    fn audio_start(&self, stream_id: &str) -> Result<(), HostError> {
+        host_audio::start(stream_id).map_err(|e| host_err("audio_start", e))
+    }
+
+    fn audio_stop(&self, stream_id: &str) -> Result<(), HostError> {
+        host_audio::stop(stream_id).map_err(|e| host_err("audio_stop", e))
+    }
+
+    fn audio_close(&self, stream_id: &str) -> Result<(), HostError> {
+        host_audio::close(stream_id).map_err(|e| host_err("audio_close", e))
+    }
+
+    fn audio_ring_fetch(
+        &self,
+        stream_id: &str,
+        from_offset: u64,
+        max_bytes: u32,
+    ) -> Result<AudioRingFetch, HostError> {
+        host_audio::ring_fetch(stream_id, from_offset, max_bytes)
+            .map(|r| AudioRingFetch {
+                data: r.data,
+                next_offset: r.next_offset,
+                truncated: r.truncated,
+            })
+            .map_err(|e| host_err("audio_ring_fetch", e))
+    }
+
+    fn audio_level(&self, stream_id: &str) -> Result<Option<AudioLevelSnapshot>, HostError> {
+        host_audio::level(stream_id)
+            .map(|level| {
+                level.map(|l| AudioLevelSnapshot {
+                    rms: l.rms,
+                    peak: l.peak,
+                    window_samples: l.window_samples,
+                })
+            })
+            .map_err(|e| host_err("audio_level", e))
     }
 }
 

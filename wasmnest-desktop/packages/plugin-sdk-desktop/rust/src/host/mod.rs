@@ -13,6 +13,8 @@
 //! 详细错误原因记录在宿主日志（完整错误透传见 ABI v2 计划）。
 
 pub mod app;
+/// 音频采集（`host-audio`）：插件私有麦克风流，裸 PCM 引擎原语
+pub mod audio;
 pub mod auth;
 /// 浏览器渲染（共享域契约 `host-browser`）：宿主隔离进程导航后回取正文文本
 pub mod browser;
@@ -46,6 +48,7 @@ pub mod worker;
 pub mod ws;
 
 pub use app::HostApp;
+pub use audio::{AudioDeviceInfo, AudioLevelSnapshot, AudioRingFetch, HostAudio};
 pub use auth::HostAuth;
 pub use browser::{
     BrowserPageSpec, BrowserRenderRequest, BrowserRenderResponse, BrowserWaitUntil, HostBrowser,
