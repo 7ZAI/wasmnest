@@ -24,7 +24,7 @@ use support::*;
 use tracing::Level;
 use wasmnest_desktop_lib::wasm_core::config::{plugin_debug_mode, CoreConfig};
 use wasmnest_desktop_lib::wasm_core::host_api::context::StorageScope;
-use wasmnest_desktop_lib::wasm_core::manager::runtime::EngineSetup;
+use wasmnest_desktop_lib::wasm_core::runtime::EngineSetup;
 use wasmnest_desktop_lib::wasm_core::manifest::ResourceOverrides;
 use wasmnest_desktop_lib::wasm_core::runtime_util::block_on_async;
 use wasmnest_host_kit::limits::StoreLimits;
@@ -202,7 +202,7 @@ fn test_component_fuel_watchdog() {
 #[test]
 fn test_optional_export_callbacks_refill_fuel() {
     use wasmnest_desktop_lib::wasm_core::bus::WsFrameDispatch;
-    use wasmnest_desktop_lib::wasm_core::manager::runtime::LoadedWasmPlugin as Plugin;
+    use wasmnest_desktop_lib::wasm_core::runtime::LoadedWasmPlugin as Plugin;
 
     let (wasm_runtime, host_ctx) = setup_wasm_runtime();
     let budget = StoreLimits::default().fuel_per_call;

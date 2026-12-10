@@ -41,7 +41,7 @@ use wasmnest_pty_engine::PtyEngineConfig;
 use wasmnest_server_websocket::plugin_binding::ports::WsPorts;
 use wasmnest_wasm_core::host_api::check_permission;
 use wasmnest_wasm_core::host_api::context::WasmHostContext;
-use wasmnest_wasm_core::system::config::AppConfig;
+use crate::system::config::AppConfig;
 
 // 能力模块白名单条目与强制引用行**必须同处**（本文件），两者不漂移——漏引用 ⇒
 // 该 crate 的 inventory 自报静态不进最终二进制（装载期 missing 方向点名）；漏白名单
@@ -91,7 +91,7 @@ impl HostPtyPorts {
 
     /// 任务派生（两条端口 trait 共用）
     fn spawn(&self, name: &'static str, task: BoxedTask) {
-        wasmnest_wasm_core::system::error_boundary::spawn_with_error_boundary_on(
+        wasmnest_base::error_boundary::spawn_with_error_boundary_on(
             &wasmnest_wasm_core::runtime_util::ambient_handle(),
             name,
             task,

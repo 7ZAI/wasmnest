@@ -273,13 +273,21 @@ async fn init_test_app_context() {
             parts,
             &plugins_dir,
             &user_plugins_dir, // 用户插件目录：独立空目录（见上方来源标注说明）
-            Vec::new(),        // 票 08/P0-2：第一方豁免表宿主注入，无头测试空表（无免弹窗项）
-            wasmnest_wasm_core::manager::runtime::AbiPolicy {
-                form: Some(wasmnest_desktop_lib::wasm_core::manager::runtime::FORM_COMPONENT),
-            }, // 桌面 ABI 规格（宿主注入；夹具为桌面 SDK 产物）
-            std::sync::Arc::new(wasmnest_desktop_lib::plugin::host_facts::DesktopHostFacts), // 桌面端事实（宿主注入；内核零端名）
-            None, // 平台选择器：无头夹具不开系统对话框（内核缺省 fail-visible 选择器）
-            None,
+            wasmnest_desktop_lib::wasm_core::HostAssemblyParts {
+                // 第一方豁免表宿主注入，无头测试空表（无免弹窗项）
+                first_party_dirs: Vec::new(),
+                // 桌面 ABI 规格（宿主注入；夹具为桌面 SDK 产物）
+                abi: wasmnest_wasm_core::runtime::AbiPolicy {
+                    form: Some(wasmnest_desktop_lib::wasm_core::runtime::FORM_COMPONENT),
+                },
+                // 桌面端事实（宿主注入；内核零端名）
+                host_facts: std::sync::Arc::new(
+                    wasmnest_desktop_lib::plugin::host_facts::DesktopHostFacts,
+                ),
+                // 平台选择器：无头夹具不开系统对话框（内核缺省 fail-visible 选择器）
+                platform_picker: None,
+                service_registry: None,
+            },
         )
         .await;
         plugin_host.init_message_bus().await;

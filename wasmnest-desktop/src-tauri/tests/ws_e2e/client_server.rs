@@ -277,7 +277,7 @@ fn test_ws_endpoint_server_domain_roundtrip() {
 
         // ==================== 宿主服务器 + fixture 装载 ====================
         let (server_handle, server_task, port) = {
-            let config = wasmnest_desktop_lib::wasm_core::system::config::AppConfig::default().network;
+            let config = wasmnest_desktop_lib::system::config::AppConfig::default().network;
             let port = ws_pick_free_port();
             let (handle, server) = wasmnest_desktop_lib::server::composition::start_http_server(port, &config)
                 .await
@@ -863,11 +863,13 @@ fn test_ws_two_plugin_isolation() {
 
         // ==================== A 挂端点 + B 连外部服务（互不相干） ====================
         let (server_handle, server_task, port) = {
-            let config = wasmnest_desktop_lib::wasm_core::system::config::AppConfig::default().network;
+            let config = wasmnest_desktop_lib::system::config::AppConfig::default().network;
             let port = ws_pick_free_port();
-            let (handle, server) = wasmnest_desktop_lib::server::composition::start_http_server(port, &config)
-                .await
-                .expect("start host http+ws server");
+            // WS 端点路由只注册在 WS face（HTTP 与 WS 各自独立端口）
+            let (handle, server) =
+                wasmnest_desktop_lib::server::composition::start_websocket_server(port, &config)
+                    .await
+                    .expect("start host ws server");
             (handle, tokio::spawn(server), port)
         };
 
@@ -905,10 +907,15 @@ fn test_ws_two_plugin_isolation() {
         // 能力域已迁入 `wasmnest_server_websocket::plugin_binding`（票 04）：直调域函数
         // 时用与生产同形状的**实例级端口**（每个宿主上下文一份 ⇒ 权限/总线各归其主）
         use wasmnest_server_websocket::plugin_binding as ws;
+        use wasmnest_ws_client_engine::engine as ws_client;
         let ports_a: Arc<dyn ws::ports::WsPorts> =
             Arc::new(wasmnest_desktop_lib::plugin::ws::HostWsPorts::from_ctx(ctx_a.clone()));
         let ports_b: Arc<dyn ws::ports::WsPorts> =
             Arc::new(wasmnest_desktop_lib::plugin::ws::HostWsPorts::from_ctx(ctx_b.clone()));
+        let client_ports_a =
+            wasmnest_desktop_lib::plugin::ws::HostWsClientPorts::from_ctx(ctx_a.clone(), PLUGIN_A);
+        let client_ports_b =
+            wasmnest_desktop_lib::plugin::ws::HostWsClientPorts::from_ctx(ctx_b.clone(), PLUGIN_B);
         assert_eq!(
             ws::ws_list_endpoints(&ports_b, PLUGIN_B).unwrap(),
             "[]",
@@ -920,7 +927,7 @@ fn test_ws_two_plugin_isolation() {
             "B 不得查询 A 的端点客户端"
         );
         assert_eq!(
-            ws::ws_is_connected(&ports_a, PLUGIN_A, &handle_b).unwrap_err(),
+            ws_client::is_connected(&client_ports_a, PLUGIN_A, &handle_b).unwrap_err(),
             "not owner of ws handle",
             "A 不得操作 B 的出站句柄"
         );
@@ -938,12 +945,12 @@ fn test_ws_two_plugin_isolation() {
             "A 的端点随停用回收"
         );
         assert!(
-            ws::ws_is_connected(&ports_b, PLUGIN_B, &handle_b).expect("B 句柄仍可查询"),
+            ws_client::is_connected(&client_ports_b, PLUGIN_B, &handle_b).expect("B 句柄仍可查询"),
             "A 停用不得影响 B 的外部连接"
         );
         // B 的对端仍在线：可继续发送（fail-visible 之外的正向断言）
         assert!(
-            ws::ws_send_text(&ports_b, PLUGIN_B, &handle_b, "still-alive").is_ok(),
+            ws_client::send_text(&client_ports_b, PLUGIN_B, &handle_b, "still-alive").is_ok(),
             "A 停用后 B 仍可发送"
         );
 
@@ -954,6 +961,8 @@ fn test_ws_two_plugin_isolation() {
         plugin_b.lock().await.deactivate().expect("deactivate B");
         ws::purge_for_plugin(PLUGIN_A, &ports_a);
         ws::purge_for_plugin(PLUGIN_B, &ports_b);
+        wasmnest_ws_client_engine::engine::purge_for_plugin(PLUGIN_A);
+        wasmnest_ws_client_engine::engine::purge_for_plugin(PLUGIN_B);
         wasmnest_server_websocket::endpoint::purge_for_plugin(PLUGIN_A);
         wasmnest_server_websocket::endpoint::purge_for_plugin(PLUGIN_B);
         peer.abort();

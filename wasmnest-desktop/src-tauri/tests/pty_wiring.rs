@@ -193,7 +193,7 @@ fn quota_registration_is_wired_into_the_load_funnel() {
 #[test]
 fn host_whitelist_matches_collected_capability_modules() {
     let registry = wasmnest_host_kit::ModuleRegistry::collected();
-    let whitelist = wasmnest_desktop_lib::wasm_core::manager::runtime::host_module_whitelist();
+    let whitelist = wasmnest_desktop_lib::wasm_core::runtime::host_module_whitelist();
 
     // 宿主自报的期望必须真的进了合并结果（`expect_host_module!` 行被删/未收集 ⇒ 先红）
     for name in wasmnest_host_kit::expected_host_modules() {

@@ -191,7 +191,7 @@ fn perf_ws_terminal_output_throughput() {
 
         // ==================== 宿主服务器 + 插件装载 ====================
         let (server_handle, server_task, port) = {
-            let config = wasmnest_desktop_lib::wasm_core::system::config::AppConfig::default().network;
+            let config = wasmnest_desktop_lib::system::config::AppConfig::default().network;
             let port = ws_pick_free_port();
             let (handle, server) = wasmnest_desktop_lib::server::composition::start_http_server(port, &config)
                 .await

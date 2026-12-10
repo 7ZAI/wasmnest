@@ -682,13 +682,17 @@ async fn test_boot_activates_system_components_before_app_plugins() {
         sqlite_parts(db, storage, user_plugins_dir.clone()),
         &plugins_dir,
         &user_plugins_dir,
-        Vec::new(),
-        wasmnest_wasm_core::manager::runtime::AbiPolicy {
-            form: Some(wasmnest_desktop_lib::wasm_core::manager::runtime::FORM_COMPONENT),
+        wasmnest_desktop_lib::wasm_core::manager::host::HostAssemblyParts {
+            first_party_dirs: Vec::new(),
+            abi: wasmnest_wasm_core::runtime::AbiPolicy {
+                form: Some(wasmnest_desktop_lib::wasm_core::runtime::FORM_COMPONENT),
+            },
+            host_facts: std::sync::Arc::new(
+                wasmnest_desktop_lib::plugin::host_facts::DesktopHostFacts,
+            ),
+            platform_picker: None,
+            service_registry: None,
         },
-        std::sync::Arc::new(wasmnest_desktop_lib::plugin::host_facts::DesktopHostFacts),
-        None,
-        None,
     )
     .await;
 
@@ -806,13 +810,17 @@ async fn setup_three_layer_host(tmp_dir: &tempfile::TempDir, l2_manifest_extra: 
         sqlite_parts(db, storage, tmp_dir.path().join("plugin-dbs")),
         &plugins_dir,
         &user_plugins_dir,
-        Vec::new(),
-        wasmnest_wasm_core::manager::runtime::AbiPolicy {
-            form: Some(wasmnest_desktop_lib::wasm_core::manager::runtime::FORM_COMPONENT),
+        wasmnest_desktop_lib::wasm_core::manager::host::HostAssemblyParts {
+            first_party_dirs: Vec::new(),
+            abi: wasmnest_wasm_core::runtime::AbiPolicy {
+                form: Some(wasmnest_desktop_lib::wasm_core::runtime::FORM_COMPONENT),
+            },
+            host_facts: std::sync::Arc::new(
+                wasmnest_desktop_lib::plugin::host_facts::DesktopHostFacts,
+            ),
+            platform_picker: None,
+            service_registry: None,
         },
-        std::sync::Arc::new(wasmnest_desktop_lib::plugin::host_facts::DesktopHostFacts),
-        None,
-        None,
     )
     .await;
     host

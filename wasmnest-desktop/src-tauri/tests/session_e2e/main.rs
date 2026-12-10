@@ -22,7 +22,7 @@ use support::setup_wasm_runtime;
 // 夹具产物读取面与会话 api 清单（票 08 批次三：住宿主测试 support，不再经内核 re-export）
 use support::{sdk_fixture_artifact_bytes, session_apis};
 
-use wasmnest_desktop_lib::wasm_core::manager::runtime::LoadedWasmPlugin;
+use wasmnest_desktop_lib::wasm_core::runtime::LoadedWasmPlugin;
 use wasmnest_desktop_lib::wasm_core::runtime_util::block_on_async;
 use wasmnest_desktop_lib::wasm_core::test_support::{
     lock_auth_center_desk, plugin_db_root, session_plugin_db_guard, AuthCenterCaptureHandler, TestInstanceDispatcher,

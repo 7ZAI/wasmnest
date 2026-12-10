@@ -122,7 +122,7 @@ pub fn session_apis() -> Vec<String> {
 /// 供共享产物激活期 `platform()` 探测与 `config_get` 用例使用。
 pub fn setup_wasm_runtime() -> (WasmRuntime, Arc<WasmHostContext>) {
     let (runtime, ctx) = wasmnest_desktop_lib::wasm_core::test_support::setup_wasm_runtime_with_parts(
-        wasmnest_desktop_lib::wasm_core::manager::runtime::EngineSetup::new(
+        wasmnest_desktop_lib::wasm_core::runtime::EngineSetup::new(
             wasmnest_desktop_lib::wasm_core::config::CoreConfig::default(),
         ),
         sqlite_storage_parts(),
@@ -171,11 +171,11 @@ pub use wasmnest_desktop_lib::wasm_core::config::CallModel;
 pub use wasmnest_desktop_lib::wasm_core::host_api::context::WasmHostContext;
 pub use wasmnest_desktop_lib::wasm_core::manager::host::PluginHost;
 pub use wasmnest_desktop_lib::wasm_core::manager::host::{GuestOp, GuestReply};
-pub use wasmnest_desktop_lib::wasm_core::manager::runtime::{LoadedWasmPlugin, WasmRuntime};
+pub use wasmnest_desktop_lib::wasm_core::runtime::{LoadedWasmPlugin, WasmRuntime};
 pub use wasmnest_desktop_lib::wasm_core::manager::types::{LoadedPlugin, PluginSource};
 pub use wasmnest_desktop_lib::wasm_core::manifest::{PluginKind, PluginManifest, PluginState, PluginType};
 pub use wasmnest_desktop_lib::wasm_core::storage::PluginStorage;
-pub use wasmnest_desktop_lib::wasm_core::system::config::AppConfig;
+pub use wasmnest_desktop_lib::system::config::AppConfig;
 
 /// 随包内置插件目录（与 pty_session_chain 的 `bundled_plugins_dir` 同规则）
 pub fn bundled_plugins_dir() -> PathBuf {
@@ -205,9 +205,9 @@ pub async fn setup_host() -> Arc<PluginHost> {
     // AppConfig 初始化（与 wasm-core 测试同策略；重复 init 幂等）
     static CONFIG_INIT: std::sync::Once = std::sync::Once::new();
     CONFIG_INIT.call_once(|| {
-        let mut config = wasmnest_desktop_lib::wasm_core::system::config::AppConfig::default();
+        let mut config = wasmnest_desktop_lib::system::config::AppConfig::default();
         config.network.port = 8765;
-        wasmnest_desktop_lib::wasm_core::system::config::AppConfig::init(config);
+        wasmnest_desktop_lib::system::config::AppConfig::init(config);
     });
 
     let db = Arc::new(std::sync::Mutex::new(
@@ -239,13 +239,17 @@ pub async fn setup_host() -> Arc<PluginHost> {
         parts,
         &plugins_dir,
         &user_plugins_dir,
-        Vec::new(),
-        wasmnest_wasm_core::manager::runtime::AbiPolicy {
-            form: Some(wasmnest_desktop_lib::wasm_core::manager::runtime::FORM_COMPONENT),
+        wasmnest_desktop_lib::wasm_core::manager::host::HostAssemblyParts {
+            first_party_dirs: Vec::new(),
+            abi: wasmnest_wasm_core::runtime::AbiPolicy {
+                form: Some(wasmnest_desktop_lib::wasm_core::runtime::FORM_COMPONENT),
+            },
+            host_facts: std::sync::Arc::new(
+                wasmnest_desktop_lib::plugin::host_facts::DesktopHostFacts,
+            ),
+            platform_picker: None,
+            service_registry: None,
         },
-        std::sync::Arc::new(wasmnest_desktop_lib::plugin::host_facts::DesktopHostFacts),
-        None,
-        None,
     )
     .await;
 

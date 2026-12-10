@@ -63,7 +63,7 @@ fn test_session_control_endpoint_direct_roundtrip() {
 
         // ==================== 宿主服务器 + 插件装载 ====================
         let (server_handle, server_task, port) = {
-            let config = wasmnest_desktop_lib::wasm_core::system::config::AppConfig::default().network;
+            let config = wasmnest_desktop_lib::system::config::AppConfig::default().network;
             let port = ws_pick_free_port();
             let (handle, server) = wasmnest_desktop_lib::server::composition::start_http_server(port, &config)
                 .await
@@ -423,7 +423,7 @@ fn test_terminal_stream_endpoint_closed_loop() {
 
         // ==================== 宿主服务器 + 插件装载 ====================
         let (server_handle, server_task, port) = {
-            let config = wasmnest_desktop_lib::wasm_core::system::config::AppConfig::default().network;
+            let config = wasmnest_desktop_lib::system::config::AppConfig::default().network;
             let port = ws_pick_free_port();
             let (handle, server) = wasmnest_desktop_lib::server::composition::start_http_server(port, &config)
                 .await
@@ -746,7 +746,7 @@ fn test_ws_device_events_and_auth_records_closed_loop() {
 
         // ==================== 宿主服务器 + 插件装载 ====================
         let (server_handle, server_task, port) = {
-            let config = wasmnest_desktop_lib::wasm_core::system::config::AppConfig::default().network;
+            let config = wasmnest_desktop_lib::system::config::AppConfig::default().network;
             let port = ws_pick_free_port();
             let (handle, server) = wasmnest_desktop_lib::server::composition::start_http_server(port, &config)
                 .await

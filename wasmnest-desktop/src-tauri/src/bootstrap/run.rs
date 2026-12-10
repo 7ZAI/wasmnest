@@ -847,23 +847,25 @@ fn assemble_plugin_host(assembly: HostAssembly) {
                 storage_parts,
                 &plugins_dir,
                 &user_plugins_dir,
-                first_party_dirs,
-                // 桌面 ABI 规格（端事实由宿主注入：wasm-core 零端 ABI 知识，
-                // 版本上限 + abi-form 要求来自桌面 SDK 组装后的契约）
-                wasm_core::manager::runtime::AbiPolicy {
-                    form: Some(wasm_core::manager::runtime::FORM_COMPONENT),
+                wasm_core::HostAssemblyParts {
+                    first_party_dirs,
+                    // 桌面 ABI 规格（端事实由宿主注入：wasm-core 零端 ABI 知识，
+                    // 版本上限 + abi-form 要求来自桌面 SDK 组装后的契约）
+                    abi: wasm_core::runtime::AbiPolicy {
+                        form: Some(wasm_core::runtime::FORM_COMPONENT),
+                    },
+                    // 桌面端事实（平台标识 / 入站服务器端口；单形态收口后从 wasm-core
+                    // 迁出的端差异实现——file-transfer 在激活期经 platform() 探测端值）
+                    host_facts: std::sync::Arc::new(crate::plugin::host_facts::DesktopHostFacts),
+                    // 桌面平台选择器（host-platform.pick-* 的桌面对话框实现；同样从
+                    // 内核迁出的端差异——移动侧是 SAF 端口，经 EnginePortsPlatformPicker
+                    // 在 `new_with_ports` 装配）
+                    platform_picker: Some(std::sync::Arc::new(
+                        crate::plugin::platform_picker::DesktopPlatformPicker::new((*app_handle_arc).clone()),
+                    )),
+                    // 应用作用域服务注册表：new 内基础服务 / 内部业务激活期即可 acquire
+                    service_registry: Some(service_registry.clone()),
                 },
-                // 桌面端事实（平台标识 / 入站服务器端口；单形态收口后从 wasm-core
-                // 迁出的端差异实现——file-transfer 在激活期经 platform() 探测端值）
-                std::sync::Arc::new(crate::plugin::host_facts::DesktopHostFacts),
-                // 桌面平台选择器（host-platform.pick-* 的桌面对话框实现；同样从
-                // 内核迁出的端差异——移动侧是 SAF 端口，经 EnginePortsPlatformPicker
-                // 在 `new_with_ports` 装配）
-                Some(std::sync::Arc::new(
-                    crate::plugin::platform_picker::DesktopPlatformPicker::new((*app_handle_arc).clone()),
-                )),
-                // 应用作用域服务注册表：new 内基础服务 / 内部业务激活期即可 acquire
-                Some(service_registry.clone()),
             )
             .await;
 

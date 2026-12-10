@@ -61,7 +61,8 @@ fn boot_assembles_and_injects_service_registry_before_plugin_host() {
         "L3 自启在注册表注入之后（apply_autostart 不得提前）"
     );
 
-    // new 的末参必须是注入的注册表（Some(service_registry.clone())）
+    // 装配输入里必须带注入的注册表（`HostAssemblyParts.service_registry =
+    // Some(service_registry.clone())`）
     // 按字符边界截取片段：源码含中文注释，固定字节窗口可能落在多字节字符中间
     let mut new_end = (plugin_host + 1600).min(lib.len());
     while !lib.is_char_boundary(new_end) {

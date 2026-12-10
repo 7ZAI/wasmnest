@@ -3,9 +3,8 @@
 //! `constants` / `error` / `error_boundary` 是迁移后的路径 shim（真源在
 //! `wasmnest-base`）；保留 `crate::system::*` 让宿主其余引用零改动。
 //!
-//! **整核抽出**：`config`（AppConfig，引擎级配置）、`opener`（文件定位）已迁入
-//! `wasmnest-wasm-core` crate（`process` 垫片已随无消费者退役，2026-10-10，真源
-//! `wasmnest-base::process` 由
+//! **整核抽出**：`opener`（文件定位）已迁入 `wasmnest-wasm-core` crate
+//! （`process` 垫片已随无消费者退役，2026-10-10，真源 `wasmnest-base::process` 由
 //! `system/wsl.rs` 与 pty-engine 直连）；本文件保留 `crate::system::*` 路径
 //! （`pub use` 垫片）。
 //! 组合根（`app_context`）与 lib 侧 shim（`constants` / `error` /
@@ -34,8 +33,9 @@ pub mod wsl;
 // 白名单仍由内核纯函数提供，本模块原样再导出，维持既有 `crate::system::opener::*` 路径。
 pub mod opener;
 
-// 引擎级配置：经垫片保留 `crate::system::config::*` 路径
-pub use wasmnest_wasm_core::system::config;
+// 应用配置（properties 文件 + UI 偏好 / PTY 引擎 / 日志级别）：只有本端消费
+// （移动宿主自持 JSON 形态的另一份），自 wasm-core 下沉到本模块
+pub mod config;
 
 pub use app_context::AppContext;
 pub use config::AppConfig;
