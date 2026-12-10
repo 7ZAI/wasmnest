@@ -221,6 +221,15 @@
            看起来像 disabled 按钮，反而弱化了危险性）；没有可停止对象时按钮回中性灰 -->
       <div class="px-4 pt-3 flex flex-col gap-2.5">
         <button
+          v-if="canReload"
+          type="button"
+          class="w-full rounded-[10px] border border-[var(--mobile-border)] px-4 py-3 shell-type-label text-[var(--mobile-text-primary)] transition-colors duration-200 active:bg-[var(--mobile-group-row-active)] min-h-[var(--mobile-touch-target-min)] disabled:opacity-40 disabled:cursor-not-allowed"
+          :disabled="reloadBusy"
+          @click="handleReload"
+        >
+          {{ reloadBusy ? t('shell.detail.reloading') : t('shell.detail.reload') }}
+        </button>
+        <button
           type="button"
           class="w-full rounded-[10px] border border-[var(--mobile-error)] px-4 py-3 shell-type-label text-[var(--mobile-error)] transition-colors duration-200 active:bg-[var(--mobile-error-muted)] min-h-[var(--mobile-touch-target-min)] disabled:opacity-40 disabled:cursor-not-allowed disabled:border-[var(--mobile-border)] disabled:text-[var(--mobile-text-disabled)] disabled:active:bg-transparent"
           :disabled="!canStop"
@@ -310,6 +319,8 @@ import { useToast } from '../../composables/useToast'
 import { useAppUpdates, type AppUpdateState } from '../../composables/useAppUpdates'
 import { useShellApps } from '../../composables/useShellApps'
 import { useShellNavigation } from '../../composables/useShellNavigation'
+import { reloadWasmPlugin } from '../../../plugin/commands'
+import { showUserError } from '@/utils/userError'
 import { groupPermissions, permissionDescKey, permissionTitleKey } from '../../permissions'
 import { formatBytes, isServiceKind } from '../../utils'
 import ShellAppIcon from '../ShellAppIcon.vue'
@@ -352,6 +363,9 @@ const canAutostart = computed(
 const canStop = computed(
   () => app.value?.state === 'running' || app.value?.state === 'error',
 )
+/** 重新加载只对运行中应用开放（停止 / 待审批态没有可重建的运行实例） */
+const canReload = computed(() => app.value?.state === 'running')
+const reloadBusy = ref(false)
 const autostart = ref(false)
 const autostartBusy = ref(false)
 
@@ -505,6 +519,33 @@ async function handleStopConfirm(): Promise<void> {
   confirmStop.value = false
   if (!appId.value) return
   await stop(appId.value)
+}
+
+/**
+ * 重新加载运行中的应用：前端运行面与后端实例一起重建。
+ *
+ * 顺序固定：`stop`（前端拆解 + 后端停用）→ `reload_wasm_plugin`（后端扫描 +
+ * 激活）→ `launch`（前端模块加载与扩展点重注册）。只调后端命令会让前端
+ * 继续持有旧实例，运行面不会更新。
+ */
+async function handleReload(): Promise<void> {
+  if (!app.value || reloadBusy.value) return
+  const id = app.value.id
+  reloadBusy.value = true
+  actionError.value = null
+  try {
+    await stop(id)
+    await reloadWasmPlugin(id)
+    const started = await launch(id)
+    await refresh()
+    if (started) toast.success(t('shell.detail.reloadSuccess'))
+    else toast.error(t('shell.detail.reloadFailed'))
+  } catch (e) {
+    showUserError(e)
+    toast.error(t('shell.detail.reloadFailed'))
+  } finally {
+    reloadBusy.value = false
+  }
 }
 
 /**

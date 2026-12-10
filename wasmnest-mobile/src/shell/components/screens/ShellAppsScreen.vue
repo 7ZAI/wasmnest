@@ -126,9 +126,49 @@
             </span>
 
           </button>
+          <button
+            type="button"
+            class="flex items-center gap-3 w-full px-3 py-3 text-left transition-colors duration-200 active:bg-[var(--mobile-group-row-active)] min-h-[var(--mobile-touch-target-min)] border-t border-[var(--mobile-border)]"
+            :disabled="installing"
+            @click="openRemoteInstall"
+          >
+            <svg class="flex-shrink-0" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" :style="{ color: 'var(--mobile-text-secondary)' }">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M3.6 9h16.8M3.6 15h16.8" />
+              <path d="M12 3a15 15 0 010 18a15 15 0 010-18z" />
+            </svg>
+            <span class="flex-1 shell-type-label text-[var(--mobile-text-primary)]">
+              {{ t('shell.apps.installRemote') }}
+            </span>
+          </button>
         </ShellGroupCard>
       </div>
     </div>
+
+    <!-- 从 URL 安装：先下载到临时目录（出站过 egress 闸门）→ 预读 → 恢复询问 → 安装 -->
+    <ConfirmDialog
+      :model-value="urlPromptOpen"
+      :title="t('shell.apps.installRemoteTitle')"
+      :message="t('shell.apps.installRemoteHint')"
+      :confirm-text="t('shell.apps.installRemoteConfirm')"
+      :cancel-text="t('shell.common.cancel')"
+      @update:model-value="onUrlPromptToggle"
+      @confirm="handleInstallFromUrl"
+    >
+      <input
+        v-model="installUrl"
+        type="url"
+        inputmode="url"
+        autocapitalize="off"
+        autocomplete="off"
+        spellcheck="false"
+        :placeholder="t('shell.apps.installRemotePlaceholder')"
+        class="mt-1 w-full rounded-[10px] border border-[var(--mobile-border)] bg-[var(--mobile-input-bg)] px-3 py-2.5 shell-type-body text-[var(--mobile-text-primary)] placeholder:text-[var(--mobile-text-muted)] focus:border-[var(--mobile-accent)] focus:outline-none"
+      />
+      <p v-if="urlError" class="mt-2 shell-type-caption text-[var(--mobile-error)]">
+        {{ urlError }}
+      </p>
+    </ConfirmDialog>
 
     <!-- 安装中：阻断式 loading 弹窗（恢复询问期间让位，避免两层弹窗叠压） -->
     <LoadingDialog :visible="installLoadingVisible" :message="t('shell.apps.installing')" />
@@ -171,6 +211,7 @@ import { logger } from '@/utils/frontendLogger'
 import { showUserError } from '@/utils/userError'
 import { useShellApps } from '../../composables/useShellApps'
 import { useShellNavigation } from '../../composables/useShellNavigation'
+import { pluginDownloadPackage, pluginInstallFromFile } from '../../../plugin/commands'
 import type { ShellApp } from '../../types'
 import { formatBytes, isServiceKind } from '../../utils'
 import ShellAppIcon from '../ShellAppIcon.vue'
@@ -315,6 +356,70 @@ async function handleInstall(): Promise<void> {
     // 安装失败统一由错误消费层弹友好文案（ADR 0030：技术详情只进日志），
     // 不再把后端错误原文拼进 toast。
     logger.error('[Shell] install action failed', e)
+    showUserError(e)
+  } finally {
+    installing.value = false
+    hideInstallLoading()
+  }
+}
+
+// ==================== 从 URL 安装 ====================
+
+const urlPromptOpen = ref(false)
+const installUrl = ref('')
+const urlError = ref('')
+
+function openRemoteInstall(): void {
+  urlError.value = ''
+  installUrl.value = ''
+  urlPromptOpen.value = true
+}
+
+function onUrlPromptToggle(open: boolean): void {
+  urlPromptOpen.value = open
+  if (!open) urlError.value = ''
+}
+
+/** 只认 http/https（明显写错在此拦下）；实际出站仍过宿主 egress 闸门 */
+function validRemoteUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+  } catch (e) {
+    logger.warn('[Shell] invalid remote install URL', e)
+    return false
+  }
+}
+
+/**
+ * 远程安装两相链：下载到临时目录（出站过 egress）→ 预读 → 旧数据恢复询问 → 安装。
+ *
+ * 下载产物 `peek.path` 才是安装入口（远程包不经过系统选择器，不存在 content URI
+ * 中转问题）；恢复口径与本地安装完全一致（fresh install 且留有旧数据才询问）。
+ */
+async function handleInstallFromUrl(): Promise<void> {
+  const url = installUrl.value.trim()
+  if (!url || !validRemoteUrl(url)) {
+    urlError.value = t('shell.apps.installRemoteInvalid')
+    return
+  }
+  urlPromptOpen.value = false
+  installing.value = true
+  revealInstallLoading()
+  try {
+    const peek = await pluginDownloadPackage(url)
+    let restore = false
+    if (!peek.installed && peek.hasRetainedData) {
+      const decision = await decideRestore({ pluginId: peek.pluginId })
+      if (decision === null) return
+      restore = decision === true
+    }
+    await pluginInstallFromFile(peek.path, false, restore)
+    installUrl.value = ''
+    toast.success(t('shell.apps.installSuccess'))
+    await refresh()
+  } catch (e) {
+    logger.error('[Shell] remote install failed', e)
     showUserError(e)
   } finally {
     installing.value = false

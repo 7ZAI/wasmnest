@@ -220,6 +220,17 @@ export async function pluginInstallFromFile(
   return await invoke('plugin_install_from_file', { path, credential, upgrade, restoreData })
 }
 
+/**
+ * 重新加载运行中的 WASM 应用（热重载；宿主面凭证）
+ *
+ * 后端链路 = 停用 → 重新扫描 → 激活。前端运行面由调用方先经数据源 `stop`
+ * 拆解、再用 `launch` 重装（后端命令只回收 Rust 侧实例）。
+ */
+export async function reloadWasmPlugin(pluginId: string): Promise<void> {
+  const credential = await ensureHostCredential()
+  await invoke<void>('reload_wasm_plugin', { pluginId, credential })
+}
+
 /** 卸载应用（L3；宿主拒绝系统服务）。`keepData` 缺省 = 删除应用数据 */
 export async function pluginUninstall(pluginId: string, keepData = false): Promise<void> {
   const credential = await ensureHostCredential()
