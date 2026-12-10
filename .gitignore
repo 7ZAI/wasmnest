@@ -198,3 +198,6 @@ docs/diagrams/*.browser-check.json
 
 # 会话临时 scratch（不入库）
 .scratch/
+# CodeArts / 安全扫描工具会话产物（不入库）
+.box-agent/
+.security/
