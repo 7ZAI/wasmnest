@@ -365,6 +365,71 @@ async fn seed_user_plugin(
     );
 }
 
+/// 旧自动批准标记已置位时，旧审批哈希仍必须迁移（升级回归）
+#[tokio::test]
+async fn legacy_approval_hash_migrates_after_old_marker_is_set() {
+    let (manager, tmp) = setup_manager().await;
+    let pid = "com.wasmnest.test.mgr-hash-migrate";
+    let ext_dir = tmp.path().join("plugins").join(pid);
+    std::fs::create_dir_all(&ext_dir).expect("create plugin dir");
+    std::fs::write(ext_dir.join("plugin.json"), r#"{"id":"x"}"#).expect("write manifest");
+    std::fs::write(ext_dir.join("plugin.db"), "sqlite-bytes").expect("write plugin db");
+    seed_user_plugin(
+        &manager,
+        pid,
+        &ext_dir,
+        vec!["fs:read".to_string()],
+        crate::plugin::types::PluginType::Full,
+    )
+    .await;
+    manager
+        .settings
+        .set(format!("{}{}", PLUGIN_ENABLED_KEY_PREFIX, pid), "true".to_string())
+        .await
+        .expect("enable plugin");
+    // 模拟旧版本已完成存量自动批准：旧标记置位不得阻断哈希迁移
+    crate::plugin::approval::set_migration_done(manager.storage.as_ref())
+        .await
+        .expect("set old migration marker");
+
+    let legacy = crate::plugin::approval::compute_dir_hash_legacy(&ext_dir).expect("legacy hash");
+    let approved_at = "2020-01-01T00:00:00+00:00";
+    let approvals = serde_json::json!({
+        pid: {
+            "approved_permissions": ["fs:read"],
+            "content_hash": legacy,
+            "version": "0.1.0",
+            "approved_at": approved_at,
+        }
+    });
+    manager
+        .storage
+        .set("__system__", crate::plugin::approval::APPROVAL_STORAGE_KEY, approvals)
+        .await
+        .expect("seed legacy approval");
+
+    manager.auto_approve_legacy(&[pid.to_string()]).await;
+
+    let migrated = manager
+        .approvals
+        .get(pid)
+        .await
+        .expect("read approval")
+        .expect("approval kept");
+    assert_eq!(
+        migrated.content_hash,
+        crate::plugin::approval::compute_dir_hash(&ext_dir).expect("canonical hash"),
+        "旧哈希必须迁移为新算法"
+    );
+    assert_eq!(migrated.approved_at, approved_at, "迁移不得刷新批准时间");
+    assert!(
+        crate::plugin::approval::hash_migration_done(manager.storage.as_ref())
+            .await
+            .expect("read hash migration marker"),
+        "迁移成功后新标记必须置位"
+    );
+}
+
 #[tokio::test]
 async fn test_init_wasm_runtime_without_app_handle_errors() {
     // app_handle=None 时公共入口（读 AOT cache 目录）必须快速失败，

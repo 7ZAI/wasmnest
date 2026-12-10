@@ -316,8 +316,14 @@ impl PluginManager {
     /// 一次性语义由持久化 migration_done 标记保证：HashMismatch 撤销批准后
     /// 不会重新武装（篡改文件 → 重启不得静默重新批准），必须人工审批。
     /// 哈希计算走 spawn_blocking（插件目录读取不进 async 事件循环）。
-    async fn auto_approve_legacy(&self, plugin_ids: &[String]) {
-        let done = match self.approvals.migration_done().await {
+    pub(super) async fn auto_approve_legacy(&self, plugin_ids: &[String]) {
+        // 先执行哈希算法迁移：它与存量自动批准标记解耦——旧版已置位
+        // `plugin_approval_migration` 的设备也必须迁移旧哈希，否则新算法校验
+        // 会把历史审批全部判成 HashMismatch。
+        if let Err(e) = self.migrate_legacy_approval_hashes(plugin_ids).await {
+            tracing::warn!(error = %e, "Failed to migrate legacy approval hashes");
+        }
+        let done = match crate::plugin::approval::migration_done(self.storage.as_ref()).await {
             Ok(done) => done,
             Err(e) => {
                 tracing::warn!(
@@ -346,14 +352,6 @@ impl PluginManager {
             if !enabled {
                 continue;
             }
-            match self.approvals.get(id).await {
-                Ok(Some(_)) => continue,
-                Ok(None) => {}
-                Err(e) => {
-                    tracing::warn!(plugin_id = %id, error = %e, "Failed to read approval");
-                    continue;
-                }
-            }
 
             let (extension_path, version, requested) = {
                 let plugins = self.plugins.read().await;
@@ -366,6 +364,17 @@ impl PluginManager {
                     None => continue,
                 }
             };
+
+            // 已有审批记录：哈希迁移已在前面独立完成，这里只需跳过自动批准
+            match self.approvals.get(id).await {
+                Ok(Some(_)) => continue,
+                Ok(None) => {}
+                Err(e) => {
+                    tracing::warn!(plugin_id = %id, error = %e, "Failed to read approval");
+                    continue;
+                }
+            }
+
             let hash = {
                 let ext = extension_path.clone();
                 tokio::task::spawn_blocking(move || compute_dir_hash(std::path::Path::new(&ext)))
@@ -397,8 +406,103 @@ impl PluginManager {
         }
 
         // 无论是否有插件被批准，一次性标记置位
-        if let Err(e) = self.approvals.set_migration_done().await {
+        if let Err(e) = crate::plugin::approval::set_migration_done(self.storage.as_ref()).await {
             tracing::warn!(error = %e, "Failed to persist approval migration flag");
+        }
+    }
+
+    /// 一次性把历史审批记录从旧哈希算法迁移到能力仓新算法
+    ///
+    /// 与存量自动批准标记解耦：旧版本已经把自动批准标记置位，迁移仍必须执行。
+    /// 全部记录处理成功后才置位新标记；失败保留标记未置位，下次启动重试。
+    async fn migrate_legacy_approval_hashes(&self, plugin_ids: &[String]) -> crate::Result<()> {
+        if crate::plugin::approval::hash_migration_done(self.storage.as_ref()).await? {
+            return Ok(());
+        }
+        let approvals = self.approvals.load_all().await?;
+        let mut all_ok = true;
+        for id in plugin_ids {
+            let Some(approval) = approvals.get(id) else {
+                continue;
+            };
+            let extension_path = {
+                let plugins = self.plugins.read().await;
+                match plugins.get(id) {
+                    Some(p) => p.extension_path.clone(),
+                    None => continue,
+                }
+            };
+            if !self.migrate_legacy_approval_hash(id, &extension_path, approval).await {
+                all_ok = false;
+            }
+        }
+        if all_ok {
+            crate::plugin::approval::set_hash_migration_done(self.storage.as_ref()).await?;
+            tracing::info!(plugins = approvals.len(), "Legacy approval hash migration completed");
+        }
+        Ok(())
+    }
+
+    /// 存量审批哈希迁移：旧算法 → 能力仓新算法
+    ///
+    /// 只改写 `content_hash`，权限集 / 版本 / 批准时间保持不变。识别依据是
+    /// 「记录哈希 == 旧算法哈希」；新旧恰好相同（目录里没有 `plugin.db`、字段
+    /// 内容不含 NUL）时不动，避免无意义写库。返回 `false` = 本次迁移失败，
+    /// 调用方不置位完成标记，下次启动重试。
+    async fn migrate_legacy_approval_hash(
+        &self,
+        plugin_id: &str,
+        extension_path: &str,
+        approval: &crate::plugin::approval::PluginApproval,
+    ) -> bool {
+        let ext = extension_path.to_string();
+        let hashes = tokio::task::spawn_blocking(move || {
+            let dir = std::path::Path::new(&ext);
+            (
+                crate::plugin::approval::compute_dir_hash_legacy(dir),
+                compute_dir_hash(dir),
+            )
+        })
+        .await;
+        let (legacy, current) = match hashes {
+            Ok((Ok(legacy), Ok(current))) => (legacy, current),
+            Ok((Err(e), _)) | Ok((_, Err(e))) => {
+                tracing::warn!(
+                    plugin_id = %plugin_id,
+                    error = %e,
+                    "Failed to hash plugin dir for approval migration"
+                );
+                return false;
+            }
+            Err(e) => {
+                tracing::warn!(
+                    plugin_id = %plugin_id,
+                    error = %e,
+                    "Approval migration hash task failed"
+                );
+                return false;
+            }
+        };
+        if approval.content_hash != legacy || legacy == current {
+            return true;
+        }
+        match self.approvals.migrate_hash(plugin_id, &current).await {
+            Ok(true) => {
+                tracing::info!(
+                    plugin_id = %plugin_id,
+                    "Migrated legacy approval hash to canonical algorithm"
+                );
+                true
+            }
+            Ok(false) => true,
+            Err(e) => {
+                tracing::warn!(
+                    plugin_id = %plugin_id,
+                    error = %e,
+                    "Failed to migrate legacy approval hash"
+                );
+                false
+            }
         }
     }
 
