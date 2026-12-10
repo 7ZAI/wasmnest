@@ -107,6 +107,10 @@ const SCANNED_CRATES: &[&str] = &[
     // 插件安装包读取/展开共享实现（T14：zip 格式安全 / 条目与体积上限 / 显性错误），
     // 双端宿主共用一份，纯机制零产品语义；新建即入扫描面。
     "wasmnest-plugin-archive",
+    // 应用更新判定的共享纯逻辑（自 wasm-core `app_update.rs` 下沉）：更新源自证 /
+    // Release 挑选 / 元数据校验 / 下载参数自证 + 官方应用仓常量（仓库坐标，非插件
+    // id）。生产代码零产品插件 id，新建即入扫描面钉住这一点。
+    "wasmnest-app-update",
 ];
 
 /// 已知的、暂未纳入扫描的 `wasmnest-*` crate（各有明确在办票据）

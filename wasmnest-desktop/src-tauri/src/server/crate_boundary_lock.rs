@@ -107,6 +107,9 @@ const ALLOWED_DOWNWARD_EDGES: &[(&str, &[&str])] = &[
     // 2026-11-08：crypto-engine 自带 `CryptoError`，不再向上取 base 的
     // `AppError`（中性算法原语不背宿主错误信封）——它是本表里唯一零内部依赖的引擎域。
     ("wasmnest-crypto-engine", &[]),
+    // 应用更新判定的共享纯逻辑（自 wasm-core `app_update.rs` 下沉）：零内部依赖、
+    // 错误类型归本域——与 crypto-engine 同款「不背宿主错误信封」的叶子。
+    ("wasmnest-app-update", &[]),
     // 链路加密宿主域：向下取共享地基 + 算法原语；协议字节面不在登记表内。
     (
         "wasmnest-server-link-crypto",
@@ -148,6 +151,8 @@ const ALLOWED_DOWNWARD_EDGES: &[(&str, &[&str])] = &[
         &[
             "wasmnest-base",
             "wasmnest-host-kit",
+            // 应用更新判定叶子（manifest `update` 段类型 + 装载期两条判定）
+            "wasmnest-app-update",
             "wasmnest-server-websocket",
             "wasmnest-server-peer-net",
             "wasmnest-server-http",

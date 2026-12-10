@@ -3,7 +3,7 @@
 //! 数据源由应用 manifest 的 `update` 段声明（缺省 = 官方应用仓
 //! `7ZAI/wasmnest-apps`，tag `<slug>-v<X.Y.Z>`，资产
 //! `<slug>-mobile-v<X.Y.Z>.zip` + 同名 `.json` 元数据）。纯判定住在能力仓
-//! `wasmnest_wasm_core::app_update`，与桌面宿主共用；本模块只做
+//! `wasmnest-app-update` crate，与桌面宿主共用；本模块只做
 //! 「取 manifest → 发 HTTP → 落盘校验」。
 //!
 //! 命令面分两类：
@@ -28,7 +28,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use tauri::State;
 use tokio::io::AsyncWriteExt;
-use wasmnest_wasm_core::app_update::{
+use wasmnest_app_update::{
     asset_named, parse_version, pick_latest_release, resolve_update_source, validate_download_args,
     validate_release_metadata, AppUpdateSource, CompatInfo,
 };
@@ -89,13 +89,26 @@ fn require_host_surface(
         .map_err(|_| crate::AppError::Plugin(format!("{command} must be requested by the host frontend")))
 }
 
+/// 把应用更新判定的错误映射回宿主错误信封（分类与文案不变）
+///
+/// 判定 crate 零内部依赖、不背宿主信封，映射是消费方边界的责任。
+fn app_update_error(err: wasmnest_app_update::AppUpdateError) -> crate::AppError {
+    match err {
+        wasmnest_app_update::AppUpdateError::Plugin(msg) => crate::AppError::Plugin(msg),
+        wasmnest_app_update::AppUpdateError::Internal(msg) => crate::AppError::Internal(msg),
+        wasmnest_app_update::AppUpdateError::InvalidInput(msg) => crate::AppError::InvalidInput(msg),
+    }
+}
+
 fn update_source_of(plugin: &MobilePluginInfo) -> Result<AppUpdateSource> {
-    resolve_update_source(plugin.update.as_ref(), &plugin.id)?.ok_or_else(|| {
-        crate::AppError::Plugin(format!(
-            "Plugin '{}' does not declare an update source (manifest `update`); cannot check for updates",
-            plugin.id
-        ))
-    })
+    resolve_update_source(plugin.update.as_ref(), &plugin.id)
+        .map_err(app_update_error)?
+        .ok_or_else(|| {
+            crate::AppError::Plugin(format!(
+                "Plugin '{}' does not declare an update source (manifest `update`); cannot check for updates",
+                plugin.id
+            ))
+        })
 }
 
 /// 更新链路唯一出站客户端
@@ -228,13 +241,15 @@ async fn fetch_update_info(
     let body = fetch_text(&client, &source.releases_api_url(), "check app update").await?;
     let releases: serde_json::Value = serde_json::from_str(&body)
         .map_err(|e| crate::AppError::Internal(format!("check app update: bad JSON: {e}")))?;
-    let picked = pick_latest_release(&releases, source)?;
+    let picked = pick_latest_release(&releases, source).map_err(app_update_error)?;
     let version = picked.version.to_string();
-    let meta_asset = asset_named(&picked.assets, &source.metadata_asset_name(END, &version))?;
+    let meta_asset =
+        asset_named(&picked.assets, &source.metadata_asset_name(END, &version)).map_err(app_update_error)?;
     let meta_body = fetch_text(&client, &meta_asset.url, "check app update").await?;
     let meta: serde_json::Value = serde_json::from_str(&meta_body)
         .map_err(|e| crate::AppError::Internal(format!("check app update: bad metadata JSON: {e}")))?;
-    let (zip_asset, sha256, bytes, compat) = validate_release_metadata(&meta, plugin_id, END, &version, source)?;
+    let (zip_asset, sha256, bytes, compat) =
+        validate_release_metadata(&meta, plugin_id, END, &version, source).map_err(app_update_error)?;
     let compat_reason = evaluate_compat(compat.as_ref());
     let info = AppUpdateInfo {
         plugin_id: plugin_id.to_string(),
@@ -374,7 +389,7 @@ pub async fn plugin_download_update(
         .await
         .ok_or_else(|| crate::AppError::Plugin(format!("Plugin not found: {plugin_id}")))?;
     let source = update_source_of(&plugin)?;
-    let (_tag, version) = validate_download_args(&source, END, &tag, &zip_asset, &sha256)?;
+    let (_tag, version) = validate_download_args(&source, END, &tag, &zip_asset, &sha256).map_err(app_update_error)?;
     let url = source.release_download_url(&tag, &zip_asset);
     let dest = std::env::temp_dir()
         .join("wasmnest-plugin-updates")
