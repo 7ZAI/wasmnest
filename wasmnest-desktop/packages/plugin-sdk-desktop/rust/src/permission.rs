@@ -38,6 +38,15 @@ pub const PERMISSION_UI_PAGE_TOOLBAR: &str = "ui:pageToolbar";
 /// 设置分组贡献（纯前端贡献面，无 WASM 宿主函数对应）：`ui.registerSettingsSection`
 pub const PERMISSION_UI_SETTINGS: &str = "ui:settings";
 pub const PERMISSION_UI_INPUT: &str = "ui:input";
+/// 移动端动态路由：注册 / 跳转插件路由页（移动宿主 `addRoute` / `removeRoute`）
+///
+/// **移动端专属词汇**：桌面宿主没有对应 API；本常量进入桌面词表只为与
+/// 双端并集真源一致，桌面侧是惰性位（无门禁、无前端方法）。
+pub const PERMISSION_UI_ROUTE: &str = "ui:route";
+/// 移动端返回键接管（移动宿主 `ui.onBackPressed`）
+///
+/// **移动端专属词汇**：桌面无对应 API，同 [`PERMISSION_UI_ROUTE`] 口径。
+pub const PERMISSION_UI_BACK: &str = "ui:back";
 /// 文件处理器贡献（纯前端贡献面）：`ui.registerFileHandler`
 pub const PERMISSION_UI_FILE_HANDLER: &str = "ui:fileHandler";
 pub const PERMISSION_NETWORK_HTTP: &str = "network:http";
@@ -66,6 +75,12 @@ pub const PERMISSION_FS_WRITE: &str = "fs:write";
 /// 声明即信任「本插件会调起系统文件选择器」这一行为面；不代表任意路径读写
 /// （那仍是 `fs:read` / `fs:write` 的门）。
 pub const PERMISSION_FS_PICK: &str = "fs:pick";
+/// 用系统查看器打开本地文件 / 定位文件（移动宿主 `system.openFile` /
+/// `system.revealInDir`）
+///
+/// **移动端专属词汇**：桌面无对应 API；本常量进桌面词表只为双端并集一致，
+/// 桌面侧是惰性位。
+pub const PERMISSION_SYSTEM_OPEN: &str = "system:open";
 pub const PERMISSION_BROADCAST: &str = "broadcast";
 /// 定时器：注册宿主周期回调（到点调用插件 command，见 ADR 0003）
 pub const PERMISSION_TIMER: &str = "timer:schedule";
@@ -230,6 +245,8 @@ pub const PERMISSION_VOCABULARY: &[(&str, &str)] = &[
     ),
     (stringify!(PERMISSION_UI_SETTINGS), PERMISSION_UI_SETTINGS),
     (stringify!(PERMISSION_UI_INPUT), PERMISSION_UI_INPUT),
+    (stringify!(PERMISSION_UI_ROUTE), PERMISSION_UI_ROUTE),
+    (stringify!(PERMISSION_UI_BACK), PERMISSION_UI_BACK),
     (
         stringify!(PERMISSION_UI_FILE_HANDLER),
         PERMISSION_UI_FILE_HANDLER,
@@ -243,6 +260,7 @@ pub const PERMISSION_VOCABULARY: &[(&str, &str)] = &[
     (stringify!(PERMISSION_FS_READ), PERMISSION_FS_READ),
     (stringify!(PERMISSION_FS_WRITE), PERMISSION_FS_WRITE),
     (stringify!(PERMISSION_FS_PICK), PERMISSION_FS_PICK),
+    (stringify!(PERMISSION_SYSTEM_OPEN), PERMISSION_SYSTEM_OPEN),
     (stringify!(PERMISSION_BROADCAST), PERMISSION_BROADCAST),
     (stringify!(PERMISSION_TIMER), PERMISSION_TIMER),
     (stringify!(PERMISSION_PROCESS), PERMISSION_PROCESS),

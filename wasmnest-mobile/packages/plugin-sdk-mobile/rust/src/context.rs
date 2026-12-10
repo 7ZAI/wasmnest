@@ -191,7 +191,7 @@ impl RustPluginContext {
 
     /// 发布消息到总线（需 bus 权限）
     pub fn bus_publish(&self, topic: &str, payload: serde_json::Value) {
-        if !self.has_permission(crate::permission::PERMISSION_BUS) {
+        if !self.has_permission(crate::permission::PERMISSION_BROADCAST) {
             return;
         }
         self.bus.publish(&self.plugin_id, topic, payload);
@@ -199,16 +199,16 @@ impl RustPluginContext {
 
     /// 订阅 topic（需 bus 权限）
     pub async fn bus_subscribe(&self, topic: &str) -> anyhow::Result<()> {
-        if !self.has_permission(crate::permission::PERMISSION_BUS) {
-            anyhow::bail!("Plugin {} lacks bus permission", self.plugin_id);
+        if !self.has_permission(crate::permission::PERMISSION_BROADCAST) {
+            anyhow::bail!("Plugin {} lacks broadcast permission", self.plugin_id);
         }
         self.bus.subscribe(&self.plugin_id, topic).await
     }
 
     /// 取消订阅（需 bus 权限）
     pub async fn bus_unsubscribe(&self, topic: &str) -> anyhow::Result<()> {
-        if !self.has_permission(crate::permission::PERMISSION_BUS) {
-            anyhow::bail!("Plugin {} lacks bus permission", self.plugin_id);
+        if !self.has_permission(crate::permission::PERMISSION_BROADCAST) {
+            anyhow::bail!("Plugin {} lacks broadcast permission", self.plugin_id);
         }
         self.bus.unsubscribe(&self.plugin_id, topic).await
     }
@@ -428,7 +428,7 @@ mod tests {
 
     #[test]
     fn test_bus_publish_forwards_with_permission() {
-        let (ctx, _, _, _, bus) = make_context(&["bus"]);
+        let (ctx, _, _, _, bus) = make_context(&["broadcast"]);
         let payload = serde_json::json!({ "id": 1 });
         ctx.bus_publish("task:changed", payload.clone());
         let published = bus.published.lock().unwrap().clone();
@@ -446,13 +446,13 @@ mod tests {
     fn test_bus_subscribe_requires_bus_permission() {
         let (ctx, _, _, _, bus) = make_context(&[]);
         let err = block_on(ctx.bus_subscribe("topic:a")).unwrap_err();
-        assert!(err.to_string().contains("bus"));
+        assert!(err.to_string().contains("broadcast"));
         assert!(bus.subscriptions.lock().unwrap().is_empty());
     }
 
     #[test]
     fn test_bus_subscribe_and_unsubscribe_forward() {
-        let (ctx, _, _, _, bus) = make_context(&["bus"]);
+        let (ctx, _, _, _, bus) = make_context(&["broadcast"]);
         block_on(ctx.bus_subscribe("topic:a")).unwrap();
         block_on(ctx.bus_unsubscribe("topic:a")).unwrap();
         assert_eq!(
