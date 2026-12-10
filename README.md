@@ -220,7 +220,7 @@ WasmNest 由四个平级仓库组成，默认按同场（sibling）布局摆放�
 | --- | --- | --- | --- |
 | [**Monitor**](https://github.com/7ZAI/wasmnest-apps/tree/dev/servers/monitor) | `com.wasmnest.monitor` | 桌面 + 移动 | 运行监控：只读查看已加载 wasm 应用的运行时指标 |
 | [**Nest 助手**](https://github.com/7ZAI/wasmnest-apps/tree/dev/servers/assistant) | `com.wasmnest.assistant` | 桌面 + 移动 | 系统级个人助手：情感陪伴对话 + 应用调度执行；本地加密存储记忆与密钥；工具按风险分级确认 |
-| [**Speech**](https://github.com/7ZAI/wasmnest-apps/tree/dev/servers/speech) | `com.wasmnest.speech` | 桌面 + 移动 | 语音识别服务：远端供应商（OpenAI 兼容 / 讯飞 RTASR）识别，支持通道探测 / 实时转写 / 元数据记录 |
+| [**Speech**](https://github.com/7ZAI/wasmnest-apps/tree/dev/servers/speech) | `com.wasmnest.speech` | 桌面 + 移动 | 语音识别服务：本地 host-stt（whisper.cpp）离线识别与远端供应商调度，支持模型管理 / 通道探测 / 元数据记录 |
 | [**Auth Center**](https://github.com/7ZAI/wasmnest-apps/tree/dev/servers/auth-center) | `com.wasmnest.auth-center` | 桌面 | 认证中心：本机入站连接的唯一裁决者（fail-closed）；配对码 / QR / 信任 / 认证策略 / 生物凭证 |
 | [**网络配置中心**](https://github.com/7ZAI/wasmnest-apps/tree/dev/servers/net-config) | `com.wasmnest.net-config` | 桌面 | 穿透配置的跨应用唯一真源：一处导入中继地址、按插件维护「是否允许外网」注册表、部署文本生成与地址校验；唯一例外是只读连通性探测（tunnel:probe） |
 
