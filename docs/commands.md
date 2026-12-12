@@ -205,7 +205,7 @@ Windows 三个坑与发布链同口径，勿在本 workflow 里简化：短 `CAR
 
 - 产物目录：`<end>/src-tauri/resources/plugins/<end>/<id>/`（`resources/plugins/**` **不入库**，只由构建 / watch 脚本写入，勿手工拷）。
 - **dev 产物保新闭环（默认内容指纹增量，2026-12-01）**：每次 dev 启动按应用工程的前端 / 后端构建输入指纹与 `.wasmnest-build-cache.json` 比对，只重建有变化的应用 / 半面；产物缺失或无缓存基线时保守重建一次。前端指纹覆盖应用工程根与应用级 `shared/`（如 assistant 的共享会话核）；桌面 `skipWatch` 只关闭运行期 watch，不跳过启动前预检（bedcode 前端有变化同样按需重建）。后端需构建且 `dist/` 缺失时回退一次全量（与旧 WASM 补建一致）。桌面 `scripts/plugin-precheck.mjs` → `ensurePluginBuilds`（按需 `--frontend-only` / `--rust-only` / 全量），移动 `scripts/plugin-build.js`（共用根 `scripts/build-fingerprint.mjs`）。`--fresh` 强制删旧产物 + 全量重建；`--reuse` / env `WASMNEST_PLUGIN_PRECHECK_REUSE=1` 退回旧的 mtime 陈旧补齐。重建一律 `--out` **直写 resources**：apps 仓 `build.js` 默认只写仓内 `.build/plugins`（G2 设计），不经 `--out` 时 resources 不更新。
-- 桌面 dev 运行时的资源副本在 `target/debug/resources/plugins/desktop/`——源目录删除后副本**不会**自动同步（幽灵目录只在那里活着）；增量构建会删除被重建插件的旧运行时副本（`tauri dev` 启动时重新复制），`--fresh` 清场会连它一起删。排查「改了没生效」先查这条，再看 `scripts/{dev-run,plugin-build,plugin-precheck}.js`、根 `scripts/build-fingerprint.mjs`、`packages/plugin-sdk-desktop/bin/plugin-watch.js` 与根 `scripts/app-paths.mjs`。
+- 桌面 dev 运行时的资源副本在 `target/debug/resources/plugins/desktop/`——源目录删除后副本**不会**自动同步（幽灵目录只在那里活着）；增量构建会删除被重建插件的旧运行时副本（`tauri dev` 启动时重新复制），预检收尾的 `ensureRuntimeCopies` 还会逐文件比对并整目录补齐缺失或陈旧的副本（Cargo 的资源复制在目录为空时不会留下变更判据，副本可能长期为空且不再自愈），`--fresh` 清场会连它一起删。排查「改了没生效」或「应用注册表为空」先查这条，再看 `scripts/{dev-run,plugin-build,plugin-precheck}.js`、根 `scripts/build-fingerprint.mjs`、`packages/plugin-sdk-desktop/bin/plugin-watch.js` 与根 `scripts/app-paths.mjs`。
 - 会话内热加载（显式 `--watch`）闭环：改 app 源码 → vite rebuild → 复制进 resources → 宿主 `PluginDevWatcher` emit `plugin:dev-reload` → 前端 reloadPlugin 重载。默认关闭的理由见 `scripts/dev-run.js` 头注释「热加载开关」。
 
 ## 6. 构建资源与 target 治理

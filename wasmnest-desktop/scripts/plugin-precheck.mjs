@@ -28,6 +28,9 @@
  *   2. ensurePluginManifests 产物 plugin.json 的 wasmHash 基线对齐（幂等）
  *   3. pruneStalePluginDirs 剪掉不在当前注册表里的产物目录（ADR 0056 改名后的
  *                          幽灵应用清理，fail-visible 打印被删路径）
+ *   4. ensureRuntimeCopies 校验并补齐 tauri dev 运行时资源副本（宿主实际扫描
+ *                          `target/debug/resources/plugins/desktop`；Cargo 的资源复制
+ *                          在目录为空时不会留下变更判据，副本可能长期为空）
  *
  * 补建失败 fail-fast（exit 非 0）：宿主起来也只会报加载失败，早停给手动指引更可排查。
  *
@@ -43,7 +46,7 @@
  * 测试注入记录器在真实临时目录上跑行为断言，绝不触发真实构建。
  */
 import { spawnSync } from 'node:child_process'
-import { readFileSync, existsSync, readdirSync, statSync, mkdirSync, rmSync } from 'node:fs'
+import { readFileSync, existsSync, readdirSync, statSync, mkdirSync, rmSync, cpSync } from 'node:fs'
 import { resolve, basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { appDir, hasAppDir } from '../../scripts/app-paths.mjs'
@@ -740,6 +743,99 @@ export function ensurePluginManifests(deps = {}) {
   }
 }
 
+/**
+ * 判断运行时副本是否缺失或落后于源产物（逐个文件比对，不比较目录本身）。
+ *
+ * 目标缺失、文件大小不同、mtime 相差超过 1 秒（容差用于跨文件系统的时间精度）都算陈旧。
+ * 源侧已删文件不在判定范围内（退役目录由 pruneStalePluginDirs 清理）。
+ */
+function runtimeCopyIsStale(source, target) {
+  if (!existsSync(target)) return true
+  let stale = false
+  const walk = (srcDir, destDir) => {
+    if (stale) return
+    for (const entry of readdirSync(srcDir, { withFileTypes: true })) {
+      if (stale) return
+      const srcPath = join(srcDir, entry.name)
+      const destPath = join(destDir, entry.name)
+      if (entry.isDirectory()) {
+        walk(srcPath, destPath)
+        continue
+      }
+      if (!entry.isFile()) continue
+      if (!existsSync(destPath)) {
+        stale = true
+        return
+      }
+      const srcStat = statSync(srcPath)
+      const destStat = statSync(destPath)
+      if (srcStat.size !== destStat.size || Math.abs(srcStat.mtimeMs - destStat.mtimeMs) > 1000) {
+        stale = true
+      }
+    }
+  }
+  walk(source, target)
+  return stale
+}
+
+/** 整目录重铺运行时副本：先移除旧目录，避免源侧已删文件在副本里继续存活。 */
+function defaultCopyRuntimeCopy(source, target) {
+  rmSync(target, { recursive: true, force: true })
+  cpSync(source, target, { recursive: true, preserveTimestamps: true })
+}
+
+/**
+ * 校验并补齐 `tauri dev` 的运行时资源副本。
+ *
+ * 宿主在 dev 模式扫描 `target/debug/resources/plugins/desktop`，这份副本由 Cargo build
+ * script 从 `src-tauri/resources/plugins/desktop` 复制。build script 的变更判据是逐文件
+ * 登记的：资源目录为空时不会留下任何判据，此后产物写回源目录也不会再触发复制，宿主
+ * 启动就扫描到空目录（前端表现为应用注册表为空）。预检是宿主启动前的确定性时机，
+ * 这里按文件树比对，缺失或陈旧的插件目录整目录重铺，让该路径自愈。
+ *
+ * 不满足前提时跳过：全新 checkout 的 `target/debug` 尚不存在（Tauri 首次构建会完成
+ * 复制）；宿主经 `WASMNEST_PLUGINS_DIR` 显式指定插件目录时不读取运行时副本。
+ */
+export function ensureRuntimeCopies(deps = {}) {
+  const {
+    plugins = PLUGIN_WATCH_CMDS,
+    resourcesBase = RESOURCES_BASE,
+    runtimeResourcesBase = RUNTIME_RESOURCES_BASE,
+    appDirOf = defaultAppDirOf,
+    hasApp = (slug, group) => hasAppDir(slug, 'desktop', { group }),
+    pluginsDirFromEnv = process.env.WASMNEST_PLUGINS_DIR,
+    copyDir = defaultCopyRuntimeCopy,
+    log = console,
+    exit = defaultExit,
+  } = deps
+  if (pluginsDirFromEnv && pluginsDirFromEnv.trim() !== '') return { synced: 0 }
+  if (!existsSync(runtimeResourcesBase)) return { synced: 0 }
+
+  let synced = 0
+  for (const { group, slug, id } of plugins) {
+    if (!hasApp(slug, group)) continue
+    const source = resolve(resourcesBase, id)
+    // 源产物不存在表示本轮没有该插件（构建失败已在更早步骤 fail-fast）；不制造空副本
+    if (!existsSync(source)) continue
+    const target = resolve(runtimeResourcesBase, id)
+    if (!runtimeCopyIsStale(source, target)) continue
+    try {
+      copyDir(source, target)
+      synced++
+      log.warn(`[plugin-precheck] 已补齐 tauri dev 运行时副本：${target}`)
+    } catch (e) {
+      log.error(`[plugin-precheck] ✗ 运行时副本补齐失败：${target}（${e.message}）`)
+      log.error('[plugin-precheck]   宿主会扫描到空或过期的插件目录，请检查目录权限后重试')
+      exit(1)
+      return { synced }
+    }
+  }
+  if (synced > 0) {
+    log.log(`[plugin-precheck] 运行时副本补齐完成：${synced} 个插件`)
+  }
+  return { synced }
+}
+
 // ==================== 统一入口 ====================
 
 /**
@@ -766,6 +862,7 @@ export function runPluginPrecheck({ fresh = false, fingerprint = true, ...deps }
   }
   ensurePluginManifests(deps)
   pruneStalePluginDirs(deps)
+  ensureRuntimeCopies(deps)
   return PLUGIN_WATCH_CMDS.map(({ group, slug, id }) => ({ group, slug, id }))
 }
 

@@ -422,6 +422,9 @@ function bedcodeBuildFixture() {
   writeFileSync(join(resDir, 'bedcode_plugin_terminal_session.wasm'), 'wasm-bytes')
   mkdirSync(join(resDir, 'worker'), { recursive: true })
   writeFileSync(join(resDir, 'worker', 'outline.wasm'), 'worker-wasm-bytes')
+  // bedcode 的 worker 构建清单当前含 outline 与 usage 两项：--frontend-only 复用
+  // 上一份产物时必须两者都在场，否则 build.js 会在前端构建前报缺 worker wasm。
+  writeFileSync(join(resDir, 'worker', 'usage.wasm'), 'worker-wasm-bytes')
 
   // 假工具链：npx vite build → 记账 + 产出 dist/index.js；cargo → 记账
   const fakeBin = join(fx, 'fakebin')
