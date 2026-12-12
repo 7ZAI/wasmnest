@@ -15,13 +15,14 @@
 //! trait 签名（`host/*` 定义）保持不变，插件业务代码零改动。
 
 use crate::host::{
-    AudioDeviceInfo, AudioLevelSnapshot, AudioRingFetch, BrowserRenderRequest, BrowserRenderResponse,
-    BrowserWaitUntil, ConfigKey, CryptoKeypair, FsDirEntry, FsStat, HostApp, HostAudio, HostAuth,
-    HostBrowser, HostBus, HostClipboard, HostConfig, HostConnection, HostCrypto, HostError, HostEvents,
-    HostFs, HostHttp, HostLog, HostMdns, HostMetrics, HostNotify, HostPeer, HostPlatform,
-    HostPluginDatabase, HostProcess, HostPty, HostPtyStream, HostStorage, HostTask, HostTunnel,
-    HostWebsocket, HostWorker, NotifyOptions, PeerNodeConfig, PeerNodeInfo, ProcessSyncResult,
-    PtyRingFetch, TunnelConfig, TunnelExposeConfig,
+    AudioDeviceInfo, AudioLevelSnapshot, AudioRingFetch, BrowserCapturedPage, BrowserImageFormat,
+    BrowserRenderRequest, BrowserRenderResponse, BrowserWaitUntil, ConfigKey, CryptoKeypair,
+    FsDirEntry, FsStat, HostApp, HostAudio, HostAuth, HostBrowser, HostBus, HostClipboard,
+    HostConfig, HostConnection, HostCrypto, HostError, HostEvents, HostFs, HostHttp, HostLog,
+    HostMdns, HostMetrics, HostNotify, HostPeer, HostPlatform, HostPluginDatabase, HostProcess,
+    HostPty, HostPtyStream, HostStorage, HostTask, HostTunnel, HostWebsocket, HostWorker,
+    NotifyOptions, PeerNodeConfig, PeerNodeInfo, ProcessSyncResult, PtyRingFetch, TunnelConfig,
+    TunnelExposeConfig,
 };
 use crate::wasm::wasmnest::app::host_app;
 use crate::wasm::wasmnest::audio::host_audio;
@@ -414,6 +415,18 @@ impl HostBrowser for WasmHost {
                 .map(|page| host_browser::PageSpec {
                     content: page.content.clone(),
                 }),
+            capture: request
+                .capture
+                .as_ref()
+                .map(|spec| host_browser::CaptureSpec {
+                    full_page: spec.full_page,
+                    width: spec.width,
+                    format: match spec.format {
+                        BrowserImageFormat::Png => host_browser::ImageFormat::Png,
+                        BrowserImageFormat::Jpeg => host_browser::ImageFormat::Jpeg,
+                    },
+                    quality: spec.quality,
+                }),
         };
         // 错误串原样回传，保留宿主侧的 `browser.*` 前缀，本层不重新分类
         let response = host_browser::fetch_rendered(&wit_request)
@@ -425,6 +438,12 @@ impl HostBrowser for WasmHost {
             text: response.text,
             content_text: response.content_text,
             truncated: response.truncated,
+            captured: response.captured.map(|page| BrowserCapturedPage {
+                image: page.image,
+                width: page.width,
+                height: page.height,
+                truncated: page.truncated,
+            }),
         })
     }
 }

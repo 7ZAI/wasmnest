@@ -12,7 +12,7 @@
   "contract": {
     "package": "wasmnest:plugin",
     "version": "0.1.0",
-    "witSha256": "9bbab44675d1b99d1b9ca986c0f11b96158c4fab902d4886fb50934bfcb4f54d",
+    "witSha256": "b7dbe66e0348f63de44930443d556236777c06c8fce81bc358d75a2fa2d76b50",
     "packages": {
       "wasmnest:plugin": "0.1.0",
       "wasmnest:pty": "0.1.0",
@@ -41,7 +41,7 @@
       "wasmnest:terminal-stream": "0.0.1",
       "wasmnest:connection-target": "0.0.1",
       "wasmnest:auth-client": "0.0.1",
-      "wasmnest:browser": "0.0.1"
+      "wasmnest:browser": "0.0.2"
     }
   },
   "hostRuntime": {

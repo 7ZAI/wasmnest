@@ -120,7 +120,8 @@ impl BrowserPorts for HostBrowserPorts {
                 wait_until = request.wait_until.as_str(),
                 timeout_ms = request.timeout_ms,
                 status = page.status,
-                content_bytes = page.payload.len(),
+                content_bytes = page.payload.as_ref().map_or(0, String::len),
+                captured = page.captured.is_some(),
                 duration_ms,
                 outcome = "ok",
                 "browser render finished"
@@ -231,7 +232,8 @@ mod tests {
             url,
             wait_until: WaitUntil::DomContentLoaded,
             timeout_ms: 30_000,
-            script: "() => null",
+            script: Some("() => null"),
+            capture: None,
         }
     }
 
@@ -245,7 +247,7 @@ mod tests {
         assert_eq!(wasmnest_server_browser::MODULE_NAME, "browser");
         assert_eq!(
             wasmnest_server_browser::MODULE_INTERFACES,
-            &["wasmnest:browser@0.0.1/host-browser"],
+            &["wasmnest:browser@0.0.2/host-browser"],
             "接口路径必须与 WIT 契约逐字一致"
         );
         assert_eq!(
@@ -263,7 +265,8 @@ mod tests {
             result: Ok(RenderedPage {
                 status: 200,
                 final_url: "https://example.com/".to_string(),
-                payload: "{}".to_string(),
+                payload: Some("{}".to_string()),
+                captured: None,
             }),
         });
         let ports = ports(
@@ -289,7 +292,8 @@ mod tests {
             result: Ok(RenderedPage {
                 status: 200,
                 final_url: "https://example.com/".to_string(),
-                payload: "{\"title\":\"x\"}".to_string(),
+                payload: Some("{\"title\":\"x\"}".to_string()),
+                captured: None,
             }),
         });
         let ports = ports(

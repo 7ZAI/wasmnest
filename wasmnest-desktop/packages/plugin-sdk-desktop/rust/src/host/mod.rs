@@ -51,7 +51,8 @@ pub use app::HostApp;
 pub use audio::{AudioDeviceInfo, AudioLevelSnapshot, AudioRingFetch, HostAudio};
 pub use auth::HostAuth;
 pub use browser::{
-    BrowserPageSpec, BrowserRenderRequest, BrowserRenderResponse, BrowserWaitUntil, HostBrowser,
+    BrowserCaptureSpec, BrowserCapturedPage, BrowserImageFormat, BrowserPageSpec,
+    BrowserRenderRequest, BrowserRenderResponse, BrowserWaitUntil, HostBrowser,
 };
 pub use bus::{
     owned_topic, topic_owner, HostBus, API_TOPIC_PREFIX, REPLY_TOPIC_PREFIX, TOPIC_NS_SEP,

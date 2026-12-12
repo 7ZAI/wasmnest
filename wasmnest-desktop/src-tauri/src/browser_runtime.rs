@@ -30,7 +30,11 @@ use tokio_tungstenite::tungstenite::Message;
 
 use wasmnest_server_browser::error::{BrowserError, BrowserErrorKind};
 use wasmnest_server_browser::guard::ensure_public_ip;
-use wasmnest_server_browser::model::WaitUntil;
+use wasmnest_server_browser::limits::{
+    MAX_CAPTURE_HEIGHT, MAX_CAPTURE_IMAGE_BYTES, MAX_CAPTURE_QUALITY, MAX_CAPTURE_WIDTH, MIN_CAPTURE_QUALITY,
+    MIN_CAPTURE_WIDTH,
+};
+use wasmnest_server_browser::model::{CaptureSpec, CapturedPage, ImageFormat, WaitUntil};
 use wasmnest_server_browser::ports::{RenderRequest, RenderedPage};
 
 /// 组件准备预算：下载 / 校验 / 解包。慢网不该被判成站点超时。
@@ -39,6 +43,8 @@ const INSTALL_BUDGET: Duration = Duration::from_secs(600);
 const MAX_CONTEXTS: usize = 2;
 /// `Runtime.evaluate` 返回串的上限，防止内存放大。
 const MAX_EVALUATE_BYTES: usize = 4 * 1024 * 1024;
+/// 截图前的固定视口高度（CSS 像素）；整页截图靠 `captureBeyondViewport` 扩展。
+const CAPTURE_VIEWPORT_HEIGHT: u32 = 900;
 /// 等待 sidecar CDP 端点就绪的上限。
 const SIDECAR_READY_TIMEOUT: Duration = Duration::from_secs(15);
 /// 浏览器组件的唯一允许变体。
@@ -881,6 +887,9 @@ impl Cdp {
         preflight_url(request.url).await?;
 
         self.open_target().await?;
+        if let Some(capture) = request.capture {
+            self.apply_capture_viewport(capture.width).await?;
+        }
         self.call("Page.enable", json!({})).await?;
         self.call("Network.enable", json!({})).await?;
         self.call("Runtime.enable", json!({})).await?;
@@ -904,11 +913,121 @@ impl Cdp {
                 format!("page returned HTTP {status}"),
             ));
         }
-        let payload = self.evaluate(request.script).await?;
+        let payload = match request.script {
+            Some(script) => Some(self.evaluate(script).await?),
+            None => None,
+        };
+        let captured = match request.capture {
+            Some(spec) => Some(self.capture_page(spec).await?),
+            None => None,
+        };
         Ok(RenderedPage {
             status,
             final_url,
             payload,
+            captured,
+        })
+    }
+
+    /// 截图前固定视口宽度与高度，让响应式布局按阅读宽度渲染。
+    async fn apply_capture_viewport(&self, width: u32) -> Result<(), BrowserError> {
+        let width = width.clamp(MIN_CAPTURE_WIDTH, MAX_CAPTURE_WIDTH);
+        self.call(
+            "Emulation.setDeviceMetricsOverride",
+            json!({
+                "width": width,
+                "height": CAPTURE_VIEWPORT_HEIGHT,
+                "deviceScaleFactor": 1,
+                "mobile": false,
+            }),
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// 渲染快照：整页按内容高度截取，高度/体积超限显性失败或标记截断。
+    async fn capture_page(&self, spec: CaptureSpec) -> Result<CapturedPage, BrowserError> {
+        let width = spec.width.clamp(MIN_CAPTURE_WIDTH, MAX_CAPTURE_WIDTH);
+        let quality = spec.quality.clamp(MIN_CAPTURE_QUALITY, MAX_CAPTURE_QUALITY);
+        let (height, truncated) = if spec.full_page {
+            let metrics = self.call("Page.getLayoutMetrics", json!({})).await?;
+            let content = metrics
+                .get("cssContentSize")
+                .or_else(|| metrics.get("contentSize"))
+                .ok_or_else(|| {
+                    BrowserError::new(
+                        BrowserErrorKind::ParseError,
+                        "Page.getLayoutMetrics returned no content size",
+                    )
+                })?;
+            let natural = content
+                .get("height")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0)
+                .ceil()
+                .max(1.0);
+            if !natural.is_finite() {
+                return Err(BrowserError::new(
+                    BrowserErrorKind::ParseError,
+                    "page content height is not finite",
+                ));
+            }
+            let capped = natural.min(f64::from(MAX_CAPTURE_HEIGHT)) as u32;
+            (capped, natural > f64::from(MAX_CAPTURE_HEIGHT))
+        } else {
+            (CAPTURE_VIEWPORT_HEIGHT, false)
+        };
+
+        let mut params = json!({
+            "format": if spec.format == ImageFormat::Jpeg { "jpeg" } else { "png" },
+            "fromSurface": true,
+        });
+        if spec.format == ImageFormat::Jpeg {
+            params["quality"] = json!(quality);
+        }
+        if spec.full_page {
+            params["captureBeyondViewport"] = json!(true);
+            params["clip"] = json!({
+                "x": 0,
+                "y": 0,
+                "width": width,
+                "height": height,
+                "scale": 1,
+            });
+        }
+
+        let requested_mime = if spec.format == ImageFormat::Jpeg {
+            ImageFormat::Jpeg.mime()
+        } else {
+            ImageFormat::Png.mime()
+        };
+        let (data, mime) = match self.call("Page.captureScreenshot", params.clone()).await {
+            Ok(value) => (screenshot_data(&value)?, requested_mime),
+            Err(error) if spec.format == ImageFormat::Jpeg => {
+                tracing::warn!(error = %error, "jpeg capture failed; retrying png");
+                let mut fallback = params;
+                fallback["format"] = json!("png");
+                if let Some(object) = fallback.as_object_mut() {
+                    object.remove("quality");
+                }
+                let value = self.call("Page.captureScreenshot", fallback).await?;
+                (screenshot_data(&value)?, ImageFormat::Png.mime())
+            }
+            Err(error) => return Err(error),
+        };
+
+        let image = format!("data:{mime};base64,{data}");
+        if image.len() > MAX_CAPTURE_IMAGE_BYTES {
+            return Err(BrowserError::new(
+                BrowserErrorKind::TooLarge,
+                format!("screenshot data URL exceeded {MAX_CAPTURE_IMAGE_BYTES} bytes"),
+            ));
+        }
+        Ok(CapturedPage {
+            image,
+            width,
+            height,
+            truncated,
         })
     }
 
@@ -1044,6 +1163,14 @@ impl Cdp {
     }
 }
 
+fn screenshot_data(value: &Value) -> Result<String, BrowserError> {
+    value
+        .get("data")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .ok_or_else(|| BrowserError::new(BrowserErrorKind::ParseError, "Page.captureScreenshot returned no data"))
+}
+
 async fn preflight_url(url: &url::Url) -> Result<(), BrowserError> {
     let Some(host) = url.host_str() else {
         return Err(BrowserError::new(
@@ -1129,11 +1256,45 @@ mod tests {
             url: &url,
             wait_until: WaitUntil::DomContentLoaded,
             timeout_ms: 30_000,
-            script: "(() => JSON.stringify({ title: document.title }))()",
+            script: Some("(() => JSON.stringify({ title: document.title }))()"),
+            capture: None,
         };
         let page = runtime.render("com.wasmnest.news", &request).expect("render");
         assert_eq!(page.status, 200);
-        assert!(page.payload.contains("Example Domain"), "payload: {}", page.payload);
+        let payload = page.payload.expect("payload");
+        assert!(payload.contains("Example Domain"), "payload: {payload}");
+    }
+
+    /// 真实截图：整页快照必须返回 data URL 与像素尺寸，且不执行提取脚本。
+    #[test]
+    #[ignore = "requires a real obscura component in the runtime cache"]
+    fn captures_a_real_page() {
+        let root = std::env::var("WASMNEST_BROWSER_RUNTIME_ROOT")
+            .map(PathBuf::from)
+            .expect("WASMNEST_BROWSER_RUNTIME_ROOT");
+        let lock = std::env::var("WASMNEST_BROWSER_RUNTIME_LOCK")
+            .map(PathBuf::from)
+            .expect("WASMNEST_BROWSER_RUNTIME_LOCK");
+        let runtime = BrowserRuntime::new(root, Some(lock));
+        let url = url::Url::parse("https://example.com/").expect("url");
+        let request = RenderRequest {
+            url: &url,
+            wait_until: WaitUntil::DomContentLoaded,
+            timeout_ms: 30_000,
+            script: None,
+            capture: Some(CaptureSpec {
+                full_page: true,
+                width: 1_200,
+                format: ImageFormat::Jpeg,
+                quality: 72,
+            }),
+        };
+        let page = runtime.render("com.wasmnest.news", &request).expect("capture");
+        assert!(page.payload.is_none());
+        let captured = page.captured.expect("snapshot");
+        assert!(captured.image.starts_with("data:image/jpeg;base64,"));
+        assert_eq!(captured.width, 1_200);
+        assert!(captured.height > 0);
     }
 
     /// 私网目标在导航前被拒绝：即使组件已就绪，也不得启动一次私网请求。
@@ -1152,7 +1313,8 @@ mod tests {
             url: &url,
             wait_until: WaitUntil::DomContentLoaded,
             timeout_ms: 30_000,
-            script: "(() => null)()",
+            script: Some("(() => null)()"),
+            capture: None,
         };
         let error = runtime
             .render("com.wasmnest.news", &request)
@@ -1314,7 +1476,8 @@ mod tests {
             url: &url,
             wait_until: WaitUntil::DomContentLoaded,
             timeout_ms: 30_000,
-            script: "(() => 'x'.repeat(4 * 1024 * 1024 + 1))()",
+            script: Some("(() => 'x'.repeat(4 * 1024 * 1024 + 1))()"),
+            capture: None,
         };
         let error = runtime
             .render("com.wasmnest.news", &request)
