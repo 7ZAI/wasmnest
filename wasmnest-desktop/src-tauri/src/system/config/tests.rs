@@ -70,10 +70,7 @@ fn test_to_properties_roundtrip() {
     assert_eq!(config.ui.theme, config2.ui.theme);
     assert_eq!(config.ui.terminal_theme, config2.ui.terminal_theme);
     assert_eq!(config.ui.terminal_bg_image, config2.ui.terminal_bg_image);
-    assert_eq!(
-        config.ui.terminal_bg_opacity,
-        config2.ui.terminal_bg_opacity
-    );
+    assert_eq!(config.ui.terminal_bg_opacity, config2.ui.terminal_bg_opacity);
     assert_eq!(config.terminal.default_cols, config2.terminal.default_cols);
 }
 
@@ -91,19 +88,9 @@ fn test_terminal_letter_spacing_override_roundtrip() {
 
     // 反例/边界：非法值（非数字 / 越界）按缺省回退 0，不炸
     props.insert("ui.terminal_letter_spacing".to_string(), "abc".to_string());
-    assert_eq!(
-        AppConfig::from_properties(&props)
-            .ui
-            .terminal_letter_spacing,
-        0
-    );
+    assert_eq!(AppConfig::from_properties(&props).ui.terminal_letter_spacing, 0);
     props.insert("ui.terminal_letter_spacing".to_string(), "99".to_string());
-    assert_eq!(
-        AppConfig::from_properties(&props)
-            .ui
-            .terminal_letter_spacing,
-        99
-    );
+    assert_eq!(AppConfig::from_properties(&props).ui.terminal_letter_spacing, 99);
 }
 
 #[test]
@@ -146,16 +133,10 @@ fn test_properties_output_has_comments() {
 #[test]
 fn test_terminal_bg_image_from_properties() {
     let mut props = HashMap::new();
-    props.insert(
-        "ui.terminal_bg_image".to_string(),
-        "terminal_bg.png".to_string(),
-    );
+    props.insert("ui.terminal_bg_image".to_string(), "terminal_bg.png".to_string());
     props.insert("ui.terminal_bg_opacity".to_string(), "45".to_string());
     let config = AppConfig::from_properties(&props);
-    assert_eq!(
-        config.ui.terminal_bg_image,
-        Some("terminal_bg.png".to_string())
-    );
+    assert_eq!(config.ui.terminal_bg_image, Some("terminal_bg.png".to_string()));
     assert_eq!(config.ui.terminal_bg_opacity, 45);
 
     // 空字符串视为未设置
@@ -170,10 +151,7 @@ fn test_removed_keys_ignored_on_load() {
     // 验证已移除的配置 key（output_history、display）不影响加载
     let mut props = HashMap::new();
     props.insert("network.port".to_string(), "9999".to_string());
-    props.insert(
-        "output_history.ring_buffer_capacity".to_string(),
-        "5000".to_string(),
-    );
+    props.insert("output_history.ring_buffer_capacity".to_string(), "5000".to_string());
     props.insert("display.max_read_size".to_string(), "100".to_string());
     let config = AppConfig::from_properties(&props);
     // 有效的 key 正常读取
@@ -220,10 +198,7 @@ fn test_log_config_roundtrip() {
     assert_eq!(config.log.console_filter, config2.log.console_filter);
     assert_eq!(config.log.rotation, config2.log.rotation);
     assert_eq!(config.log.max_files, config2.log.max_files);
-    assert_eq!(
-        config.log.console_in_release,
-        config2.log.console_in_release
-    );
+    assert_eq!(config.log.console_in_release, config2.log.console_in_release);
 }
 
 #[test]
