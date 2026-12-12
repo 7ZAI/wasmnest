@@ -301,3 +301,55 @@ async fn trap_error_text_and_post_trap_failure_match_across_models() {
         });
     }
 }
+
+// ==================== 两段式启动（scan → 按需加载） ====================
+
+/// 两段式启动：`scan` 只出清单（不编译 wasm），首次激活按需编译并激活
+///
+/// 判据对应桌面启动路径：`PluginHost::scan` 后壳即可拉清单；业务应用的 wasm
+/// 不在 boot 期编译，`activate_plugin` 首次调用时经 `ensure_wasm_instance`
+/// 补齐——这正是「首屏不再被未打开应用的全量编译绑住」的机制保证。
+#[tokio::test(flavor = "multi_thread")]
+async fn two_phase_scan_lists_then_loads_wasm_on_first_activation() {
+    let tmp_dir = tempfile::TempDir::new().unwrap();
+    let plugins_dir = tmp_dir.path().join("plugins");
+    let plugin_id = "com.wasmnest.two-phase-test";
+    let rust_library = "wasmnest_plugin_component_test";
+    let plugin_dir = plugins_dir.join(plugin_id);
+    std::fs::create_dir_all(&plugin_dir).unwrap();
+    std::fs::write(
+        plugin_dir.join("plugin.json"),
+        format!(
+            r#"{{
+  "id": "{plugin_id}",
+  "name": "Two Phase Test",
+  "version": "0.0.1",
+  "platform": "desktop",
+  "author": "WasmNest",
+  "main": "index.js",
+  "pluginType": "full",
+  "rustLibrary": "{rust_library}",
+  "permissions": ["storage", "terminal:input"]
+}}"#
+        ),
+    )
+    .unwrap();
+    std::fs::write(plugin_dir.join(format!("{rust_library}.wasm")), build_test_component()).unwrap();
+
+    let host = setup_scanned_host(&plugins_dir).await;
+
+    // 第一段：清单可见，WASM 尚未编译
+    let info = host.get_plugin(plugin_id).await.expect("plugin listed after scan");
+    assert_eq!(info.state, PluginState::Loaded);
+    assert!(
+        host.get_instance(plugin_id).await.is_none(),
+        "scan 不得在清单阶段编译 wasm"
+    );
+
+    // 第二段（按需）：首次激活时编译并激活
+    host.activate_plugin(plugin_id, false)
+        .await
+        .expect("first activation must load wasm on demand");
+    assert!(host.get_instance(plugin_id).await.is_some());
+    assert_eq!(host.get_plugin(plugin_id).await.unwrap().state, PluginState::Activated);
+}

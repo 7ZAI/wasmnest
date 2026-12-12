@@ -167,15 +167,15 @@ pub fn sqlite_storage_parts_for_db(
 // 常用类型 re-export（05c 批量迁移文件的公共面；pty 一族见文末 host-pty 段）
 pub use wasmnest_desktop_lib::db::Database;
 pub use wasmnest_desktop_lib::plugin::pty::HostPtyPorts;
+pub use wasmnest_desktop_lib::system::config::AppConfig;
 pub use wasmnest_desktop_lib::wasm_core::config::CallModel;
 pub use wasmnest_desktop_lib::wasm_core::host_api::context::WasmHostContext;
 pub use wasmnest_desktop_lib::wasm_core::manager::host::PluginHost;
 pub use wasmnest_desktop_lib::wasm_core::manager::host::{GuestOp, GuestReply};
-pub use wasmnest_desktop_lib::wasm_core::runtime::{LoadedWasmPlugin, WasmRuntime};
 pub use wasmnest_desktop_lib::wasm_core::manager::types::{LoadedPlugin, PluginSource};
 pub use wasmnest_desktop_lib::wasm_core::manifest::{PluginKind, PluginManifest, PluginState, PluginType};
+pub use wasmnest_desktop_lib::wasm_core::runtime::{LoadedWasmPlugin, WasmRuntime};
 pub use wasmnest_desktop_lib::wasm_core::storage::PluginStorage;
-pub use wasmnest_desktop_lib::system::config::AppConfig;
 
 /// 随包内置插件目录（与 pty_session_chain 的 `bundled_plugins_dir` 同规则）
 pub fn bundled_plugins_dir() -> PathBuf {
@@ -202,29 +202,63 @@ pub const TEST_WASM_PLUGIN_ID: &str = "com.wasmnest.sdk-test";
 /// 降级）；插件私有库根注入进程级临时目录（认证中心私有库真源可达——
 /// `PluginHost::new` 不设，生产由 app_handle 派生）。
 pub async fn setup_host() -> Arc<PluginHost> {
-    // AppConfig 初始化（与 wasm-core 测试同策略；重复 init 幂等）
+    let host = PluginHost::new(
+        host_storage_parts(),
+        &bundled_plugins_dir(),
+        &host_user_plugins_dir(),
+        host_assembly_parts(),
+    )
+    .await;
+
+    // 插件安装包读取/展开端口（与生产 bootstrap 同款装配；安装链测试依赖）
+    host.set_archive_reader(std::sync::Arc::new(wasmnest_plugin_archive::ZipPluginArchive::new()));
+
+    host
+}
+
+/// 构造两段式宿主：只扫描清单，不编译任何 WASM；首次激活时按需加载
+///
+/// 与 [`setup_host`] 共用同一套持久化 / 端事实装配，唯一差别是构造入口
+/// `PluginHost::scan`——用于验证「清单先出、WASM 按需编译」。
+pub async fn setup_scanned_host(plugins_dir: &Path) -> Arc<PluginHost> {
+    let host = PluginHost::scan(
+        host_storage_parts(),
+        plugins_dir,
+        &host_user_plugins_dir(),
+        host_assembly_parts(),
+    )
+    .await;
+
+    host.set_archive_reader(std::sync::Arc::new(wasmnest_plugin_archive::ZipPluginArchive::new()));
+
+    host
+}
+
+/// AppConfig 初始化（与 wasm-core 测试同策略；重复 init 幂等）
+fn ensure_test_config() {
     static CONFIG_INIT: std::sync::Once = std::sync::Once::new();
     CONFIG_INIT.call_once(|| {
         let mut config = wasmnest_desktop_lib::system::config::AppConfig::default();
         config.network.port = 8765;
         wasmnest_desktop_lib::system::config::AppConfig::init(config);
     });
+}
+
+/// 无头测试宿主的持久化装配面（内存 SQLite + 进程级临时私有库根）
+fn host_storage_parts() -> wasmnest_desktop_lib::wasm_core::host_api::context::HostStorageParts {
+    ensure_test_config();
 
     let db = Arc::new(std::sync::Mutex::new(
         Database::new(&PathBuf::from(":memory:")).expect("memory db"),
     ));
     db.lock().expect("db lock").init_schema().expect("init schema");
 
-    let plugins_dir = bundled_plugins_dir();
-    let user_plugins_dir = std::env::temp_dir().join(format!("wasmnest-hosttest-userplugins-{}", std::process::id()));
-    std::fs::create_dir_all(&user_plugins_dir).expect("user plugins dir");
-
     let storage = std::sync::Arc::new(wasmnest_desktop_lib::wasm_core::storage::PluginStorage::from_ports(
         std::sync::Arc::new(wasmnest_host_sqlite::SqliteKvRepository::new(db.clone())),
         std::sync::Arc::new(wasmnest_host_sqlite::SqliteAuthLedger::new(db.clone())),
     ));
     let plugin_db_root = std::env::temp_dir().join(format!("wasmnest-hosttest-pluginroot-{}", std::process::id()));
-    let parts = wasmnest_desktop_lib::wasm_core::host_api::context::HostStorageParts {
+    wasmnest_desktop_lib::wasm_core::host_api::context::HostStorageParts {
         storage,
         settings: std::sync::Arc::new(wasmnest_host_sqlite::SqliteSettingsStore::new(db.clone())),
         secrets: std::sync::Arc::new(wasmnest_host_sqlite::SqliteSecretsStore::new(db)),
@@ -233,30 +267,27 @@ pub async fn setup_host() -> Arc<PluginHost> {
         events: None,
         prompts: None,
         paths: std::sync::Arc::new(wasmnest_desktop_lib::wasm_core::host_api::ports::UnimplementedHostPaths),
-    };
+    }
+}
 
-    let host = PluginHost::new(
-        parts,
-        &plugins_dir,
-        &user_plugins_dir,
-        wasmnest_desktop_lib::wasm_core::manager::host::HostAssemblyParts {
-            first_party_dirs: Vec::new(),
-            abi: wasmnest_wasm_core::runtime::AbiPolicy {
-                form: Some(wasmnest_desktop_lib::wasm_core::runtime::FORM_COMPONENT),
-            },
-            host_facts: std::sync::Arc::new(
-                wasmnest_desktop_lib::plugin::host_facts::DesktopHostFacts,
-            ),
-            platform_picker: None,
-            service_registry: None,
+/// 用户插件目录（zip 安装目标；测试用进程级临时目录）
+fn host_user_plugins_dir() -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("wasmnest-hosttest-userplugins-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("user plugins dir");
+    dir
+}
+
+/// 无头测试宿主的端事实装配面（桌面 ABI 形态 + 桌面 host facts）
+fn host_assembly_parts() -> wasmnest_desktop_lib::wasm_core::manager::host::HostAssemblyParts {
+    wasmnest_desktop_lib::wasm_core::manager::host::HostAssemblyParts {
+        first_party_dirs: Vec::new(),
+        abi: wasmnest_wasm_core::runtime::AbiPolicy {
+            form: Some(wasmnest_desktop_lib::wasm_core::runtime::FORM_COMPONENT),
         },
-    )
-    .await;
-
-    // 插件安装包读取/展开端口（与生产 bootstrap 同款装配；安装链测试依赖）
-    host.set_archive_reader(std::sync::Arc::new(wasmnest_plugin_archive::ZipPluginArchive::new()));
-
-    host
+        host_facts: std::sync::Arc::new(wasmnest_desktop_lib::plugin::host_facts::DesktopHostFacts),
+        platform_picker: None,
+        service_registry: None,
+    }
 }
 
 /// 构造一个最小 LoadedPlugin（manifest 含 storage + terminal:input 权限）

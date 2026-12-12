@@ -40,21 +40,22 @@ fn boot_assembles_and_injects_service_registry_before_plugin_host() {
     let peer = pos(&lib, "PeerNodeService::register", "bootstrap/run.rs");
     // 注释里多次提到 `PluginHost::new` / `apply_autostart`，取**实际调用**形态
     // （T10 起装配整体在 `tauri::async_runtime::block_on(async { … })` 内执行，
-    // 调用点自身不再是 `block_on(PluginHost::new(` 的单行形态）
+    // 调用点自身不再是 `block_on(PluginHost::new(` 的单行形态；两段式启动的
+    // 装配入口是 `PluginHost::scan`——清单先出、WASM 按需编译）
     let plugin_host = pos(
         &lib,
-        "let plugin_host = wasm_core::PluginHost::new(",
+        "let plugin_host = wasm_core::PluginHost::scan(",
         "bootstrap/run.rs",
     );
     let autostart = pos(&lib, "lifecycle.apply_autostart().await", "bootstrap/run.rs");
 
     assert!(
         ports < plugin_host,
-        "server 端口面必须先于 PluginHost::new 装配（L1/L2 激活期 acquire 需要）"
+        "server 端口面必须先于 PluginHost 装配（L1/L2 激活期 acquire 需要）"
     );
     assert!(
         registry < plugin_host && transport < plugin_host && peer < plugin_host,
-        "服务注册表与两个服务必须先于 PluginHost::new 注册（激活期 acquire）"
+        "服务注册表与两个服务必须先于 PluginHost 装配（激活期 acquire）"
     );
     assert!(
         plugin_host < autostart,
@@ -71,7 +72,7 @@ fn boot_assembles_and_injects_service_registry_before_plugin_host() {
     let new_block = &lib[plugin_host..new_end];
     assert!(
         new_block.contains("Some(service_registry.clone())"),
-        "PluginHost::new 必须接收服务注册表（否则激活期 acquire 退化为无租约路径）"
+        "PluginHost 装配必须接收服务注册表（否则激活期 acquire 退化为无租约路径）"
     );
 }
 

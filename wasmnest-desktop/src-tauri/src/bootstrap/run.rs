@@ -545,8 +545,9 @@ pub fn run() {
 
             // ==================== 宿主装配后台化 ====================
             //
-            // PluginHost 装配 = 扫描 + 全部 wasm 组件编译实例化 + 角色驱动激活，debug
-            // 实测 0.5–8.8s（取决于 wasmtime 编译缓存是否命中）。放在 `setup` 里同步跑
+            // PluginHost 装配 = 扫描 + 角色驱动层（L1/L2）编译激活；业务应用（L3）
+            // 首次打开时按需编译，不再进启动链路。扫描只读 manifest，服务层 debug
+            // 实测取决于 wasmtime 编译缓存是否命中。放在 `setup` 里同步跑
             // 会占住主线程：webview 的页面加载事件要等 `setup` 返回才送达（2026-12-04
             // 实测：进程启动 14:28:52 → 页面 Started 14:29:01.613，宿主自报后端初始化
             // 8839ms），开屏动画因此被整体推迟到装配结束之后。挪到后台线程后 `setup`
@@ -788,10 +789,12 @@ struct HostAssembly {
 
 /// 装配 PluginHost 并托管全部依赖它的状态（后台线程；不阻塞 webview 首屏）
 ///
-/// 与改造前的唯一差别是**执行位置**：原逻辑整段跑在 `setup`（主线程）里，页面加载
-/// 因此被推迟到装配结束；这里在后台线程跑同样的顺序与同样的托管时机。命令面签名
-/// 不变（`State<'_, Arc<PluginHost>>` 等），装配完成前的前端调用由 `host_ready`
-/// 门挡住。
+/// 两段式：`PluginHost::scan` 只读清单（不编译 wasm）→ 托管状态 → 角色驱动层
+/// （L1/L2）按需编译并激活 → `host_ready` 放行。业务应用（L3）不在启动期编译，
+/// 首次打开时由 `activate_plugin` 内的按需加载补齐。
+///
+/// 命令面签名不变（`State<'_, Arc<PluginHost>>` 等），装配完成前的前端调用由
+/// `host_ready` 门挡住。
 ///
 /// 无论成败都 `mark_settled`：失败时前端继续走后续命令，由命令本身把真实错误报出来。
 fn assemble_plugin_host(assembly: HostAssembly) {
@@ -842,8 +845,11 @@ fn assemble_plugin_host(assembly: HostAssembly) {
                 paths: std::sync::Arc::new(crate::plugin::host_adapters::AppHostPaths::new(app_handle_arc.clone())),
             };
 
-            // PluginHost::new 返回 Arc<Self>（属主失败回报端口需要宿主弱引用）
-            let plugin_host = wasm_core::PluginHost::new(
+            // PluginHost::scan 只扫描清单（两段式启动第一段）：不编译任何 wasm，
+            // 清单因此能立刻交给壳；服务层在下方 `warm_up_role_driven` 拉起，
+            // 业务应用首次打开时才按需编译（避免把用户不打开的应用全部现编）。
+            // 返回 Arc<Self>（属主失败回报端口需要宿主弱引用）
+            let plugin_host = wasm_core::PluginHost::scan(
                 storage_parts,
                 &plugins_dir,
                 &user_plugins_dir,
@@ -915,7 +921,7 @@ fn assemble_plugin_host(assembly: HostAssembly) {
                 .build_and_init();
 
             // 注册到 Tauri State（前端 invoke 可用）；db / mdns_advertiser 已在
-            // `PluginHost::new` 之前托管（激活期服务启动需要）
+            // `PluginHost::scan` 之前托管（激活期服务启动需要）
             app_handle.manage(plugin_host.clone());
             // 宿主侧插件生命周期编排层（2026-10-17 lifecycle-sync）：壳动作经它驱动
             // 真实启停/审批/卸载 + enabled/autostart 偏好持久化；boot 装配在其后跑
@@ -925,6 +931,10 @@ fn assemble_plugin_host(assembly: HostAssembly) {
             // 2026-10-20 裁决）。
             let lifecycle = Arc::new(plugin::lifecycle::PluginLifecycleManager::new(plugin_host.clone()));
             app_handle.manage(lifecycle.clone());
+            // 两段式启动第二段：先编译并激活角色驱动层（L1 基础服务 → L2 内部业务），
+            // 认证 / 网关面必须先于业务应用就绪；业务应用（L3）清单已可见，首次打开时
+            // 由 `activate_plugin` 内的按需加载补齐，不再阻塞首屏。
+            plugin_host.warm_up_role_driven().await;
             // 卸载是**完全卸载**（删安装目录 + 按 keepData 处理数据），没有持久
             // 「已卸载」状态需要重放：目录不存在的应用 boot 扫描自然装不进列表；
             // 随包内置应用资源目录只读时卸载会失败（fail-visible，不静默复活）。

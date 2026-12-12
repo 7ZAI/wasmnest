@@ -50,7 +50,7 @@ async fn bundled_id(manager: &PluginLifecycleManager, suffix: &str) -> String {
     id.to_string()
 }
 
-/// boot 装配顺序锁：清理历史激活快照必须发生在 `PluginHost::new` **之前**。
+/// boot 装配顺序锁：清理历史激活快照必须发生在创建 PluginHost **之前**。
 ///
 /// 顺序反了 = wasm-core 先按旧快照把 L3 应用复活（「没打开却显示运行中」的
 /// 绿点假象回归）。机制行为由 wasm-core 自身测试与本文件生命周期用例覆盖，
@@ -62,12 +62,13 @@ fn boot_clears_activation_snapshot_before_creating_host() {
     let clear = boot_rs
         .find("clear_persisted_activation_snapshot(&plugin_storage)")
         .expect("boot 必须在 PluginHost::new 前调用 clear_persisted_activation_snapshot");
+    // 两段式启动的装配入口是 `PluginHost::scan`（清单先出、WASM 按需编译）
     let host_new = boot_rs
-        .find("wasm_core::PluginHost::new")
+        .find("wasm_core::PluginHost::scan")
         .expect("boot 必须创建 PluginHost");
     assert!(
         clear < host_new,
-        "清理激活快照必须在 PluginHost::new 之前（否则旧快照会复活 L3 应用）"
+        "清理激活快照必须在创建 PluginHost 之前（否则旧快照会复活 L3 应用）"
     );
 }
 

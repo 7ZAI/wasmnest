@@ -23,8 +23,8 @@ import { HOST_INTERNAL_CODE, parseInvokeError } from './userError'
 /**
  * `host_ready` 等待上限（毫秒）。
  *
- * 后台装配实测约 0.5–8.8s，但**首启是最坏路径**：wasmtime 编译缓存为空时随包
- * 10 个应用全部现编，Windows 干净机器上再叠加 Defender 实时扫描与磁盘冷读，
+ * 启动装配只含扫描 + 角色驱动层编译；**首启仍是最坏路径**：wasmtime 编译缓存
+ * 为空时服务层组件现编，Windows 干净机器上再叠加 Defender 实时扫描与磁盘冷读，
  * 关掉门上限只会把「装完打开一片空白」变成用户侧故障。因此上限只兜底「装配线程
  * 卡死」，正常路径由装配结束信号立即放行（见 `waitHostReady` 的重试口径）。
  */
@@ -76,8 +76,8 @@ function isUnknownCommandError(e: unknown): boolean {
 /**
  * 等宿主后台装配结束（`host_ready`）。
  *
- * 宿主的 PluginHost 装配（扫描 + 全部 wasm 组件编译实例化 + 角色驱动激活）跑在
- * 后台线程里，`setup` 立即返回让 webview 先加载页面；装配完成前所有依赖
+ * 宿主的 PluginHost 装配（扫描 + 角色驱动层编译激活；业务应用首次打开时按需
+ * 编译）跑在后台线程里，`setup` 立即返回让 webview 先加载页面；装配完成前所有依赖
  * `PluginHost` / `PluginLifecycleManager` 托管状态的命令都会被 Tauri 拒（state 未
  * 托管）。壳首屏在渲染子树、拉应用清单之前先等它。
  *
