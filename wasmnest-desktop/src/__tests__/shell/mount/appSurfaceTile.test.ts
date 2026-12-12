@@ -38,6 +38,7 @@ function mountTile(
     thumbWidth: number
     thumbHeight: number
     leaving: boolean
+    settled: boolean
   }> = {},
 ) {
   return mount(AppSurfaceTile, {
@@ -128,6 +129,43 @@ describe('AppSurfaceTile：卡内真实实例容器', () => {
     expect(wrapper.find('.app-live').attributes('data-live-state')).toBe('fallback')
     expect(wrapper.find('.app-live-fallback').classes()).not.toContain('is-hidden')
     expect(api.leave, '视觉退回品牌卡不等于卸载实例').not.toHaveBeenCalled()
+
+    wrapper.unmount()
+  })
+
+  it('多任务层入场未结束：不搬实例，卡片先停在品牌卡（避免整页闪成壁纸）', async () => {
+    const wrapper = mountTile({ thumbWidth: 640, thumbHeight: 400, settled: false })
+    await nextTick()
+    await nextFrame()
+    await nextTick()
+
+    expect(api.present, '层没盖住应用区前不得把前台实例搬进卡片').not.toHaveBeenCalled()
+    expect(wrapper.find('.app-live').attributes('data-live-state')).toBe('fallback')
+
+    await wrapper.setProps({ settled: true })
+    await nextTick()
+
+    expect(api.present).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('.app-live').attributes('data-live-state')).toBe('live')
+
+    wrapper.unmount()
+  })
+
+  it('实例从卡片被搬走（除点卡切换外的路径）：立刻回品牌卡，不留白块', async () => {
+    const wrapper = mountTile({ thumbWidth: 640, thumbHeight: 400 })
+    await nextTick()
+    const box = wrapper.find('.app-live-surface').element
+    // 模拟注册表把实例搬进 / 搬出卡片（present 是桩，不真实 append）
+    box.appendChild(document.createElement('div'))
+    await new Promise((r) => setTimeout(r, 0))
+    expect(wrapper.find('.app-live').attributes('data-live-state')).toBe('live')
+
+    box.innerHTML = ''
+    await new Promise((r) => setTimeout(r, 0))
+    expect(wrapper.find('.app-live').attributes('data-live-state'), '实例没了必须回品牌卡').toBe(
+      'fallback',
+    )
+    expect(wrapper.find('.tile-stub').exists()).toBe(true)
 
     wrapper.unmount()
   })

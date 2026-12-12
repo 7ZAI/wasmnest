@@ -16,8 +16,9 @@ import { appPath } from '../support/appPaths'
  * 壳没有 chrome——加任何 app 都得重画一遍，且胶囊与标题栏互相叠。
  *
  * 本锁钉住：
- * - L1 应用 / 系统页路由 = 壳标题栏 + 内容（挂载槽 / 系统页卡），且标题栏在前
- *      （bareWindow 除外）；全仓不再有悬浮返回胶囊（它会盖住系统页页头的图标与标题）
+ * - L1 应用 / 系统页路由 = 壳标题栏 + 内容（挂载槽 / 系统页卡），标题栏在壳根
+ *      **单实例**渲染且排在内容之前（bareWindow 除外），主屏不自持标题栏；全仓不再有
+ *      悬浮返回胶囊（它会盖住系统页页头的图标与标题）
  * - L2 终端独立窗口（bareWindow）仍不套壳标题栏（窗口 chrome 由应用自持）
  * - L3 挂载槽只吃剩余高度（flex: 1 1 0 + min-height: 0），不得写 height: 100%
  * - L4 wasm-app 主界面不自绘标题栏：无 TitleBar 组件、根容器用 h-full（不用 h-screen）、
@@ -64,29 +65,31 @@ function collect(dir: string, suffix: string, out: string[] = []): string[] {
 }
 
 const template = templateOf(read(HOST_SHELL))
-/** 应用分支 = 模板里最后一个 `<template v-else>` 起（前一个是 `v-else-if="isSysPage"`） */
-const appBranchAt = template.lastIndexOf('<template v-else>')
-const appBranch = appBranchAt === -1 ? '' : template.slice(appBranchAt)
-const sysBranch = appBranchAt === -1 ? template : template.slice(0, appBranchAt)
+/** 主屏视图：标题栏统一由壳根渲染，它不再自持 */
+const SHELL_VIEW = 'src/shell/views/ShellView.vue'
 
-describe('L1 应用路由 = 壳标题栏 + 挂载槽（标题栏固定常驻）', () => {
-  it('应用分支先渲染 ShellToolbar（bareWindow 例外），再渲染挂载槽', () => {
-    expect(appBranchAt, 'ShellHost 模板里找不到应用分支 <template v-else>').toBeGreaterThan(-1)
-    expect(appBranch, '应用分支必须渲染壳标题栏（wasm-app 不入侵标题栏）').toContain(
-      '<ShellToolbar v-if="!isBareWindow" />',
-    )
-    const toolbarAt = appBranch.indexOf('<ShellToolbar')
-    const slotAt = appBranch.indexOf('<AppMountSlot')
-    expect(slotAt, '应用分支必须渲染应用挂载槽').toBeGreaterThan(-1)
+describe('L1 应用 / 系统页路由 = 壳标题栏 + 内容（标题栏固定常驻、单实例）', () => {
+  it('标题栏在壳根渲染一次（bareWindow 例外），排在挂载槽与系统页卡之前', () => {
+    expect(
+      template.match(/<ShellToolbar\b/g) ?? [],
+      '标题栏必须是壳根上的单一实例（切换面时不重挂载）',
+    ).toHaveLength(1)
+    expect(template, '标题栏由 bareWindow 门控').toContain('<ShellToolbar v-if="!isBareWindow" />')
+    const toolbarAt = template.indexOf('<ShellToolbar')
+    const slotAt = template.indexOf('<AppMountSlot')
+    const screenAt = template.indexOf('<ShellCardScreen')
+    expect(slotAt, '必须渲染应用挂载槽').toBeGreaterThan(-1)
+    expect(screenAt, '必须渲染系统页卡').toBeGreaterThan(-1)
     expect(toolbarAt, '标题栏必须排在挂载槽之前（应用只占其下方区域）').toBeLessThan(slotAt)
+    expect(toolbarAt, '标题栏必须排在系统页卡之前').toBeLessThan(screenAt)
+  })
+
+  it('主屏不再自持标题栏（三种面共用壳根上的同一实例）', () => {
+    expect(templateOf(read(SHELL_VIEW))).not.toContain('<ShellToolbar')
   })
 
   it('全仓无悬浮返回胶囊（系统页也用常驻标题栏，浮层会盖住页头图标）', () => {
-    expect(appBranch).not.toContain('ShellReturnCapsule')
-    expect(sysBranch, '系统页必须有壳标题栏（此前无标题栏、靠悬浮胶囊导航）').toContain(
-      '<ShellToolbar v-if="!isBareWindow" />',
-    )
-    expect(sysBranch).not.toContain('ShellReturnCapsule')
+    expect(template).not.toContain('ShellReturnCapsule')
     // 组件本体也应退役：留着就迟早被某个面按「悬浮导航」再挂回去
     expect(
       existsSync('src/shell/components/ShellReturnCapsule.vue'),
@@ -99,7 +102,7 @@ describe('L2 终端独立窗口（bareWindow）不套壳标题栏', () => {
   it('bareWindow 判据真实存在且门控标题栏', () => {
     const source = read(HOST_SHELL)
     expect(source).toContain("route.meta.bareWindow === true")
-    expect(appBranch).toContain('v-if="!isBareWindow"')
+    expect(template).toContain('v-if="!isBareWindow"')
   })
 })
 

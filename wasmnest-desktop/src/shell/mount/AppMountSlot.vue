@@ -2,7 +2,7 @@
   <!-- 应用挂载槽（机制 B：同窗口挂载独立构建的 app 整包）：
        槽只占壳标题栏（ShellToolbar，固定常驻）以下的区域——wasm-app 不入侵标题栏；
        装载失败 / 契约不匹配 → 显性报错面（fail-visible，不白屏）；
-       挂载中 → 加载面（壳主屏同款骨架，不闪烁）。
+       挂载中 → 加载面（宽限期后才出现、只淡入淡出，不闪一下）。
 
        **DOM 所有权分层（2026-10-21 修）**：应用的挂载容器与宿主的状态层必须分开。
        Vue 的 `app.mount(container)` 会先 `container.innerHTML = ''`——若状态层也在
@@ -13,11 +13,13 @@
   <div class="app-mount-wrap">
     <!-- 应用整包的专用挂载容器（宿主不在里面放任何自己的 DOM） -->
     <div ref="slotEl" class="app-mount-slot"></div>
-    <div v-if="status === 'loading'" class="app-mount-status" role="status">
-      <span class="app-mount-spinner"></span>
-      <span>{{ t('shell.apps.loading') }}</span>
-    </div>
-    <div v-else-if="status === 'error'" class="app-mount-status app-mount-error" role="alert">
+    <Transition name="app-mount-face">
+      <div v-if="showLoadingFace" class="app-mount-status" role="status">
+        <span class="app-mount-spinner"></span>
+        <span>{{ t('shell.apps.loading') }}</span>
+      </div>
+    </Transition>
+    <div v-if="status === 'error'" class="app-mount-status app-mount-error" role="alert">
       <p>{{ t('shell.apps.mountFailed') }}</p>
       <button class="app-mount-retry" @click="retry">{{ t('errors.retry') }}</button>
     </div>
@@ -126,10 +128,55 @@ const slotEl = ref<HTMLElement | null>(null)
 const status = ref<'idle' | 'loading' | 'mounted' | 'error'>('idle')
 
 /**
+ * 加载面宽限：装载在宽限期内完成就不显示加载面。
+ *
+ * 多数装载（bundle 已缓存 + 一次令牌 IPC）在一两百毫秒内完成，立刻显示 spinner
+ * 只会闪一下；只有真的慢下来才告诉用户「还在加载」。
+ */
+const LOADING_FACE_GRACE_MS = 200
+const showLoadingFace = ref(false)
+let loadingFaceTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearLoadingFaceTimer(): void {
+  if (loadingFaceTimer) {
+    clearTimeout(loadingFaceTimer)
+    loadingFaceTimer = null
+  }
+}
+
+watch(status, (next) => {
+  clearLoadingFaceTimer()
+  if (next !== 'loading') {
+    showLoadingFace.value = false
+    return
+  }
+  loadingFaceTimer = setTimeout(() => {
+    loadingFaceTimer = null
+    if (status.value === 'loading') showLoadingFace.value = true
+  }, LOADING_FACE_GRACE_MS)
+})
+
+/**
  * 装载代次：连续切应用（多任务面板连点两张卡）时会有并发装载，
  * 旧代次的装载结果必须丢弃——否则晚回来的旧 app 会盖住新 app 的界面。
  */
 let loadSeq = 0
+
+/**
+ * 本槽当前挂着的 appId（缺省 = 槽里没有实例）。
+ *
+ * 必须自己记账而不是复用 `props.appId`：换应用时 props 已经指向新 app，而槽里
+ * 还留着旧实例（首次装载期要继续显示它，见 {@link mount}）——按 props 摘槽会
+ * 把「正在占位的旧页面」当新页面摘掉。
+ */
+let attachedAppId: string | null = null
+
+/** 把槽里的实例摘掉（只 detach，实例保留在注册表里，可随时 attach 回来） */
+function detachCurrent(): void {
+  if (!attachedAppId) return
+  detachAppBundle(attachedAppId)
+  attachedAppId = null
+}
 
 /** 构建挂载环境：令牌一次性获取；失败 = 显性报错（fail-closed） */
 async function buildEnv(initialRoute: string, appId: string): Promise<AppMountEnv> {
@@ -225,17 +272,22 @@ async function buildEnv(initialRoute: string, appId: string): Promise<AppMountEn
 async function mount(initialRoute: string): Promise<void> {
   const appId = props.appId
   if (!slotEl.value || !appId) {
+    detachCurrent()
     status.value = 'idle'
     return
   }
   const seq = ++loadSeq
+  const slot = slotEl.value
   try {
     // 已保活实例（切回来）：同一实例放回槽位——不重建、不换发通道令牌、**不经过加载面**
     // （保活的意义就是原样回来；闪一下加载面等于告诉用户它被重载了）
     if (hasAppSurface(appId)) {
-      if (!attachAppSurface(slotEl.value, appId)) {
+      // 同一个 app 重复进 mount（重试 / 幂等调用）不能先摘再挂：那会让应用闪一下
+      if (attachedAppId && attachedAppId !== appId) detachCurrent()
+      if (!attachAppSurface(slot, appId)) {
         throw new Error(`app surface registry lost instance: ${appId}`)
       }
+      attachedAppId = appId
       if (seq !== loadSeq) return
       status.value = 'mounted'
       // 后台期间宿主路由可能变过：回来时先同步当前路由（实例内存路由自己消化）
@@ -246,15 +298,27 @@ async function mount(initialRoute: string): Promise<void> {
     status.value = 'loading'
     const env = await buildEnv(initialRoute, appId)
     if (seq !== loadSeq) return // 期间已切到别的应用：本次装载作废
-    await mountAppBundle(slotEl.value, env)
+    // 首次装载走暂存：新实例已落进槽里按应用区尺寸布局，但绝对定位 + 不可见、
+    // 不参与 flex 布局；旧实例继续占满槽位。装载完成后再同一帧换位——
+    // 几百毫秒的装载期里界面不会空成壁纸（用户反馈的「切换闪屏」根因）。
+    await mountAppBundle(slot, env, { staged: true })
     if (seq !== loadSeq) {
-      // 挂载完成时才发现过期：实例已属于运行中的应用 → 只摘槽，不销毁
+      // 装载完成时才发现过期：实例已属于运行中的应用 → 只摘槽，不销毁
       detachAppBundle(appId)
       return
     }
+    detachCurrent()
+    if (!attachAppSurface(slot, appId)) {
+      throw new Error(`app surface registry lost instance: ${appId}`)
+    }
+    attachedAppId = appId
     status.value = 'mounted'
   } catch (e) {
-    if (seq === loadSeq) status.value = 'error'
+    if (seq === loadSeq) {
+      status.value = 'error'
+      // 失败面必须显性（ADR 0030）：旧页面不留在后面假装「切换成功」
+      detachCurrent()
+    }
     // ADR 0030：技术详情只进日志。此前把 `e.message` 直接铺在界面上，用户看到的是
     // 浏览器原文（`Importing a module script failed.`）与 ABI/linker 错误——既不可读，
     // 也让「哪个环节坏了」无处可查（日志里带 appId，排障看这里）。
@@ -279,12 +343,16 @@ watch(
  *
  * 必须单独盯 `props.appId`：ShellHost 里本组件常驻，两个应用路由之间切换时
  * Vue 会**复用同一个实例**（只改 props，onMounted 不会触发）。
+ *
+ * 旧实例的摘除不在 watcher 里抢先做：首次装载要让它继续占位到新实例就绪
+ * （见 `mount` 的暂存换位）；否则装载期槽里空着，切换瞬间会闪一下壁纸。
  */
 watch(
   () => props.appId,
-  async (newId, oldId) => {
-    if (oldId && oldId !== newId) detachAppBundle(oldId)
+  async (newId) => {
     if (!newId) {
+      loadSeq += 1
+      detachCurrent()
       status.value = 'idle'
       return
     }
@@ -303,7 +371,11 @@ onMounted(() => {
 onBeforeUnmount(() => {
   // 作废在途装载，并把实例从槽里摘掉（保留实例：ShellHost 卸载 ≠ 应用停用）
   loadSeq += 1
-  if (props.appId) detachAppBundle(props.appId)
+  clearLoadingFaceTimer()
+  if (attachedAppId) {
+    detachAppBundle(attachedAppId)
+    attachedAppId = null
+  }
 })
 
 defineExpose({ status })
@@ -356,6 +428,25 @@ defineExpose({ status })
   color: var(--text-secondary);
   font-size: calc(14px * var(--ui-scale, 1));
 }
+/* 加载面：宽限期后才出现（见脚本），出现 / 收起只淡入淡出 opacity。
+   收起时不再拦点击——应用已就绪，淡出的遮罩不该吞掉用户的第一下点击。 */
+.app-mount-face-enter-active,
+.app-mount-face-leave-active {
+  transition: opacity var(--motion-duration-fast) var(--motion-ease);
+}
+.app-mount-face-enter-from,
+.app-mount-face-leave-to {
+  opacity: 0;
+}
+.app-mount-face-leave-active {
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-mount-face-enter-active,
+  .app-mount-face-leave-active {
+    transition: none;
+  }
+}
 .app-mount-spinner {
   width: 22px;
   height: 22px;
@@ -400,5 +491,32 @@ defineExpose({ status })
 .app-instance-host > * {
   flex: 1 1 auto;
   min-height: 0;
+}
+
+/* 换应用装载期（首次打开新 app）：新实例先以暂存态落进槽里——按应用区尺寸布局，
+   但绝对定位 + 不可见、不参与 flex 布局。旧实例继续占满槽位，装载完成后
+   `attach` 摘掉本类，新旧实例在同一帧换位：切换过程不露壁纸、不闪。
+   `visibility: hidden` 仍保留布局，应用首帧量到的就是最终应用区尺寸。 */
+.app-instance-host.app-instance-staged {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* 多任务层打开期间：槽里的前台实例与层同节奏淡出。
+   打开多任务会把前台实例搬进卡片；搬运瞬间槽里就是空的，而层的淡入要 130ms，
+   这中间整页会露出壁纸（实机录屏里的闪屏）。让实例先淡出，层的虚化底接上来，
+   搬运发生在层完全盖住之后。类由 `ShellTaskSwitcher` 经 `veilAppSurfaceSlot` 开合。 */
+.app-mount-slot.is-shell-veiled > .app-instance-host {
+  opacity: 0;
+  transition: opacity var(--motion-duration-fast) var(--motion-ease);
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-mount-slot.is-shell-veiled > .app-instance-host {
+    transition: none;
+  }
 }
 </style>

@@ -104,7 +104,8 @@
                   :tone="toneOf(key)"
                   :thumb-width="thumbSize.width"
                   :thumb-height="thumbSize.height"
-                  :leaving="switchingCard === key"
+                  :settled="layerSettled"
+                  :leaving="switchingCard === key || switchingFrom === key"
                 />
                 <!-- 系统页卡：没有 app bundle，保持品牌渐变 + 36px glyph -->
                 <span v-else class="glyph-box tone-system ts-sys-glyph">
@@ -194,7 +195,7 @@ import {
 import ShellIcon from './ShellIcon.vue'
 import ShellAppTile from './ShellAppTile.vue'
 import AppSurfaceTile from '../mount/AppSurfaceTile.vue'
-import { appViewportAspect, returnAppSurfaceToSlot } from '../mount/useAppMount'
+import { appViewportAspect, returnAppSurfaceToSlot, veilAppSurfaceSlot } from '../mount/useAppMount'
 import type { CardKey } from '../types'
 import type { ShellAppEntry } from '../composables/useShellApps'
 
@@ -518,6 +519,26 @@ function thumbStyle(): Record<string, string> {
 }
 
 /**
+ * 层入场是否已结束（完全盖住应用区）。
+ *
+ * 卡片换真实实例（`AppSurfaceTile`）必须等它：前台实例还在挂载槽里，层淡入期间
+ * 就搬进卡片，会让整页在半透明的层背后瞬间空成壁纸（实机录屏可见的闪屏）。
+ * 时长 = 层入场同一条 `--motion-duration-fast`（130ms）+ 一帧余量；这里只兜
+ * 入场节奏，不承担样式真源。
+ */
+const LAYER_ENTER_SETTLE_MS = 160
+const layerSettled = ref(false)
+let settleTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearSettleTimer(): void {
+  if (settleTimer) {
+    clearTimeout(settleTimer)
+    settleTimer = null
+  }
+  layerSettled.value = false
+}
+
+/**
  * 打开即量卡片带并跟踪尺寸变化，关闭即断开；顺便把焦点收进全屏层
  * （否则 Tab 还会走背后的工具栏 / 应用内容——全屏层是模态的）。
  */
@@ -526,6 +547,10 @@ function syncBandAndFocus(): void {
     unobserveBand()
     // 层收起 = 本轮关闭动效的终点：幽灵与交错标志不能留给下一次打开
     releaseAllGhosts()
+    clearSettleTimer()
+    // 先把槽里的实例放回可见态，再送回挂载槽——层淡出的整段时间里
+    // 背后就是应用页面，不会先露壁纸再「跳」出应用
+    veilAppSurfaceSlot(false)
     restoreOriginAfterClose()
     return
   }
@@ -534,6 +559,14 @@ function syncBandAndFocus(): void {
   slotOriginAppId = activeAppCardId()
   switchedTo = null
   switchingCard.value = null
+  switchingFrom.value = null
+  // 层淡入期间前台实例先留在挂载槽（与层同节奏淡出），入场结束再搬进卡片
+  clearSettleTimer()
+  veilAppSurfaceSlot(true)
+  settleTimer = setTimeout(() => {
+    settleTimer = null
+    layerSettled.value = true
+  }, LAYER_ENTER_SETTLE_MS)
   measureBand()
   observeBand()
   rootEl.value?.focus()
@@ -552,13 +585,22 @@ let slotOriginAppId: string | null = null
 let switchedTo: CardKey | null = null
 
 /**
- * 本次由点卡片切走的卡。
+ * 本次由点卡片切走的卡（切换目标）。
  *
  * 切换后 `AppMountSlot` 会立刻把目标实例搬回挂载槽，卡片缩略区会变成空盒；
  * 层这时还在淡出，观众看到的是「卡片内容突然没了」。这张卡在点击那一刻先切回
  * 品牌卡（实例不卸载，仍由挂载槽接管），缩略内容与层一起淡出。
  */
 const switchingCard = ref<CardKey | null>(null)
+
+/**
+ * 本次被切走的原前台卡。
+ *
+ * 原前台实例由 `AppMountSlot` 摘槽 → 缩略区同样会空成一个白块；两张卡必须
+ * 同帧退回品牌卡，层淡出期间才是一块完整的卡板，而不是两块白斑（用户反馈的
+ * 「切换时残影 / 闪烁」）。
+ */
+const switchingFrom = ref<CardKey | null>(null)
 
 function activeAppCardId(): string | null {
   const key = state.activeCard.value
@@ -602,6 +644,8 @@ onBeforeUnmount(() => {
   }
   unobserveBand()
   releaseAllGhosts()
+  clearSettleTimer()
+  veilAppSurfaceSlot(false)
 })
 
 // ---- 卡片 key 解析（面 key = 'app:<pluginId>' / 'sys:<pageId>'） ----
@@ -654,8 +698,10 @@ function onBackdropClick(e: MouseEvent): void {
 function switchTo(key: CardKey): void {
   // 记录切换目标：收起时据此判断实例去向（切到别的面不抢挂载槽）
   switchedTo = key
-  // 点任何一张卡都会让实例离开卡片（当前卡送回挂载槽，别的卡由挂载槽重绑），
-  // 先让这张卡切回品牌卡占位，层淡出期间不露空盒。
+  // 两张卡都会丢掉缩略内容（原前台实例被摘槽、目标实例搬回挂载槽）：
+  // 同一帧一起退回品牌卡，层淡出期间不留白块。
+  const origin = state.activeCard.value
+  switchingFrom.value = origin && origin !== key && kindOf(origin) === 'app' ? origin : null
   switchingCard.value = key
   state.activateCard(key)
 }
@@ -703,7 +749,7 @@ function close(): void {
   inset: 0;
   /* 层序：盖住工具栏（30）与应用内容，但让模态对话框（50）、启动屏（100）与
      授权闸门（9999）压在上面——多任务是"浏览"，不该挡住必须应答的安全弹窗 */
-  z-index: 44;
+  z-index: var(--z-switcher);
   display: flex;
   flex-direction: column;
   outline: none;

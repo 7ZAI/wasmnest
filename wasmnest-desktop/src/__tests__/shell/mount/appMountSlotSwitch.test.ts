@@ -134,6 +134,35 @@ describe('AppMountSlot 换应用（多任务切换）', () => {
     const env = mountAppBundle.mock.calls[1][1] as { appId: string; initialRoute: string }
     expect(env.appId).toBe(APP_B)
     expect(env.initialRoute).toBe('/chat')
+    // 首次装载走暂存：旧实例继续占位到新实例就绪（换位在同一帧，不闪壁纸）
+    expect(mountAppBundle.mock.calls[1][2]).toEqual({ staged: true })
+  })
+
+  it('首次装载新应用期间旧实例保留在槽里（就绪后一次性换位，不闪壁纸）', async () => {
+    await mountWith(APP_A, '/sessions')
+    detachAppBundle.mockClear()
+
+    let release: (() => void) | null = null
+    mountAppBundle.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(makeHandle())
+        }),
+    )
+
+    await wrapper!.setProps({ appId: APP_B, route: '/chat' })
+    await flushPromises()
+
+    expect(
+      detachAppBundle,
+      '新应用未就绪前旧实例必须继续挂槽（提前摘会让整页空成壁纸）',
+    ).not.toHaveBeenCalledWith(APP_A)
+
+    release?.()
+    await flushPromises()
+
+    expect(detachAppBundle, '新实例就绪后再摘旧实例').toHaveBeenCalledWith(APP_A)
+    expect((wrapper!.vm as unknown as { status: string }).status).toBe('mounted')
   })
 
   it('同一 appId 内换 route → 只通知应用消化，不重建实例（反例）', async () => {
@@ -177,6 +206,35 @@ describe('AppMountSlot 换应用（多任务切换）', () => {
 
     expect((wrapper!.vm as unknown as { status: string }).status).toBe('mounted')
     expect(wrapper!.find('.app-mount-status').exists(), '保活切回不应出现加载 / 失败面').toBe(false)
+  })
+
+  it('装载在宽限期内完成 → 不出现加载面（不闪一下）', async () => {
+    await mountWith(APP_A, '/sessions')
+
+    expect((wrapper!.vm as unknown as { status: string }).status).toBe('mounted')
+    expect(wrapper!.find('.app-mount-status').exists(), '快速装载不该闪加载面').toBe(false)
+  })
+
+  it('装载超过宽限期 → 才显示加载面，装载完成后收起', async () => {
+    let release: (() => void) | null = null
+    mountAppBundle.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(makeHandle())
+        }),
+    )
+
+    await mountWith(APP_A, '/sessions')
+    expect(wrapper!.find('.app-mount-status').exists(), '宽限期内不显示').toBe(false)
+
+    await new Promise((r) => setTimeout(r, 260))
+    expect(wrapper!.find('.app-mount-status').exists(), '超过宽限期应显示加载面').toBe(true)
+
+    release?.()
+    await flushPromises()
+    await new Promise((r) => setTimeout(r, 60))
+    expect((wrapper!.vm as unknown as { status: string }).status).toBe('mounted')
+    expect(wrapper!.find('.app-mount-status').exists(), '装载完成后加载面收起').toBe(false)
   })
 
   it('离开应用面（appId 置空）→ 只摘槽，不销毁', async () => {
@@ -246,6 +304,8 @@ describe('AppMountSlot DOM 所有权（状态层不得与应用挂载容器同�
       attachTo: document.body,
     })
     await flushPromises()
+    // 加载面有宽限期（装载很快时不显示，见组件脚本）：等到它出现再断言
+    await new Promise((r) => setTimeout(r, 260))
 
     const slot = wrapper.find('.app-mount-slot')
     const status = wrapper.find('.app-mount-status')

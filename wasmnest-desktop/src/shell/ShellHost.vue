@@ -1,5 +1,5 @@
 <template>
-  <!-- 启动画面：z-[100] 覆盖一切，壳初始化完成后淡出（启动链路唯一加载面，
+  <!-- 启动画面：z-[var(--z-loading)] 覆盖一切，壳初始化完成后淡出（启动链路唯一加载面，
        ShellBootScreen 已退役——启动语义并入 SplashLoading 绘画动画版） -->
   <SplashLoading :visible="showSplash" />
 
@@ -12,28 +12,21 @@
     :style="wallStyle"
   >
     <!-- ============ 壳态 / 应用态分流（路由为事实源） ============ -->
-    <!-- 主屏（'/'）：ShellToolbar + ShellHome + 覆层 -->
-    <ShellView v-if="isHome" />
-
-    <!-- 系统页（/sys/*）：壳标题栏 + 系统页卡（页头 + 页体，2026-10-19 起无互切 tab）。
+    <!-- 标题栏：壳的固定 chrome，三种面（主屏 / 系统页 / 应用态）共用**同一个实例**——
+         放在分流之前，切换面时它不重挂载（工具栏里的应用图标、铃铛状态不会每次
+         切换都重新解析 / 重画）。页体永远从标题栏**以下**开始。
          此前系统页用一颗 position:fixed 的悬浮返回胶囊当导航——胶囊压在页头左上角，
          正好盖住系统页图标与标题（用户反馈的「图标被入侵/显示不全」根因）。
-         现在三种面（主屏 / 系统页 / 应用态）共用同一行常驻标题栏，页体永远从
-         标题栏**以下**开始，不再有任何浮层叠在页面上。 -->
-    <template v-else-if="isSysPage">
-      <ShellToolbar v-if="!isBareWindow" />
-      <ShellCardScreen />
-    </template>
+         唯一例外是终端独立窗口（bareWindow：该路由由宿主另开窗口装载，窗口 chrome
+         由应用自持）。 -->
+    <ShellToolbar v-if="!isBareWindow" />
 
-    <!-- 应用界面（app 路由）：壳标题栏 + 应用挂载槽（机制 B：装载独立构建的 app 整包）。
-         标题栏是壳的固定 chrome——wasm-app 的每一页都只占标题栏**以下**的区域，
-         不得自绘标题栏 / 窗口控制（2026-10-17 用户裁决）。唯一例外是终端独立窗口
-         （bareWindow：该路由由宿主另开窗口装载，窗口 chrome 由应用自持）。 -->
-    <template v-else>
-      <ShellToolbar v-if="!isBareWindow" />
-    </template>
+    <!-- 主屏（'/'）：应用 / 系统网格；系统页（/sys/*）走下一个分支：系统页卡（页头 + 页体） -->
+    <ShellView v-if="isHome" />
+    <ShellCardScreen v-else-if="isSysPage" />
 
-    <!-- 常驻应用挂载槽（2026-10-23 表面保活）：切走只 `v-show` 隐藏（实例 / DOM 保留），
+    <!-- 应用界面（app 路由）：应用挂载槽（机制 B：装载独立构建的 app 整包）。
+         常驻（2026-10-23 表面保活）：切走只 `v-show` 隐藏（实例 / DOM 保留），
          不再随路由分支销毁；停用 / 卸载由下方运行态 disposer 调 disposeAppBundle。 -->
     <AppMountSlot v-show="isAppRoute" :app-id="currentAppId" :route="route.fullPath" />
 

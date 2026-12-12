@@ -67,6 +67,17 @@ describe('应用表面实例注册表', () => {
     expect(handle.setActive).toHaveBeenCalledTimes(1)
   })
 
+  it('attach 摘掉装载层的暂存类（首次装载完成后实例才参与布局 / 可见）', () => {
+    host.classList.add('app-instance-staged')
+    registry.register(APP, host, handle)
+
+    registry.attach(APP, slot)
+
+    expect(host.classList.contains('app-instance-staged'), '就位 = 唯一去掉暂存态的动作').toBe(
+      false,
+    )
+  })
+
   it('attach 未知实例返回 false（调用方应改走首次装载）', () => {
     expect(registry.attach('ghost', slot)).toBe(false)
   })
@@ -359,6 +370,17 @@ describe('多任务卡预览态：真实实例搬运（2026-10-30）', () => {
     expect(registry.detachPreview(APP)).toBe(false)
     expect(registry.fitPreview(APP)).toBe(false)
     expect(host.parentElement).toBe(slot)
+  })
+
+  it('预览态 detach：按实例整幅尺寸记账，不能把卡片盒子当成应用区', () => {
+    // 回归（2026-12-12）：切应用时先 detach 旧实例，原实现先清缩放样式再量
+    // 父元素（卡片缩略区 640×400）→ 应用整幅被记成缩略区大小；下一次开多任务
+    // 若拿不到槽尺寸，整批卡片会按错误比例缩放（画面突然变小 / 变扁）。
+    registry.attachPreview(APP, box)
+
+    registry.detach(APP)
+
+    expect(registry.get(APP)?.size).toEqual({ width: 1280, height: 800 })
   })
 
   it('未知实例 attachPreview 返回 false（卡片回退品牌卡）', () => {

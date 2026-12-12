@@ -101,6 +101,16 @@ export interface AppSurfaceRegistry {
   dispose(appId: string): Promise<boolean>
 }
 
+/**
+ * 首次装载的「暂存」类：实例已落进挂载槽（能按应用区尺寸布局），但绝对定位 +
+ * 不可见、不参与槽内 flex 布局——换应用时旧实例继续占位，装载完成后
+ * `attach` 摘掉本类，新旧实例在同一帧一次性换位（不露壁纸、不闪）。
+ *
+ * 由装载层（`useAppMount`）在创建容器时加上；注册表在 `attach` 时负责摘掉：
+ * 「就位」的唯一动作在 `attach`，不另开第二个状态位。
+ */
+export const APP_SURFACE_STAGED_CLASS = 'app-instance-staged'
+
 /** 预览态写在容器上的内联样式（摘下时逐项清掉，挂载槽的 CSS 尺寸规则要能重新生效） */
 const PREVIEW_STYLE_PROPS = [
   'position',
@@ -217,6 +227,26 @@ function fitPreviewStyle(
   host.style.transform = `translate(${x}px, ${y}px) scale(${scale})`
 }
 
+/**
+ * 预览态的布局尺寸：内联 width / height 就是应用整幅（`fitPreviewStyle` 按应用区
+ * 写入），transform 只做视觉缩放、不影响布局。容器量不到时再退回 offset 实测。
+ *
+ * **不能**沿用 `measureInDocument`：预览态的父元素是卡片缩略区，量到的是卡片盒子
+ * （约 1/4 应用区），把缩略区当成「应用整幅」会让下一次卡片比例整体解错。
+ */
+function measurePreviewLayout(surface: AppSurfaceRecord): void {
+  const width = Number.parseFloat(surface.host.style.width)
+  const height = Number.parseFloat(surface.host.style.height)
+  if (width > 0 && height > 0) {
+    surface.size = { width, height }
+    return
+  }
+  const offsetWidth = surface.host.offsetWidth
+  const offsetHeight = surface.host.offsetHeight
+  if (!(offsetWidth > 0) || !(offsetHeight > 0)) return
+  surface.size = { width: offsetWidth, height: offsetHeight }
+}
+
 /** 进入预览态：固定整幅尺寸 + 内联缩放 + inert（卡片里的实例不可交互 / 不可聚焦） */
 function applyPreviewStyle(
   surface: AppSurfaceRecord,
@@ -268,6 +298,9 @@ export function createAppSurfaceRegistry(): AppSurfaceRegistry {
     attach(appId, slotEl) {
       const surface = surfaces.get(appId)
       if (!surface) return false
+      // 暂存实例就位：摘掉暂存类（装载层加的绝对定位 / 不可见规则随之失效），
+      // 与旧实例换位在同一帧完成，不经过空白帧
+      surface.host.classList.remove(APP_SURFACE_STAGED_CLASS)
       if (surface.location === 'preview') clearPreviewStyle(surface.host)
       if (surface.host.parentElement !== slotEl) slotEl.appendChild(surface.host)
       surface.location = 'slot'
@@ -316,8 +349,13 @@ export function createAppSurfaceRegistry(): AppSurfaceRegistry {
     detach(appId) {
       const surface = surfaces.get(appId)
       if (!surface) return false
-      if (surface.location === 'preview') clearPreviewStyle(surface.host)
-      measureInDocument(surface)
+      if (surface.location === 'preview') {
+        // 先按内联整幅尺寸记账，再清缩放样式——预览态不能量卡片盒子（见 measurePreviewLayout）
+        measurePreviewLayout(surface)
+        clearPreviewStyle(surface.host)
+      } else {
+        measureInDocument(surface)
+      }
       surface.host.remove()
       surface.location = 'detached'
       if (surface.active) {

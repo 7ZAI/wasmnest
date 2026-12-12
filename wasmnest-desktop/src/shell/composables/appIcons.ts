@@ -109,6 +109,18 @@ export async function appIconUrl(
   }
 }
 
+/**
+ * 已缓存的应用图标 URL（同步读）；没解析过 → undefined。
+ *
+ * 图块重挂载（切回主屏 / 工具栏重渲染）时用它做初值：第一帧就带上真实图标，
+ * 不必先画回退 glyph 再换成图标（那一下在切页时很显眼）。
+ */
+export function cachedAppIconUrl(appId: string, iconFile?: string): string | undefined {
+  if (!appId) return undefined
+  const file = iconFile && iconFile.trim() !== '' ? iconFile.trim() : DEFAULT_ICON_FILE
+  return urlCache.get(`${appId}\u0000${file}`)
+}
+
 /** 清空缓存（测试隔离；目录变更时也可用） */
 export function clearAppIconCache(): void {
   urlCache.clear()

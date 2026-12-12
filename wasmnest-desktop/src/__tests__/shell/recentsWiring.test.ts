@@ -1,5 +1,5 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { nextTick, ref } from 'vue'
 import type { Ref } from 'vue'
 import { existsSync, readFileSync } from 'node:fs'
@@ -38,6 +38,8 @@ const mocks = vi.hoisted(() => ({
   appsStore: null as unknown as Record<string, unknown>,
   /** 挂载层 API 桩：多任务收起时把前台实例送回挂载槽 */
   returnAppSurfaceToSlot: vi.fn(() => true),
+  /** 挂载层 API 桩：层开合时槽内实例的视觉淡出 / 恢复 */
+  veilAppSurfaceSlot: vi.fn(),
 }))
 
 vi.mock('@/shell/composables/useShellState', () => ({
@@ -46,6 +48,7 @@ vi.mock('@/shell/composables/useShellState', () => ({
 
 vi.mock('@/shell/mount/useAppMount', () => ({
   returnAppSurfaceToSlot: mocks.returnAppSurfaceToSlot,
+  veilAppSurfaceSlot: mocks.veilAppSurfaceSlot,
   presentAppSurfaceInPreview: vi.fn(() => false),
   fitAppSurfacePreview: vi.fn(() => false),
   leaveAppSurfacePreview: vi.fn(() => false),
@@ -61,6 +64,7 @@ vi.mock('@/shell/composables/useShellApps', async () => {
 
 vi.mock('@/shell/composables/appIcons', () => ({
   appIconUrl: vi.fn(),
+  cachedAppIconUrl: vi.fn(() => undefined),
   clearAppIconCache: vi.fn(),
 }))
 
@@ -157,9 +161,13 @@ beforeEach(() => {
   }
   vi.mocked(appIconUrl).mockReset()
   mocks.returnAppSurfaceToSlot.mockClear()
+  mocks.veilAppSurfaceSlot.mockClear()
 })
 
 afterEach(() => {
+  // 卸载组件（而不是只清 body）：层有入场节奏计时器，卸载路径负责清掉
+  switcherWrap?.unmount()
+  switcherWrap = null
   document.body.innerHTML = ''
 })
 
@@ -171,9 +179,9 @@ const TILE_STUB = {
     '<span class="tile-stub" :data-plugin-id="pluginId ?? \'\'" :data-icon-file="iconFile ?? \'\'"></span>',
 }
 const PREVIEW_STUB = {
-  props: ['appId', 'icon', 'iconFile', 'tone', 'leaving'],
+  props: ['appId', 'icon', 'iconFile', 'tone', 'leaving', 'settled'],
   template:
-    '<div class="surface-stub" :data-app-id="appId" :data-leaving="leaving ? \'true\' : \'false\'"></div>',
+    '<div class="surface-stub" :data-app-id="appId" :data-leaving="leaving ? \'true\' : \'false\'" :data-settled="settled ? \'true\' : \'false\'"></div>',
 }
 
 function mountHome() {
@@ -194,11 +202,15 @@ function q(selector: string): HTMLElement {
   return node as HTMLElement
 }
 
+/** 全屏层组件实例：卸载时必须走 unmount（清掉入场节奏计时器等句柄） */
+let switcherWrap: VueWrapper | null = null
+
 function mountSwitcher() {
   const wrapper = mount(ShellTaskSwitcher, {
     global: { stubs: { ShellAppTile: TILE_STUB, AppSurfaceTile: PREVIEW_STUB } },
     attachTo: document.body,
   })
+  switcherWrap = wrapper
   return wrapper
 }
 
@@ -397,7 +409,7 @@ describe('全屏层卡片装配（挂载 DOM 断言）', () => {
     expect(openBtn!.querySelector('.surface-stub, .ts-thumb, .ts-meta')).toBeNull()
   })
 
-  it('点卡切到别的应用：目标卡先退回品牌卡占位，缩略区不在层淡出时变空', async () => {
+  it('点卡切到别的应用：原前台卡与目标卡同帧退回品牌卡，缩略区不在层淡出时变白', async () => {
     mocks.state.recentsOpen.value = true
     mocks.state.cards.value = ['app:a', 'app:b']
     mocks.state.activeCard.value = 'app:a'
@@ -412,9 +424,41 @@ describe('全屏层卡片装配（挂载 DOM 断言）', () => {
     await nextTick()
 
     const surfaces = document.body.querySelectorAll('.surface-stub')
-    expect(surfaces[0]!.getAttribute('data-leaving'), '当前前台卡不退回品牌卡').toBe('false')
+    // 两张卡都会失去缩略内容（原前台实例被摘槽、目标实例搬回挂载槽）：
+    // 视觉都必须先退回品牌卡，否则层淡出期间留下白块
+    expect(surfaces[0]!.getAttribute('data-leaving'), '原前台卡也要退回品牌卡').toBe('true')
     expect(surfaces[1]!.getAttribute('data-leaving'), '被切走的目标卡先占位').toBe('true')
     expect(mocks.state.activateCard).toHaveBeenCalledWith('app:b')
+  })
+
+  it('点卡切换前的入场阶段不搬实例（层未就位，避免整页闪成壁纸）', async () => {
+    mocks.state.recentsOpen.value = true
+    mocks.state.cards.value = ['app:a', 'sys:x']
+    mocks.state.activeCard.value = 'app:a'
+    mocks.appsStore.appOf = vi.fn((id: string) => entry({ id, pluginId: id, name: id }))
+    mountSwitcher()
+    await nextTick()
+
+    const surface = document.body.querySelector('.surface-stub')!
+    expect(surface.getAttribute('data-settled'), '层入场未完成 → 卡片先占位').toBe('false')
+
+    await new Promise((r) => setTimeout(r, 220))
+    await nextTick()
+    expect(surface.getAttribute('data-settled'), '层就位后才允许把实例搬进卡片').toBe('true')
+  })
+
+  it('层开合时槽内前台实例与层同节奏淡出 / 恢复', async () => {
+    mocks.state.recentsOpen.value = true
+    mocks.state.cards.value = ['app:a']
+    mocks.state.activeCard.value = 'app:a'
+    mocks.appsStore.appOf = vi.fn((id: string) => entry({ id, pluginId: id, name: id }))
+    mountSwitcher()
+    await nextTick()
+    expect(mocks.veilAppSurfaceSlot).toHaveBeenLastCalledWith(true)
+
+    mocks.state.recentsOpen.value = false
+    await nextTick()
+    expect(mocks.veilAppSurfaceSlot).toHaveBeenLastCalledWith(false)
   })
 
   it('「运行中」不再用 chip 重复（后台卡默认就是在跑）；异常态仍提示', async () => {

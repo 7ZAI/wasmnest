@@ -44,19 +44,24 @@ function iconBlock(source: string, name: string): string {
 }
 
 describe('L1 系统页 = 常驻标题栏 + 系统页卡（无浮层压页头）', () => {
-  it('系统页分支先渲染 ShellToolbar，再渲染 ShellCardScreen', () => {
+  it('标题栏在壳根渲染一次并排在系统页卡之前；主屏不再自持标题栏', () => {
     const template = templateOf(read(HOST_SHELL))
-    const sysAt = template.indexOf('v-else-if="isSysPage"')
-    expect(sysAt, 'ShellHost 模板里找不到系统页分支').toBeGreaterThan(-1)
-    const appAt = template.lastIndexOf('<template v-else>')
-    const sysBranch = template.slice(sysAt, appAt === -1 ? undefined : appAt)
-    expect(sysBranch, '系统页必须有壳标题栏（此前无标题栏，靠悬浮胶囊导航）').toContain(
-      '<ShellToolbar',
-    )
-    const toolbarAt = sysBranch.indexOf('<ShellToolbar')
-    const screenAt = sysBranch.indexOf('<ShellCardScreen')
-    expect(screenAt, '系统页分支必须渲染系统页卡').toBeGreaterThan(-1)
+    expect(
+      template.indexOf('v-else-if="isSysPage"'),
+      'ShellHost 模板里找不到系统页分支',
+    ).toBeGreaterThan(-1)
+    expect(
+      template.match(/<ShellToolbar\b/g) ?? [],
+      '标题栏必须是壳根上的单一实例（此前无标题栏、靠悬浮胶囊导航）',
+    ).toHaveLength(1)
+    const toolbarAt = template.indexOf('<ShellToolbar')
+    const screenAt = template.indexOf('<ShellCardScreen')
+    expect(screenAt, '必须渲染系统页卡').toBeGreaterThan(-1)
     expect(toolbarAt, '标题栏必须排在系统页卡之前（页体只占其下方区域）').toBeLessThan(screenAt)
+    expect(
+      templateOf(read('src/shell/views/ShellView.vue')),
+      '主屏不再自持标题栏（三种面共用壳根上的同一实例）',
+    ).not.toContain('<ShellToolbar')
   })
 
   it('系统页卡自身是定高纵向 flex（页头 / 页体两段各自让位给滚动）', () => {

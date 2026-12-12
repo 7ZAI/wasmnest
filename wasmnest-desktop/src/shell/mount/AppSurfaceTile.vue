@@ -42,31 +42,46 @@ import {
 import ShellAppTile from '../components/ShellAppTile.vue'
 import type { AppTone } from '../composables/state'
 
-const props = defineProps<{
-  /** 应用 id（= 插件 id）；实例按它从表面注册表取 */
-  appId: string
-  /** 回退图标：壳内 glyph 名（应用自带图标不可用时显示） */
-  icon: string
-  /** manifest.icon 里的文件名（缺省 icon.svg） */
-  iconFile?: string
-  tone: AppTone | 'system'
-  /**
-   * 缩略区尺寸（px，可选）：由 `recentsLayout` 的解算结果给出。
-   *
-   * 首帧按它算缩放，避免卡片带还没写成 `--ts-card-w` 时先按兜底三等分缩一次再跳。
-   * 但它不是唯一依据：实例容器自己的尺寸仍在变（窗口缩放 / 卡片数变化 / 字号档位
-   * 动了信息条高度），所以 ResizeObserver 必须常驻，尺寸变化时**以 DOM 实测为准**
-   * 重新校正。0 / 缺省 → 直接量容器。
-   */
-  thumbWidth?: number
-  thumbHeight?: number
-  /**
-   * 卡片即将切走（点卡切换到别的应用）：目标实例马上会被挂载槽搬走，
-   * 缩略区先切回品牌卡占位，避免层淡出期间露出一只空盒。
-   * 只影响视觉，不 detach / unmount 实例——生命周期仍由挂载槽接管。
-   */
-  leaving?: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    /** 应用 id（= 插件 id）；实例按它从表面注册表取 */
+    appId: string
+    /** 回退图标：壳内 glyph 名（应用自带图标不可用时显示） */
+    icon: string
+    /** manifest.icon 里的文件名（缺省 icon.svg） */
+    iconFile?: string
+    tone: AppTone | 'system'
+    /**
+     * 缩略区尺寸（px，可选）：由 `recentsLayout` 的解算结果给出。
+     *
+     * 首帧按它算缩放，避免卡片带还没写成 `--ts-card-w` 时先按兜底三等分缩一次再跳。
+     * 但它不是唯一依据：实例容器自己的尺寸仍在变（窗口缩放 / 卡片数变化 / 字号档位
+     * 动了信息条高度），所以 ResizeObserver 必须常驻，尺寸变化时**以 DOM 实测为准**
+     * 重新校正。0 / 缺省 → 直接量容器。
+     */
+    thumbWidth?: number
+    thumbHeight?: number
+    /**
+     * 卡片即将切走（点卡切换应用）：目标实例马上会被挂载槽搬走 / 当前前台实例
+     * 正被摘走，缩略区先切回品牌卡占位，避免层淡出期间露出一只空盒（白块）。
+     * 只影响视觉，不 detach / unmount 实例——生命周期仍由挂载槽接管。
+     */
+    leaving?: boolean
+    /**
+     * 多任务层的入场动画是否已结束（层完全盖住应用区）。
+     *
+     * 层淡入期间**不搬实例**：前台实例还在挂载槽里，此时搬进卡片会让整页在
+     * 半透明的层背后瞬间空成壁纸。等层就位后再搬，搬运被层完全遮住；
+     * 卡片先以品牌卡占位，实例就位后画面淡入（与既有 live 淡入同一条）。
+     */
+    settled?: boolean
+  }>(),
+  {
+    // 布尔 prop 缺省会被 Vue 归成 false：这里必须显式缺省为 true，
+    // 否则任何不传 settled 的调用点都永远等不到「层就位」
+    settled: true,
+  },
+)
 
 /** 缩略区品牌渐变底：tone 档 → 语义色 token（与 shell.css 的 tone-* 同源） */
 const TONE_ACCENTS: Record<AppTone | 'system', string> = {
@@ -98,8 +113,20 @@ function solvedBox(): { width: number; height: number } | null {
   return width > 0 && height > 0 ? { width, height } : null
 }
 
+/**
+ * 现在允许搬实例吗？
+ *
+ * - 层还没就位（`settled === false`）：前台实例仍在槽里，搬走会让页面在层背后
+ *   空成壁纸 → 等层盖住再搬；
+ * - 已在切走（`leaving`）：实例交给挂载槽，卡片不再请求搬运。
+ */
+function canPresent(): boolean {
+  return props.settled !== false && props.leaving !== true
+}
+
 /** 重算缩放：优先用解算尺寸（首帧即准），没有就让它量容器 */
 function fit(): void {
+  if (phase.value !== 'live') return
   const box = solvedBox()
   if (box) fitAppSurfacePreview(props.appId, box)
   else fitAppSurfacePreview(props.appId)
@@ -118,8 +145,32 @@ function observeSurface(): void {
   observer.observe(box)
 }
 
+/**
+ * 盯着挂载点的子节点：实例在 / 不在，是缩略区显示真实画面还是品牌卡的唯一事实。
+ *
+ * 实例被搬走不只有「点卡切换」一条路径（停用、路由变化、并发换应用都会），
+ * 只靠 `leaving` 标记漏掉任何一条，卡片就会留下一个白块（用户看到的「残影」）。
+ * 移除 → 立刻回品牌卡；加入 → 真实画面（隐藏品牌卡）。
+ */
+let hostObserver: MutationObserver | null = null
+
+function observeSurfaceHosts(): void {
+  const box = surfaceEl.value
+  if (!box || typeof MutationObserver === 'undefined') return
+  hostObserver = new MutationObserver(() => {
+    const hasHost = box.childElementCount > 0
+    if (hasHost && !props.leaving) {
+      phase.value = 'live'
+      return
+    }
+    if (!hasHost && phase.value === 'live') phase.value = 'fallback'
+  })
+  hostObserver.observe(box, { childList: true })
+}
+
 /** 解算尺寸已就绪再搬实例：品牌卡先占位，避免先按兜底尺寸缩一次再跳 */
 function presentWithSolvedBox(): boolean {
+  if (!canPresent()) return false
   const box = surfaceEl.value
   const solved = solvedBox()
   if (!box || !solved) return false
@@ -131,6 +182,7 @@ function presentWithSolvedBox(): boolean {
 
 /** 兜底：卡片带量不到解算尺寸时，让注册表按容器 DOM 实测 */
 function presentWithMeasuredBox(): boolean {
+  if (!canPresent()) return phase.value === 'live'
   const box = surfaceEl.value
   if (!box || phase.value === 'live') return phase.value === 'live'
   if (!presentAppSurfaceInPreview(props.appId, box)) return false
@@ -146,13 +198,22 @@ function presentWithMeasuredBox(): boolean {
  */
 let fallbackRaf = 0
 
-onMounted(() => {
-  if (!surfaceEl.value || presentWithSolvedBox()) return
+/** 解算值可能晚一帧：先按解算值搬，拿不到再让下一帧按容器实测兜底 */
+function presentWhenPossible(): void {
+  if (presentWithSolvedBox()) return
+  if (fallbackRaf !== 0) return
   fallbackRaf = requestAnimationFrame(() => {
     fallbackRaf = 0
-    if (phase.value === 'live') return
+    if (phase.value === 'live' || !canPresent()) return
     if (!presentWithSolvedBox()) presentWithMeasuredBox()
   })
+}
+
+onMounted(() => {
+  observeSurfaceHosts()
+  if (!surfaceEl.value) return
+  if (props.settled === false || props.leaving === true) return
+  presentWhenPossible()
 })
 
 // 卡片数 / 窗口尺寸变化 → 解算结果变化 → 重算缩放（不必等 ResizeObserver）
@@ -163,6 +224,7 @@ watch(
       fit()
       return
     }
+    if (!canPresent()) return
     if (presentWithSolvedBox() && fallbackRaf !== 0) {
       cancelAnimationFrame(fallbackRaf)
       fallbackRaf = 0
@@ -170,11 +232,27 @@ watch(
   },
 )
 
-// 切换卡片：实例交给挂载槽，卡片视觉先退回品牌卡（与层的淡出同时结束）。
+// 多任务层就位（入场淡入结束）：此时才把实例搬进卡片——搬运被层完全遮住，
+// 前台页面不会在半透明的层背后瞬间空成壁纸；卡片画面随后淡入。
+watch(
+  () => props.settled,
+  (settled) => {
+    if (settled === false || phase.value === 'live' || !canPresent()) return
+    presentWhenPossible()
+  },
+)
+
+// 切换卡片：实例交给挂载槽，卡片视觉先退回品牌卡（瞬时，不经过白块）。
+// 不 detach / unmount 实例——生命周期仍由挂载槽接管。
 watch(
   () => props.leaving,
   (leaving) => {
-    if (leaving && phase.value === 'live') phase.value = 'fallback'
+    if (!leaving) return
+    if (fallbackRaf !== 0) {
+      cancelAnimationFrame(fallbackRaf)
+      fallbackRaf = 0
+    }
+    if (phase.value === 'live') phase.value = 'fallback'
   },
 )
 
@@ -185,6 +263,8 @@ onBeforeUnmount(() => {
   }
   observer?.disconnect()
   observer = null
+  hostObserver?.disconnect()
+  hostObserver = null
   // 卡片卸载 = 实例回后台（保留实例，不销毁）；已切到挂载槽 / 已停用时是 no-op
   leaveAppSurfacePreview(props.appId)
 })
@@ -201,7 +281,9 @@ onBeforeUnmount(() => {
   contain: layout paint;
 }
 
-/* 品牌卡 fallback：与真实画面对齐同一盒子，切换不引起任何布局变化 */
+/* 品牌卡 fallback：与真实画面对齐同一盒子，切换不引起任何布局变化。
+   真实画面进场时自己淡入盖住它（`.app-live-surface` 的 opacity 过渡）；反过来
+   （实例被搬走 / 停用）品牌卡必须瞬时出现——从白块淡入会留下可见空帧。 */
 .app-live-fallback {
   position: absolute;
   inset: 0;
@@ -209,7 +291,6 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   pointer-events: none;
-  transition: opacity var(--motion-duration-fast) var(--motion-ease);
 }
 .app-live-fallback.is-hidden {
   opacity: 0;
@@ -233,7 +314,6 @@ onBeforeUnmount(() => {
 /* 多任务层 Teleport 到 body、不在 .shell-root 内——shell.css 的系统级减弱动态
    规则够不到这里，本组件自己尊重 prefers-reduced-motion（无淡入 / 无过渡） */
 @media (prefers-reduced-motion: reduce) {
-  .app-live-fallback,
   .app-live-surface {
     transition: none;
   }
