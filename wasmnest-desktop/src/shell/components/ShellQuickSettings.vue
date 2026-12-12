@@ -1,108 +1,112 @@
 <template>
-  <Transition name="shell-panel">
-    <div
-      v-if="open"
-      class="qs-panel shell-quick-root shell-glass"
-      role="dialog"
-      :aria-label="t('shell.quickSettings.title')"
-    >
-      <!-- 面板头 -->
-      <div class="panel-h">
-        <span class="t">{{ t('shell.quickSettings.title') }}</span>
-        <span class="grow"></span>
-        <button class="shell-mini" :aria-label="t('shell.quickSettings.close')" @click="close">
-          <ShellIcon name="x" :size="12" />
-        </button>
-      </div>
+  <!-- 常驻 DOM + 类切换，而不是 v-if：WebKitGTK 对「新插入的全屏/浮层」首帧合成
+       可能延迟 ~100ms，v-if + Transition 的淡入会在这段延迟里跑完（首帧就直接是
+       终态，看起来只是闪一下）。面板先在布局树里（visibility:hidden / opacity 0 /
+       上移 18px），打开时只切类，浏览器第一帧就能从起点开始播完整的下滑动画。 -->
+  <div
+    class="qs-panel shell-quick-root shell-glass"
+    :class="{ 'is-open': open }"
+    role="dialog"
+    :aria-label="t('shell.quickSettings.title')"
+    :aria-hidden="!open"
+    :inert="!open"
+  >
+    <!-- 面板头 -->
+    <div class="panel-h">
+      <span class="t">{{ t('shell.quickSettings.title') }}</span>
+      <span class="grow"></span>
+      <button class="shell-mini" :aria-label="t('shell.quickSettings.close')" @click="close">
+        <ShellIcon name="x" :size="12" />
+      </button>
+    </div>
 
-      <!-- 快捷开关（深色主题 / 动画 / 防休眠 / 悬浮导航 + 应用悬浮球）。
+    <!-- 快捷开关（深色主题 / 动画 / 防休眠 / 悬浮导航 + 应用悬浮球）。
            2026-10-19 自通知中心拆分：通知面板只保留通知内容，这里单独成面。
            链路加密不在此面：它属 bedcode 的业务设置（应用设置页承载），宿主快捷
            面只留壳自身的通用开关——外加 2026-11-27 起注册投影的应用悬浮球机制
            开关（声明了 contributes.globalOverlay 的应用自动获得磁贴，见磁贴处
            注释；开关的是壳的浮层装载机制，不是应用业务设置，不涉 B1–B6）。 -->
-      <div class="panel-in">
-        <div class="tiles">
-          <button class="tile" :class="{ on: isDark }" :aria-pressed="isDark" @click="toggleTheme">
-            <!-- 深浅色切换图标加大一号（用户要求）：区别于其余快捷开关的 15px -->
-            <ShellIcon name="theme" :size="20" />
-            <span class="tt">
-              <b>{{ t('shell.quickSettings.tileTheme') }}</b>
-              <span>{{ isDark ? t('shell.quickSettings.on') : t('shell.quickSettings.off') }}</span>
-            </span>
-          </button>
-          <button
-            class="tile"
-            :class="{ on: animationsEnabled }"
-            :aria-pressed="animationsEnabled"
-            @click="toggleAnimations"
-          >
-            <ShellIcon name="bolt" :size="15" />
-            <span class="tt">
-              <b>{{ t('shell.quickSettings.tileAnim') }}</b>
-              <span>{{
-                animationsEnabled ? t('shell.quickSettings.on') : t('shell.quickSettings.off')
-              }}</span>
-            </span>
-          </button>
-          <button
-            class="tile"
-            :class="{ on: preventSleep }"
-            :aria-pressed="preventSleep"
-            @click="togglePreventSleep"
-          >
-            <ShellIcon name="sleep" :size="15" />
-            <span class="tt">
-              <b>{{ t('shell.quickSettings.tileSleep') }}</b>
-              <span>{{
-                preventSleep ? t('shell.quickSettings.on') : t('shell.quickSettings.off')
-              }}</span>
-            </span>
-          </button>
-          <!-- 悬浮导航（2026-11-07 用户要求从系统设置「导航」卡上提到快捷面）：
+    <div class="panel-in">
+      <div class="tiles">
+        <button class="tile" :class="{ on: isDark }" :aria-pressed="isDark" @click="toggleTheme">
+          <!-- 深浅色切换图标加大一号（用户要求）：区别于其余快捷开关的 15px -->
+          <ShellIcon name="theme" :size="20" />
+          <span class="tt">
+            <b>{{ t('shell.quickSettings.tileTheme') }}</b>
+            <span>{{ isDark ? t('shell.quickSettings.on') : t('shell.quickSettings.off') }}</span>
+          </span>
+        </button>
+        <button
+          class="tile"
+          :class="{ on: animationsEnabled }"
+          :aria-pressed="animationsEnabled"
+          @click="toggleAnimations"
+        >
+          <ShellIcon name="bolt" :size="15" />
+          <span class="tt">
+            <b>{{ t('shell.quickSettings.tileAnim') }}</b>
+            <span>{{
+              animationsEnabled ? t('shell.quickSettings.on') : t('shell.quickSettings.off')
+            }}</span>
+          </span>
+        </button>
+        <button
+          class="tile"
+          :class="{ on: preventSleep }"
+          :aria-pressed="preventSleep"
+          @click="togglePreventSleep"
+        >
+          <ShellIcon name="sleep" :size="15" />
+          <span class="tt">
+            <b>{{ t('shell.quickSettings.tileSleep') }}</b>
+            <span>{{
+              preventSleep ? t('shell.quickSettings.on') : t('shell.quickSettings.off')
+            }}</span>
+          </span>
+        </button>
+        <!-- 悬浮导航（2026-11-07 用户要求从系统设置「导航」卡上提到快捷面）：
                写的是壳偏好 floatingNav（useShellSettings），与 SysSettingsView 那处
                开关同一真源；打开即由 ShellHost 的 ShellFloatingNav 落地渲染。 -->
-          <button
-            class="tile"
-            :class="{ on: floatingNav }"
-            :aria-pressed="floatingNav"
-            @click="toggleFloatingNav"
-          >
-            <ShellIcon name="recents" :size="15" />
-            <span class="tt">
-              <b>{{ t('shell.quickSettings.tileNav') }}</b>
-              <span>{{
-                floatingNav ? t('shell.quickSettings.on') : t('shell.quickSettings.off')
-              }}</span>
-            </span>
-          </button>
-          <!-- 应用悬浮球开关（注册式投影，2026-11-27）：数据源 = 应用 manifest
+        <button
+          class="tile"
+          :class="{ on: floatingNav }"
+          :aria-pressed="floatingNav"
+          @click="toggleFloatingNav"
+        >
+          <ShellIcon name="recents" :size="15" />
+          <span class="tt">
+            <b>{{ t('shell.quickSettings.tileNav') }}</b>
+            <span>{{
+              floatingNav ? t('shell.quickSettings.on') : t('shell.quickSettings.off')
+            }}</span>
+          </span>
+        </button>
+        <!-- 应用悬浮球开关（注册式投影，2026-11-27）：数据源 = 应用 manifest
                contributes.globalOverlay，由 useShellOverlays 扫描（ui:globalEntry
                权限门控 + enabled/state 过滤）并按 order 仲裁出 activeEntry，壳不
                写死任何应用词汇（图标 / 标题全部来自声明）。开关与设置页「全局悬
                浮」机制行、ShellOverlayHost 三方同一真源（壳偏好
                overlayEnabled[<appId>/<overlayId>]，缺省开）。与设置页同口径：只
                投影当前仲裁赢家，多浮层仲裁扩面时两处同步。 -->
-          <button
-            v-if="activeEntry"
-            class="tile"
-            :class="{ on: overlayEnabled }"
-            :aria-pressed="overlayEnabled"
-            data-testid="quick-settings-overlay-tile"
-            @click="setOverlayEnabled(!overlayEnabled)"
-          >
-            <ShellIcon :name="activeEntry.declaration.glyph || 'gear'" :size="15" />
-            <span class="tt">
-              <b>{{ activeEntry.declaration.title || activeEntry.appName }}</b>
-              <span>{{
-                overlayEnabled ? t('shell.quickSettings.on') : t('shell.quickSettings.off')
-              }}</span>
-            </span>
-          </button>
-        </div>
+        <button
+          v-if="activeEntry"
+          class="tile"
+          :class="{ on: overlayEnabled }"
+          :aria-pressed="overlayEnabled"
+          data-testid="quick-settings-overlay-tile"
+          @click="setOverlayEnabled(!overlayEnabled)"
+        >
+          <ShellIcon :name="activeEntry.declaration.glyph || 'gear'" :size="15" />
+          <span class="tt">
+            <b>{{ activeEntry.declaration.title || activeEntry.appName }}</b>
+            <span>{{
+              overlayEnabled ? t('shell.quickSettings.on') : t('shell.quickSettings.off')
+            }}</span>
+          </span>
+        </button>
       </div>
     </div>
-  </Transition>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -183,6 +187,27 @@ function close() {
   box-shadow: var(--shadow-card-hover);
   overflow: hidden;
   transform-origin: top right;
+  /* 关闭态（默认）：仍在布局树里，但不绘制 / 不接收指针。
+     打开时只切 `.is-open`，浏览器第一帧就能从 -18px / opacity 0 开始播；
+     关闭时 visibility 延迟到 200ms 后再隐藏，收起动画完整可见。 */
+  opacity: 0;
+  transform: translateY(-18px);
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity var(--motion-duration-base) var(--motion-ease),
+    transform var(--motion-duration-base) var(--motion-ease),
+    visibility 0s linear var(--motion-duration-base);
+}
+.qs-panel.is-open {
+  opacity: 1;
+  transform: none;
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    opacity var(--motion-duration-base) var(--motion-ease),
+    transform var(--motion-duration-base) var(--motion-ease),
+    visibility 0s;
 }
 .panel-h {
   display: flex;
@@ -274,23 +299,5 @@ function close() {
   font-size: calc(11.5px * var(--ui-scale));
   color: var(--text-tertiary);
   white-space: nowrap;
-}
-/* 面板入场 / 退场：从上往下滑出，关闭时沿同方向收回（只动 transform / opacity）。
-   位移取 18px：面板贴着触发键下方 6px，起点会压进工具栏底缘 12px——
-   读起来是从触发键「下方抽出来」，而不是凭空淡入；
-   时长用 base（200ms）而不是 fast（130ms）——十几 px 在 130ms 里几乎看不出滑动，
-   只有真正能被眼睛跟上的位移 + 淡入才读得出「从上往下展开」。
-   退场同向（向上收回），不加缩放：方向一致才读得出「收起来」。
-   减弱动态由壳根 `.shell-root *` 的统一降级压成瞬时。 */
-.shell-panel-enter-active,
-.shell-panel-leave-active {
-  transition:
-    opacity var(--motion-duration-base) var(--motion-ease),
-    transform var(--motion-duration-base) var(--motion-ease);
-}
-.shell-panel-enter-from,
-.shell-panel-leave-to {
-  opacity: 0;
-  transform: translateY(-18px);
 }
 </style>
