@@ -6,7 +6,9 @@
         class="fixed inset-0 z-[var(--z-dialog)] flex items-center justify-center p-4"
         @click.self="close"
       >
-        <div class="absolute inset-0 bg-black/50 backdrop-blur-xs" aria-hidden="true"></div>
+        <!-- Backdrop：纯色压暗，不做 backdrop-filter（决策面不变量 ADR 0059；
+             全屏模糊层在 WebKitGTK 下会整页重采样，弹窗出现时闪一下） -->
+        <div class="absolute inset-0 bg-black/55" aria-hidden="true"></div>
         <div
           class="relative w-full max-w-md bg-[var(--bg-card)] border border-[var(--border-strong)] rounded-[var(--radius-sheet)] shadow-[var(--shadow-card-hover)] overflow-hidden flex flex-col max-h-[85vh] shell-dlg-in"
           role="dialog"
@@ -18,7 +20,12 @@
             <div class="dlg-h danger">
               <span class="dlg-ic"><ShellIcon name="exit" :size="15" /></span>
               <span class="t">{{ t('shell.dialog.exit.title') }}</span>
-              <button class="dlg-x" :disabled="quitting" :aria-label="t('shell.dialog.close')" @click="close">
+              <button
+                class="dlg-x"
+                :disabled="quitting"
+                :aria-label="t('shell.dialog.close')"
+                @click="close"
+              >
                 <ShellIcon name="x" :size="13" />
               </button>
             </div>
@@ -44,7 +51,9 @@
               </button>
               <button class="shell-btn danger-fill" :disabled="quitting" @click="confirmExit">
                 <ShellIcon name="exit" :size="13" />
-                {{ quitting ? t('shell.dialog.exit.quittingButton') : t('shell.dialog.exit.confirm') }}
+                {{
+                  quitting ? t('shell.dialog.exit.quittingButton') : t('shell.dialog.exit.confirm')
+                }}
               </button>
             </div>
           </template>
@@ -53,7 +62,9 @@
           <template v-else-if="dialog === 'approval'">
             <div class="dlg-h">
               <span class="dlg-ic"><ShellIcon name="shield" :size="15" /></span>
-              <span class="t">{{ t('shell.dialog.approval.title', { name: app?.name ?? '' }) }}</span>
+              <span class="t">{{
+                t('shell.dialog.approval.title', { name: app?.name ?? '' })
+              }}</span>
               <button class="dlg-x" :aria-label="t('shell.dialog.close')" @click="close">
                 <ShellIcon name="x" :size="13" />
               </button>
@@ -85,7 +96,9 @@
           <template v-else-if="dialog === 'uninstall'">
             <div class="dlg-h danger">
               <span class="dlg-ic"><ShellIcon name="trash" :size="15" /></span>
-              <span class="t">{{ t('shell.dialog.uninstall.title', { name: app?.name ?? '' }) }}</span>
+              <span class="t">{{
+                t('shell.dialog.uninstall.title', { name: app?.name ?? '' })
+              }}</span>
               <button class="dlg-x" :aria-label="t('shell.dialog.close')" @click="close">
                 <ShellIcon name="x" :size="13" />
               </button>
@@ -111,13 +124,17 @@
           <template v-else-if="dialog === 'stop-service'">
             <div class="dlg-h danger">
               <span class="dlg-ic"><ShellIcon name="stop" :size="15" /></span>
-              <span class="t">{{ t('shell.dialog.stopService.title', { name: app?.name ?? '' }) }}</span>
+              <span class="t">{{
+                t('shell.dialog.stopService.title', { name: app?.name ?? '' })
+              }}</span>
               <button class="dlg-x" :aria-label="t('shell.dialog.close')" @click="close">
                 <ShellIcon name="x" :size="13" />
               </button>
             </div>
             <div class="dlg-b">
-              <p class="note">{{ t('shell.dialog.stopService.body', { name: app?.name ?? app?.pluginId ?? '' }) }}</p>
+              <p class="note">
+                {{ t('shell.dialog.stopService.body', { name: app?.name ?? app?.pluginId ?? '' }) }}
+              </p>
               <!-- 明确显示要停的服务名称（不是包名）：用户决定的是「停哪个服务」 -->
               <div class="shell-rec">
                 <span class="tg">{{ app?.name ?? app?.pluginId }}</span>
@@ -136,7 +153,9 @@
           <template v-else-if="dialog === 'install-upgrade'">
             <div class="dlg-h">
               <span class="dlg-ic"><ShellIcon name="plus" :size="15" /></span>
-              <span class="t">{{ t('shell.dialog.installUpgrade.title', { name: app?.name ?? '' }) }}</span>
+              <span class="t">{{
+                t('shell.dialog.installUpgrade.title', { name: app?.name ?? '' })
+              }}</span>
               <button class="dlg-x" :aria-label="t('shell.dialog.close')" @click="close">
                 <ShellIcon name="x" :size="13" />
               </button>
@@ -199,7 +218,9 @@
             </div>
             <div class="dlg-f">
               <button class="shell-btn ghost" @click="close">{{ t('shell.dialog.cancel') }}</button>
-              <button class="shell-btn" @click="close">{{ t('shell.dialog.strategy.confirm') }}</button>
+              <button class="shell-btn" @click="close">
+                {{ t('shell.dialog.strategy.confirm') }}
+              </button>
             </div>
           </template>
         </div>
@@ -552,22 +573,14 @@ function confirmInstallUpgrade() {
   font-size: calc(12.5px * var(--ui-scale));
   color: var(--text-primary);
 }
-.shell-dlg-enter-active,
-.shell-dlg-leave-active {
-  transition: opacity var(--motion-duration-fast) var(--motion-ease);
-}
-.shell-dlg-enter-from,
-.shell-dlg-leave-to {
-  opacity: 0;
-}
+/* 弹窗遮罩（整层）**不做淡入淡出**：全屏 opacity 动画在 WebKitGTK 里结束时，
+   合成层回收会让遮罩短暂回亮 1–2 帧（实测约 60ms 的整页闪白）——比「瞬间出现」
+   更像故障。遮罩静态铺上；卡片入场动画（上浮 / 放大 / 淡入）在 shell.css 的
+   `.shell-dlg-in` 里，只有小面积合成层，不会闪整页。 */
 
 /* 减弱动态：弹窗 Teleport 到 body，壳根 `.shell-root *` 的统一降级够不到这里。
-   保留淡入淡出（可见性反馈），去掉面板的缩放 / 位移入场动画。 */
+   保留淡入淡出（可见性反馈，压成 120ms 线性），去掉面板的缩放 / 位移入场动画。 */
 @media (prefers-reduced-motion: reduce) {
-  .shell-dlg-enter-active,
-  .shell-dlg-leave-active {
-    transition: opacity 120ms linear;
-  }
   .shell-dlg-in {
     animation: none;
   }

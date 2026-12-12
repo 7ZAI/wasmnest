@@ -245,7 +245,7 @@ onBeforeUnmount(() => {
 .shell-overlay-host {
   position: fixed;
   inset: 0;
-  z-index: var(--shell-overlay-z, 40);
+  z-index: var(--z-float);
   pointer-events: none;
 }
 .shell-overlay-host__instance {

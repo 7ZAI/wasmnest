@@ -164,7 +164,7 @@ function onNotifAction(n: HostNotif, actionId: string) {
   position: absolute;
   top: calc(var(--toolbar-h) + 6px);
   right: 8px;
-  z-index: 45;
+  z-index: var(--z-panel);
   width: 364px;
   max-height: min(480px, calc(100% - 60px));
   display: flex;

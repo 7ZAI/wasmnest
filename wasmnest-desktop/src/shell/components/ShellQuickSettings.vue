@@ -173,7 +173,7 @@ function close() {
   position: absolute;
   top: calc(var(--toolbar-h) + 6px);
   right: 8px;
-  z-index: 45;
+  z-index: var(--z-panel);
   width: 268px;
   display: flex;
   flex-direction: column;
@@ -275,16 +275,22 @@ function close() {
   color: var(--text-tertiary);
   white-space: nowrap;
 }
-/* 面板入场：从触发键方向轻微下压 + 放大到位（只动 transform/opacity） */
+/* 面板入场 / 退场：从上往下滑出，关闭时沿同方向收回（只动 transform / opacity）。
+   位移取 18px：面板贴着触发键下方 6px，起点会压进工具栏底缘 12px——
+   读起来是从触发键「下方抽出来」，而不是凭空淡入；
+   时长用 base（200ms）而不是 fast（130ms）——十几 px 在 130ms 里几乎看不出滑动，
+   只有真正能被眼睛跟上的位移 + 淡入才读得出「从上往下展开」。
+   退场同向（向上收回），不加缩放：方向一致才读得出「收起来」。
+   减弱动态由壳根 `.shell-root *` 的统一降级压成瞬时。 */
 .shell-panel-enter-active,
 .shell-panel-leave-active {
   transition:
-    opacity var(--motion-duration-fast) var(--motion-ease),
-    transform var(--motion-duration-fast) var(--motion-ease);
+    opacity var(--motion-duration-base) var(--motion-ease),
+    transform var(--motion-duration-base) var(--motion-ease);
 }
 .shell-panel-enter-from,
 .shell-panel-leave-to {
   opacity: 0;
-  transform: translateY(-6px) scale(0.98);
+  transform: translateY(-18px);
 }
 </style>

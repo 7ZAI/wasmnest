@@ -6,8 +6,9 @@
         class="fixed inset-0 z-[var(--z-dialog)] flex items-center justify-center p-4"
         @click.self="closeOnBackdrop && close()"
       >
-        <!-- Backdrop -->
-        <div class="absolute inset-0 bg-black/55 backdrop-blur-xs"></div>
+        <!-- Backdrop：纯色压暗，不做 backdrop-filter（决策面不变量 ADR 0059；
+             全屏模糊层在 WebKitGTK 下会整页重采样，弹窗出现时闪一下） -->
+        <div class="absolute inset-0 bg-black/55"></div>
 
         <!-- Modal Content：浅色用小阴影，深色靠 surface step + hairline，不用大阴影 -->
         <div

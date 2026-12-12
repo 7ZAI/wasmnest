@@ -6,11 +6,12 @@
         class="fixed inset-0 z-[var(--z-emergency)] flex items-center justify-center p-4"
         @click.self="deny"
       >
-        <!-- Backdrop -->
-        <div class="absolute inset-0 bg-black/50 backdrop-blur-xs"></div>
+        <!-- Backdrop：纯色压暗，不做 backdrop-filter（决策面不变量 ADR 0059；
+             全屏模糊层在 WebKitGTK 下会整页重采样，弹窗出现时闪一下） -->
+        <div class="absolute inset-0 bg-black/55"></div>
 
         <!-- Dialog：决策面保持实心（surface ladder）——授权要逐字读，不做玻璃；
-             背景虚化已由 scrim 承担，弹窗主体不再叠第二层 backdrop-filter -->
+             遮罩保持纯色压暗（无模糊层），弹窗主体也不叠 backdrop-filter -->
         <div
           class="relative w-full max-w-sm rounded-card shadow-2xl border bg-card border-[var(--border)]"
         >
@@ -74,10 +75,7 @@
             <!-- Remember checkbox（票 02：「记住」只覆盖本次请求的操作集）
                  票 03：「总是询问」档跳过授权记录，该档不出现「记住」——写了也没人读，
                  与档位语义正面冲突（spec §6.3） -->
-            <label
-              v-if="offersRemember"
-              class="flex items-center gap-2 cursor-pointer select-none"
-            >
+            <label v-if="offersRemember" class="flex items-center gap-2 cursor-pointer select-none">
               <input
                 v-model="remember"
                 type="checkbox"
@@ -111,9 +109,7 @@
               @click="allow"
             >
               {{
-                offersRemember
-                  ? t('desktop.auth.fsAuthAllow')
-                  : t('desktop.auth.fsAuthAllowOnce')
+                offersRemember ? t('desktop.auth.fsAuthAllow') : t('desktop.auth.fsAuthAllowOnce')
               }}
             </button>
           </div>
