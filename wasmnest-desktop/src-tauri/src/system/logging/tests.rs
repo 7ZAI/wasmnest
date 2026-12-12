@@ -541,7 +541,7 @@ fn console_filter_string_dev_adds_fallback_for_target_only_config() {
     let widened = console_filter_string(true, "wasmnest_desktop_lib=debug,actix_web=info");
     assert_eq!(
         widened,
-        format!("wasmnest_desktop_lib=debug,actix_web=info,debug,{DEV_CONSOLE_NOISE_DIRECTIVES}"),
+        format!("wasmnest_desktop_lib=debug,actix_web=info,debug,{DEV_LOG_NOISE_DIRECTIVES}"),
         "dev 应在 target-only 配置后补全局 debug 兜底，并追加库噪音降噪指令"
     );
 }
@@ -552,7 +552,7 @@ fn console_filter_string_keeps_existing_global_directive() {
     // 库噪音降噪指令仍追加（不改变全局级别，只压掉心跳 target）
     assert_eq!(
         console_filter_string(true, "debug,actix_web=info"),
-        format!("debug,actix_web=info,{DEV_CONSOLE_NOISE_DIRECTIVES}")
+        format!("debug,actix_web=info,{DEV_LOG_NOISE_DIRECTIVES}")
     );
 }
 
@@ -571,7 +571,53 @@ fn console_filter_string_normalizes_separators() {
     // 尾随逗号 / 空白不应产生 `,,` 空指令
     assert_eq!(
         console_filter_string(true, " wasmnest_desktop_lib=debug , "),
-        format!("wasmnest_desktop_lib=debug,debug,{DEV_CONSOLE_NOISE_DIRECTIVES}")
+        format!("wasmnest_desktop_lib=debug,debug,{DEV_LOG_NOISE_DIRECTIVES}")
+    );
+}
+
+/// 回归锁：dev 强制文件层 debug 时，第三方传输栈心跳 / 开流流水账不得落盘；
+/// 能力仓自身 debug 与同 crate 其它模块仍照常保留
+#[test]
+fn build_logging_dev_runtime_file_drops_library_transport_noise() {
+    let dir = temp_log_dir("dev-runtime-noise");
+    let config = test_config("info");
+    let (setup, subscriber) = build_logging(&dir, &config, true).expect("build logging");
+    tracing::subscriber::with_default(subscriber, || {
+        tracing::debug!(target: "libp2p_ping::handler", "ping succeeded rtt=22ms");
+        tracing::info!(target: "libp2p_ping::handler", "ping info kept");
+        tracing::debug!(target: "libp2p_stream::control", "Requesting new stream");
+        tracing::debug!(target: "libp2p_stream::shared", "Returning sender to existing connection");
+        tracing::debug!(target: "libp2p_stream::behaviour", "stream behaviour debug");
+        tracing::debug!(target: "mdns_sd::service_daemon", "daemon tick");
+        tracing::debug!(
+            target: "wasmnest_server_peer_net::base::discovery",
+            "peer mDNS search started"
+        );
+    });
+    drop(setup);
+
+    let runtime = read_log_file(&dir, "runtime");
+    assert!(!runtime.contains("ping succeeded"), "ping 心跳不应落盘:\n{runtime}");
+    assert!(
+        !runtime.contains("Requesting new stream"),
+        "开流控制面流水账不应落盘:\n{runtime}"
+    );
+    assert!(
+        !runtime.contains("Returning sender"),
+        "开流控制面流水账不应落盘:\n{runtime}"
+    );
+    assert!(
+        !runtime.contains("daemon tick"),
+        "mdns_sd 内部流水账不应落盘:\n{runtime}"
+    );
+    assert!(runtime.contains("ping info kept"), "info 及以上必须保留:\n{runtime}");
+    assert!(
+        runtime.contains("stream behaviour debug"),
+        "同 crate 非噪音模块 debug 必须保留:\n{runtime}"
+    );
+    assert!(
+        runtime.contains("peer mDNS search started"),
+        "能力仓自身 debug 必须保留:\n{runtime}"
     );
 }
 
@@ -588,13 +634,17 @@ fn dev_console_filter_drops_peer_transport_keepalive_noise() {
             );
             tracing::debug!(target: "yamux::connection", "new connection: 1 (Client)");
             tracing::debug!(target: "libp2p_swarm", "Connection established");
+            tracing::debug!(target: "libp2p_ping::handler", "ping succeeded rtt=22ms");
+            tracing::debug!(target: "libp2p_stream::control", "Requesting new stream");
+            tracing::debug!(target: "libp2p_stream::shared", "Returning sender to existing connection");
+            tracing::debug!(target: "libp2p_stream::behaviour", "protocol registered");
         },
     );
 
     assert_eq!(
         hits,
-        vec!["yamux::connection", "libp2p_swarm"],
-        "dev 控制台应丢弃 yamux RTT 心跳，保留连接/协议栈排障 debug"
+        vec!["yamux::connection", "libp2p_swarm", "libp2p_stream::behaviour",],
+        "dev 控制台应丢弃传输栈心跳/开流流水账，保留连接与协议栈排障 debug"
     );
 }
 
