@@ -201,3 +201,4 @@ docs/diagrams/*.browser-check.json
 # CodeArts / 安全扫描工具会话产物（不入库）
 .box-agent/
 .security/
+.box-agent-scratch/

@@ -1,5 +1,12 @@
 # 构建资源与 target 治理：落点全景 / 精确清理流程 / 验证
 
+> **⚠ 本机 cargo 环境事实（2026-12-11 实测，最高优先，读本文前先读这条）**：本机 cargo = **huacnlee fork 1.102.0**（`huacnlee/cargo 0.103.0-2`，stable 与 nightly-2026-09-16 均为此 fork）。fork 实测**忽略一切 target-dir 重定向**：`.cargo/config.toml` 的 `[build] target-dir`、`CARGO_TARGET_DIR` env、`--target-dir` flag 全部无效，cargo 恒用 `<manifest 目录>/target`（warning: "ignoring the configured target directory ... this cargo always uses ./target"；scratch 工程三向验证）。**本文以下所有「cargo 尊重 config 重定向 / `cargo clean -p` 按包清理」的表述在本机作废**，按本机事实执行：
+> - 新构建产物一律落 **crate 自己的 `./target`**（含两端宿主 src-tauri、能力仓各 crate）——旧的共享重定向桶（`lib/target/host-kits`、`lib/target/server-libs`、`apps/target/wasm-apps`）里的是**旧 cargo 或其他通道写入的历史产物**，本机 cargo 够不着也写不进，只能手工删（属 §4 禁区，需授权）。
+> - `cargo clean -p` 对 fork 之前的构建产物**失效**（实测 Removed 0 files）；全量 `cargo clean` 仍可达 crate 自建桶。
+> - fork 另有 `build.gc`：`cargo check` 时自动清 stale build units（实测两次各清 1.3G/1.0G）。
+> - **fork 与 sccache 不冲突**（2026-12-11 实测）：`rustc-wrapper` 通道正常，真实构建期间 sccache 照常计数（桌面 `cargo check` 期间 1350 请求）；scratch 工程零请求是测试工程未配 wrapper 所致。sccache 保持开启。
+> - CI 与其他机器用标准 cargo，行为与本文历史表述一致；本机按本横幅执行。
+
 > **本文件是 `AGENTS.md` 的拆分文档（构建资源与 target 治理）**：讲**手工精确清理**——磁盘吃紧时人 / Agent 按步照做的流程。
 > **显式治理**（宿主 `src-tauri/target` 15GB 阈值脚本、共享目录只报告；`pnpm run target:size` 手动触发，不挂 `prebuild`）仍归 `docs/commands.md` §6 与 `wasmnest-desktop/scripts/check-target-size.js`；两边冲突时以脚本 + 本文实测为准，并回来修文档。
 > **worktree 共用桶**（`.worktrees/**` 的 target 经软链落到 `<container>/target-shared/**`）由 `scripts/worktree-shared-target.mjs`（`pnpm run target:worktrees`）维护，见 §1.1。
@@ -17,12 +24,11 @@
 
 | 落点 | 由谁写 | 可清 | 说明 |
 | --- | --- | --- | --- |
-| `wasmnest/wasmnest-desktop/src-tauri/target` | 桌面宿主 cargo | ✅ 三级都可 | 包名 `wasmnest-desktop-runtime`；全仓最大的桶（2026-11-04 实测 32 GB） |
-| `wasmnest/wasmnest-mobile/src-tauri/target` | 移动宿主 cargo | ✅ 三级都可 | 包名 `wasmnest-mobile` |
+| `wasmnest/wasmnest-desktop/src-tauri/target` | 桌面宿主 cargo | ✅ 三级都可 | 包名 `wasmnest-desktop-runtime`；全仓最大的桶（2026-11-04 实测 32 GB）。**本机 fork 下这就是默认落点，cargo 可达** |
 | `wasmnest/wasmnest-desktop/target/fixtures`、`wasmnest/wasmnest-mobile/target/fixtures` | 两端 e2e 夹具（`CARGO_TARGET_DIR=../target/fixtures`） | ⛔ **禁止** | `src-tauri/tests/support/fixture_target.rs` 按 `../target/fixtures` 字面路径读写；删了等于让夹具测试下次全量重建（分钟级）且可能打断在途 e2e |
 | `wasmnest/wasmnest-mobile/target/wasm-apps` | 移动 `scripts/plugin-build.js`（`--target-dir target/wasm-apps`） | ⚠️ 只清 `debug/` 侧 | `release/` 与 `wasm32-*/release/*.wasm` 是移动插件产物（`plugins:build` / e2e 输入）——**禁止删除**；当前只有 release 侧 |
-| `<appsRoot>/target/wasm-apps` | 应用仓 `.cargo/config.toml` 统一重定向（各 app 的 `cargo build/test/build.js`、rust-analyzer 探针全落这里） | ⚠️ 只清 `debug/` 侧（Tier 1/3） | `wasm32-unknown-unknown/release/*.wasm`、`wasm32-wasip3/release/*.wasm` 是 `wasmnest-desktop/scripts/plugin-precheck.mjs` 按字面路径取的**插件产物（host:pack / e2e 输入）**——**禁止删除**；`release/` 目录下也不要动 |
-| `<libRoot>/target/host-kits`、`<libRoot>/target/server-libs` | 能力仓各 crate 的 `.cargo/config.toml`（`wasm-core` / `pty-engine` / `host-kit` / `discovery-engine` → host-kits；`server-*` / `crypto-engine` / `p2p-engine` → server-libs） | ✅ 三级都可 | 平台仓构建**不读**这两个桶（平台经 path / git tag 在**自己**的 target 里编译），删它们只影响能力仓自己的 `cargo test` / 同场联调 |
+| `<appsRoot>/target/wasm-apps` | 应用仓 `.cargo/config.toml` 统一重定向（各 app 的 `cargo build/test/build.js`、rust-analyzer 探针全落这里） | ⚠️ 只清 `debug/` 侧（Tier 1/3） | `wasm32-unknown-unknown/release/*.wasm`、`wasm32-wasip3/release/*.wasm` 是 `wasmnest-desktop/scripts/plugin-precheck.mjs` 按字面路径取的**插件产物（host:pack / e2e 输入）**——**禁止删除**；`release/` 目录下也不要动。**本机 fork 忽略重定向：apps 侧新构建实际落各 app crate 的 `./target`，本桶为历史产物，cargo 不可达 |
+| `<libRoot>/target/host-kits`、`<libRoot>/target/server-libs` | 能力仓各 crate 的 `.cargo/config.toml`（`wasm-core` / `pty-engine` / `host-kit` / `discovery-engine` → host-kits；`server-*` / `crypto-engine` / `p2p-engine` → server-libs） | ✅ 三级都可（**仅标准 cargo**） | 平台仓构建**不读**这两个桶（平台经 path / git tag 在**自己**的 target 里编译），删它们只影响能力仓自己的 `cargo test` / 同场联调。**本机 fork：cargo 不可达，只能手工删（§4 禁区，需授权）** |
 | `<testRoot>/cross-end-tests/target` | 跨端测试工程（独立 workspace） | ✅ 三级都可 | `cargo clean -p` 需在 `cross-end-tests/` 内按 package 名执行 |
 | `<testRoot>/target/perf` | `perf-tests/.cargo/config.toml`（`target-dir=../target/perf`） | ✅ Tier 1/3；⛔ **`fixtures/`** | 性能工程独立桶（与 cross-end-tests 分开避免 release 测量互相重编）；`fixtures/` 是性能夹具落点（约 146 MB），按 §4 禁删 |
 | `<libRoot>/<crate>/target`（**无** `.cargo/config.toml` 的 crate：`wasmnest-contract` / `wasmnest-cli-engine` / `wasmnest-host-api-core` / `wasmnest-ws-client-engine`） | 各 crate 自己的 cargo 调用（无重定向） | ✅ 三级都可 | 独立桶，每个 crate 单独清；历史 `wasmnest-clipboard-engine/target` 等旧 crate 残留可删 |
@@ -137,6 +143,7 @@ cargo clean -p wasmnest-mobile -n && cargo clean -p wasmnest-mobile
 ```
 
 - 附带影响：**uplifted 的可执行也被删**（`target/debug/wasmnest-desktop` / `wasmnest-mobile` 不再存在）。E2E / `host:pack` / 手工起宿主前必须先 `cargo build`（依赖已热，约 1–2 分钟）。
+- **本机 fork 限制**：`cargo clean -p` 对 fork 之前的构建产物失效（Removed 0 files，2026-12-11 实测）——本机只对「fork 之后新建的 crate 自建桶」有效；重定向桶与旧产物只能全量 `cargo clean`（crate 自建桶内无禁删内容时可用）或手工删。
 - 只删特定 profile / 交叉目标：加 `--release` / `--profile <name>` / `--target <triple>` / `--doc`；**不要用 `--workspace`**（本仓无根 workspace，且会把共享落点一起带走）。
 - 能力仓 / 跨端仓同样按 crate 执行（`cd <crate> && cargo clean -p <name>`），但它们各自有共享桶，注意 §2.①。
 
@@ -156,7 +163,7 @@ find wasmnest/wasmnest-desktop/src-tauri/target wasmnest/wasmnest-mobile/src-tau
 
 ## 4. 禁止项（命中即停，报给用户）
 
-- **全量 `cargo clean`**（不带 `-p`）：唯一例外是重建环境 / 依赖图彻底错乱；会连带 `deps`（wasmtime / tauri / actix，数 GB）与 `build/`，而 sccache 若不在温热态就是 30–40 分钟级重编。
+- **全量 `cargo clean`**（不带 `-p`）：唯一例外是重建环境 / 依赖图彻底错乱；会连带 `deps`（wasmtime / tauri / actix，数 GB）与 `build/`，而 sccache 若不在温热态就是 30–40 分钟级重编。**crate 自建桶（`./target` 且桶内无禁删内容）内全量 clean 可用**（2026-12-11 实测：ws-client-engine 1.1G / server-browser 226M / app-update 122M / contract 12M 全清）——fork 下这是清自建桶的唯一 cargo 通道。
 - **手删 `debug/deps/` 里的 `.rlib` / `.rmeta` / `.so` / `build/`**：这些是依赖产物，删它们与「只清源码改动相关」相反，且绕过了 cargo 的删除通道。
 - **按 `.d` 手工算 diff 再删**：技术上能拼（每个 unit 的 `.d` 列了源文件），但 cargo 没有这条通道，fingerprint 与输出不一致只会换来重编，收益为 0、风险非 0。要「按改动清」就用 §3.2 的包级粒度。
 - **删 `<appsRoot>/target/wasm-apps`、`wasmnest-mobile/target/wasm-apps` 的 `release/` 与 `wasm32-*/` 目录**（插件 wasm 产物 = host:pack / e2e 输入）、**删两端 `target/fixtures`**（e2e 夹具共享落点）。
@@ -200,7 +207,7 @@ ls ../wasmnest-apps/target/wasm-apps/wasm32-*/release/*.wasm | wc -l   # 数量�
 du -sh <各落点>; df -h /home | tail -1
 ```
 
-判据：`cargo check --lib` 桌面 ≈ 30 s / 移动 ≈ 50 s（2026-11-04 实测，deps 完整时）；明显更长说明清到了依赖层。
+判据：`cargo check --lib` 桌面 ≈ 30 s / 移动 ≈ 50 s（2026-11-04 实测，deps 完整时）；明显更长说明清到了依赖层。**本机 fork 实测（2026-12-11，sccache 冷态）**：桌面首跑 8m27s（含 sccache 冷启动）/ 移动 1m40s；fork 的 build.gc 会顺带清 stale build units（各约 1G）。
 
 ## 7. 事后影响与交接（写进交付说明）
 
@@ -209,7 +216,7 @@ du -sh <各落点>; df -h /home | tail -1
 - sccache 状态会变化：若本次清理前缓存已空，下一次**依赖**真有升级时是全量重编（与清理无关，别误判）。
 - 并发会话：如清理期间发现别的会话在同一共享 target 上构建，交付说明里点名，让对方重跑一次。
 
-## 8. 实测基线（2026-11-04，cargo 1.98.1，本机 16 核 / 13 GiB）
+## 8. 实测基线（2026-11-04，cargo 1.98.1；**本机现为 huacnlee fork 1.102.0（2026-12-11 起），落点与 clean 行为以文首横幅为准**，本机 16 核 / 13 GiB）
 
 清理前构成（用于判断「值不值得清」）：
 
