@@ -215,7 +215,7 @@ onBeforeUnmount(() => {
 .shell-app-overlay {
   position: fixed;
   inset: 0;
-  z-index: 39;
+  z-index: var(--z-float);
   pointer-events: none;
 }
 

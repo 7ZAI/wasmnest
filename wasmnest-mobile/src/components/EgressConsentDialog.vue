@@ -7,7 +7,7 @@
         @click.self="dismissCurrent"
       >
         <!-- Backdrop -->
-        <div class="absolute inset-0 bg-[var(--mobile-overlay)] backdrop-blur-xs"></div>
+        <div class="absolute inset-0 bg-[var(--mobile-overlay)] backdrop-blur-sm"></div>
 
         <!-- Panel：单条授权 -->
         <div
@@ -18,7 +18,7 @@
           <div class="px-6 pt-6 pb-2">
             <div class="flex items-center gap-3 mb-2">
               <div
-                class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 bg-[var(--mobile-accent-muted)]"
+                class="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 bg-[var(--mobile-accent-muted)]"
               >
                 <svg
                   class="w-5 h-5 text-[var(--mobile-accent)]"
@@ -87,7 +87,7 @@
           <div class="px-6 pt-6 pb-2">
             <div class="flex items-center gap-3 mb-2">
               <div
-                class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 bg-[var(--mobile-accent-muted)]"
+                class="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 bg-[var(--mobile-accent-muted)]"
               >
                 <svg
                   class="w-5 h-5 text-[var(--mobile-accent)]"

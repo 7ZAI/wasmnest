@@ -91,7 +91,7 @@
                   {{ appMeta(app) }}
                 </span>
               </span>
-              <svg class="shrink-0" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" :style="{ color: 'var(--mobile-text-secondary)' }">
+              <svg class="flex-shrink-0" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" :style="{ color: 'var(--mobile-text-secondary)' }">
                 <path d="M9 6l6 6-6 6" />
               </svg>
             </button>
@@ -116,7 +116,7 @@
             :disabled="installing"
             @click="handleInstall"
           >
-            <svg class="shrink-0" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" :style="{ color: 'var(--mobile-text-secondary)' }">
+            <svg class="flex-shrink-0" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" :style="{ color: 'var(--mobile-text-secondary)' }">
               <path d="M12 3v12" />
               <path d="M7 10l5 5 5-5" />
               <path d="M4 21h16" />
@@ -132,7 +132,7 @@
             :disabled="installing"
             @click="openRemoteInstall"
           >
-            <svg class="shrink-0" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" :style="{ color: 'var(--mobile-text-secondary)' }">
+            <svg class="flex-shrink-0" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" :style="{ color: 'var(--mobile-text-secondary)' }">
               <circle cx="12" cy="12" r="9" />
               <path d="M3.6 9h16.8M3.6 15h16.8" />
               <path d="M12 3a15 15 0 010 18a15 15 0 010-18z" />
@@ -163,7 +163,7 @@
         autocomplete="off"
         spellcheck="false"
         :placeholder="t('shell.apps.installRemotePlaceholder')"
-        class="mt-1 w-full rounded-[10px] border border-[var(--mobile-border)] bg-[var(--mobile-input-bg)] px-3 py-2.5 shell-type-body text-[var(--mobile-text-primary)] placeholder:text-[var(--mobile-text-muted)] focus:border-[var(--mobile-accent)] focus:outline-hidden"
+        class="mt-1 w-full rounded-[10px] border border-[var(--mobile-border)] bg-[var(--mobile-input-bg)] px-3 py-2.5 shell-type-body text-[var(--mobile-text-primary)] placeholder:text-[var(--mobile-text-muted)] focus:border-[var(--mobile-accent)] focus:outline-none"
       />
       <p v-if="urlError" class="mt-2 shell-type-caption text-[var(--mobile-error)]">
         {{ urlError }}

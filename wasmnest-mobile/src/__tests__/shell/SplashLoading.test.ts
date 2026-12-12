@@ -85,12 +85,12 @@ describe('SplashLoading (mobile)', () => {
     expect(document.querySelector('.splash-root')).toBeNull()
   })
 
-  it('should render a fullscreen z-[100] overlay with only the logo', () => {
+  it('should render a fullscreen z-[var(--z-loading)] overlay with only the logo', () => {
     const wrapper = mountSplash({ visible: true })
     const overlay = document.querySelector('.splash-root')!
 
     expect(overlay).toBeTruthy()
-    expect(overlay.classList.contains('z-[100]')).toBe(true)
+    expect(overlay.classList.contains('z-[var(--z-loading)]')).toBe(true)
     // 零文字 / 零进度条：加载进度只由绘画动画表达
     expect(overlay.textContent?.trim() ?? '').toBe('')
     expect(overlay.querySelector('.splash-progress')).toBeNull()

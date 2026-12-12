@@ -3,7 +3,7 @@
     <Transition name="splash">
       <div
         v-if="visible"
-        class="splash-root fixed inset-0 z-[100] flex items-center justify-center overflow-hidden"
+        class="splash-root fixed inset-0 z-[var(--z-loading)] flex items-center justify-center overflow-hidden"
         role="status"
         :aria-label="t('mobile.splash.status')"
       >

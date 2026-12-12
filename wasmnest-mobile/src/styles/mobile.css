@@ -413,7 +413,7 @@ html:not(.dark) .theme-base {
 .mobile-loading-overlay {
   position: fixed;
   inset: 0;
-  z-index: 50;
+  z-index: var(--z-dialog);
   background: var(--mobile-bg-primary);
   display: flex;
   flex-direction: column;

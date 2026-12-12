@@ -662,9 +662,9 @@
   position: fixed;
   left: 0;
   top: 0;
-  /* 宿主弹层（抽屉 / 通知栏 / 启动画面）均为 z-50+：悬浮条在它们之下，
+  /* 宿主弹层（抽屉 / 通知栏 / 启动画面）都不低于 --z-dialog：悬浮条在它们之下，
      弹层打开时由遮罩自然盖住，不抢弹窗的交互 */
-  z-index: 40;
+  z-index: var(--z-float);
   display: flex;
   align-items: center;
   gap: 12px;

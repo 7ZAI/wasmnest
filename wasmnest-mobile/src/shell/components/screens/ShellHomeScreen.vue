@@ -8,7 +8,7 @@
   -->
   <div class="relative flex flex-col h-full min-h-0">
     <!-- ==================== 头部 ==================== -->
-    <header class="relative z-10 flex items-center gap-3 px-4 pt-3 pb-2 shrink-0">
+    <header class="relative z-10 flex items-center gap-3 px-4 pt-3 pb-2 flex-shrink-0">
       <ShellBrandTile :size="38" />
       <!-- shell-text-over-wall：标题直接压在壁纸上（无卡面），壁纸亮度不可控，
            靠一层底色描边保证对比度（text-shadow 可继承，包住标题即可，
