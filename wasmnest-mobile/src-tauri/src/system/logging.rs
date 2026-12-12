@@ -19,8 +19,8 @@
 //!    established` 等 debug 事件照常保留（协议栈排障依赖它们）。
 //!
 //! 判定口径与宿主侧 `:dev:log` 落盘过滤脚本（`scripts/lib/dev-log-filter.js`）一致：
-//! - 库内部 target（cranelift / wasmtime JIT / mdns_sd）的 Debug/Trace 一律丢弃——
-//!   纯实现细节，无排障价值；
+//! - 库内部 target（cranelift / wasmtime JIT / mdns_sd / libp2p ping 心跳 / stream
+//!   开流控制面）的 Debug/Trace 一律丢弃——纯实现细节，无排障价值；
 //! - libp2p-swarm 只丢 poll 心跳 span；yamux 只丢 RTT 探活 target（按消息/target 判定，
 //!   不按 crate 整片丢弃，见上条）；
 //! - HTTP 客户端 target 只丢弃**消息含回环 host** 的记录：真机上回环连接只可能是
@@ -53,6 +53,16 @@ const WASMTIME_CODE_MEMORY_TARGET: &str = "wasmtime::runtime::code_memory";
 
 /// 同上 target 的子模块前缀（避免 `code_memory_extra` 这类同前缀模块误判）
 const WASMTIME_CODE_MEMORY_PREFIX: &str = "wasmtime::runtime::code_memory::";
+
+/// libp2p 传输栈内部流水账模块：逐连接 ping 心跳与每次开流的控制面 debug
+///
+/// 正常传输期间按连接 / 操作频率持续刷屏；ping 失败等故障诊断由对等网络引擎
+/// 自己的日志承载，库内部这些模块无需单独放行。
+const NOISY_LIB_TARGETS: &[&str] = &[
+    "libp2p_ping::handler",
+    "libp2p_stream::control",
+    "libp2p_stream::shared",
+];
 
 /// libp2p-swarm 的 crate 名（其 debug 只丢 poll 心跳 span，见下方常量）
 const LIBP2P_SWARM_CRATE: &str = "libp2p_swarm";
@@ -137,6 +147,11 @@ fn is_libp2p_poll_record(message: &str) -> bool {
     LIBP2P_POLL_SPANS.contains(&message.split(';').next().unwrap_or_default())
 }
 
+/// target 是否位于指定模块内（模块本身或其子模块，按 `::` 段边界判定）
+fn target_is_within(target: &str, module: &str) -> bool {
+    target == module || target.strip_prefix(module).is_some_and(|rest| rest.starts_with("::"))
+}
+
 /// 判定一条日志记录是否属于 dev 噪音（纯函数，单测覆盖）
 ///
 /// 顺序：级别闸门（Info 及以上一律放行）→ 库内部 target / libp2p poll span / yamux
@@ -153,6 +168,9 @@ fn is_dev_noise(record: &Record) -> bool {
     // `reqwest_extra` / `hyper_utilx` 这类不同 crate 误判，必须按段相等
     let crate_name = target.split("::").next().unwrap_or_default();
     if NOISY_LIB_CRATES.contains(&crate_name) {
+        return true;
+    }
+    if NOISY_LIB_TARGETS.iter().any(|module| target_is_within(target, module)) {
         return true;
     }
     if target == WASMTIME_CODE_MEMORY_TARGET || target.starts_with(WASMTIME_CODE_MEMORY_PREFIX) {
@@ -336,6 +354,36 @@ mod tests {
             "libp2p_swarm::connection",
             "Connection::poll; addr=/ip4/192.168.1.5/tcp/4001"
         ));
+    }
+
+    #[test]
+    fn drops_libp2p_transport_pipeline_debug_keeps_other_modules() {
+        // 真实 logcat 样例：ping 心跳与开流控制面流水账
+        assert!(is_noise(
+            Level::Debug,
+            "libp2p_ping::handler",
+            "ping succeeded rtt=22.1874ms"
+        ));
+        assert!(is_noise(
+            Level::Debug,
+            "libp2p_stream::control",
+            "Requesting new stream"
+        ));
+        assert!(is_noise(
+            Level::Debug,
+            "libp2p_stream::shared",
+            "Returning sender to existing connection"
+        ));
+        // 反例防线：Info 及以上（ping 失败告警）必须保留
+        assert!(!is_noise(Level::Info, "libp2p_ping::handler", "ping failed"));
+        // 反例防线：同 crate 其它模块的协议栈排障 debug 必须保留
+        assert!(!is_noise(
+            Level::Debug,
+            "libp2p_stream::behaviour",
+            "protocol registered"
+        ));
+        // 反例防线：只是前缀相同的别的模块不能按段误杀
+        assert!(!is_noise(Level::Debug, "libp2p_stream::controlx", "not a submodule"));
     }
 
     #[test]
