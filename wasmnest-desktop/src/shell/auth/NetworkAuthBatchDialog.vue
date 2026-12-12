@@ -3,10 +3,10 @@
     <Transition name="modal">
       <div
         v-if="current"
-        class="fixed inset-0 z-[9999] flex items-center justify-center p-4"
+        class="fixed inset-0 z-[var(--z-emergency)] flex items-center justify-center p-4"
         @click.self="respond('deny')"
       >
-        <div class="absolute inset-0 bg-black/50 backdrop-blur-sm"></div>
+        <div class="absolute inset-0 bg-black/50 backdrop-blur-xs"></div>
 
         <!-- 决策面保持实心：批量授权要逐字核对 origin，不做玻璃表面 -->
         <div
@@ -15,7 +15,7 @@
           aria-modal="true"
           aria-labelledby="network-auth-batch-title"
           tabindex="-1"
-          class="relative w-full max-w-md rounded-card shadow-2xl border bg-card border-[var(--border)] focus:outline-none"
+          class="relative w-full max-w-md rounded-card shadow-2xl border bg-card border-[var(--border)] focus:outline-hidden"
         >
           <div class="px-6 py-4 border-b border-[var(--border)]">
             <h3 id="network-auth-batch-title" class="text-lg font-semibold text-[var(--text-primary)]">

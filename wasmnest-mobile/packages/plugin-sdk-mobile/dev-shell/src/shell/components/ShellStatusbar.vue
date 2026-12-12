@@ -2,7 +2,7 @@
   <!-- 整条可点：Android 通知栏的入口之一（另一个是主屏铃铛，44px 主入口）。
        dev-shell 的舞台本身就是手机框 / 手机视口：没有系统状态栏在场，
        因此恒渲染壳自己的状态条（宿主那份会因 safeArea>0 而隐藏，dev 无此条件）。 -->
-  <div class="flex-shrink-0">
+  <div class="shrink-0">
     <button
       type="button"
       class="flex items-center justify-between w-full px-4 h-9 transition-colors duration-200 active:bg-[var(--mobile-accent-muted)]"

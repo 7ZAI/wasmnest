@@ -1,6 +1,6 @@
 <template>
   <span
-    class="inline-flex items-center justify-center flex-shrink-0 overflow-hidden border"
+    class="inline-flex items-center justify-center shrink-0 overflow-hidden border"
     :class="toneClass"
     :style="boxStyle"
     role="img"

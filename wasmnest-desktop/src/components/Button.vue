@@ -3,7 +3,7 @@
     :type="type"
     :disabled="disabled || loading"
     :title="title"
-    class="inline-flex items-center justify-center gap-2 font-medium rounded-btn transition-[background-color,border-color,color,opacity,transform] duration-150 active:scale-[0.98] focus:outline-none focus:ring-2 focus:ring-offset-2 dark:focus:ring-offset-dark-900"
+    class="inline-flex items-center justify-center gap-2 font-medium rounded-btn transition-[background-color,border-color,color,opacity,transform] duration-150 active:scale-[0.98] focus:outline-hidden focus:ring-offset-2 dark:focus:ring-offset-dark-900"
     :class="[variantClass, sizeClass, { 'opacity-50 cursor-not-allowed': disabled || loading }]"
     @click="$emit('click', $event)"
   >
@@ -58,15 +58,15 @@ defineEmits(['click'])
 const variantClass = computed(() => {
   switch (props.variant) {
     case 'primary':
-      return 'bg-brand hover:bg-[var(--color-primary-hover)] text-white focus:ring-brand shadow-xs hover:shadow-sm'
+      return 'bg-brand hover:bg-[var(--color-primary-hover)] text-white focus:ring-2 focus:ring-brand shadow-xs hover:shadow-xs'
     case 'secondary':
-      return 'bg-card hover:bg-[var(--bg-hover)] text-[var(--text-primary)] border border-[var(--border)] focus:ring-[var(--border)]'
+      return 'bg-card hover:bg-[var(--bg-hover)] text-[var(--text-primary)] border border-[var(--border)] focus:ring-2 focus:ring-[var(--border)]'
     case 'danger':
-      return 'bg-[var(--color-danger-light)] hover:bg-[var(--color-danger-light)] text-[var(--color-danger-ink)] focus:ring-[var(--color-danger)]'
+      return 'bg-[var(--color-danger-light)] hover:bg-[var(--color-danger-light)] text-[var(--color-danger-ink)] focus:ring-2 focus:ring-[var(--color-danger)]'
     case 'ghost':
-      return 'bg-transparent hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus:ring-[var(--border)]'
+      return 'bg-transparent hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus:ring-2 focus:ring-[var(--border)]'
     default:
-      return 'bg-brand hover:bg-[var(--color-primary-hover)] text-white focus:ring-brand shadow-xs hover:shadow-sm'
+      return 'bg-brand hover:bg-[var(--color-primary-hover)] text-white focus:ring-2 focus:ring-brand shadow-xs hover:shadow-xs'
   }
 })
 

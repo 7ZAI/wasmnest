@@ -1,7 +1,7 @@
 <template>
   <!-- 页头模式（descriptor.header 默认 true）：平台提供返回 + 标题，插件只管内容 -->
   <div v-if="pageMeta.header" class="flex flex-col h-full min-h-0 mobile-ui mobile-app">
-    <div class="flex items-center gap-2 px-2 pt-2 pb-1 flex-shrink-0">
+    <div class="flex items-center gap-2 px-2 pt-2 pb-1 shrink-0">
       <button
         type="button"
         class="flex items-center justify-center rounded-[10px] min-w-[var(--mobile-touch-target-min)] min-h-[var(--mobile-touch-target-min)] transition-colors duration-200 active:bg-[var(--mobile-accent-muted)]"

@@ -13,7 +13,7 @@
         {{ note }}
       </span>
     </div>
-    <div class="flex items-center gap-2 flex-shrink-0 min-w-0">
+    <div class="flex items-center gap-2 shrink-0 min-w-0">
       <span
         v-if="note && !inlineNote"
         class="shell-type-caption text-[var(--mobile-text-secondary)] truncate"

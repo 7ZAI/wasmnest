@@ -31,7 +31,7 @@
             <span v-if="app.author"> · {{ app.author }}</span>
           </div>
           <div class="mt-1 flex items-center gap-1.5 text-[var(--font-size-xs)]">
-            <span class="w-1.5 h-1.5 rounded-full flex-shrink-0" :style="{ background: stateDot }" aria-hidden="true" />
+            <span class="w-1.5 h-1.5 rounded-full shrink-0" :style="{ background: stateDot }" aria-hidden="true" />
             <span :style="{ color: 'var(--mobile-text-secondary)' }">{{ stateLabel }}</span>
             <span v-if="app.error" class="truncate" :style="{ color: 'var(--mobile-error)' }"> · {{ app.error }}</span>
           </div>
@@ -67,7 +67,7 @@
       <div class="px-4 pb-1">
         <ShellGroupCard>
           <div class="flex items-center gap-3 px-3 py-3">
-            <span class="w-1.5 h-1.5 rounded-full flex-shrink-0" :style="{ background: stateDot }" aria-hidden="true" />
+            <span class="w-1.5 h-1.5 rounded-full shrink-0" :style="{ background: stateDot }" aria-hidden="true" />
             <div class="flex-1 min-w-0">
               <div class="text-[var(--font-size-base)] font-medium text-[var(--mobile-text-primary)]">
                 {{ app.name }}

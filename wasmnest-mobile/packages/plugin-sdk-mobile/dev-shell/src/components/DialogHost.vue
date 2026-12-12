@@ -38,7 +38,7 @@ function confirmTop(action: 'confirm' | 'cancel') {
     <!-- 对话框队列（mobile-ui：Teleport 到 body 后仍需继承 --mobile-* token 的浅色作用域） -->
     <div
       v-if="dialogService.queue.value.length"
-      class="mobile-ui fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[var(--mobile-overlay)] backdrop-blur-sm p-4"
+      class="mobile-ui fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[var(--mobile-overlay)] backdrop-blur-xs p-4"
       @click.self="dialogService.queue.value[0]?.options.dismissible && confirmTop('cancel')"
     >
       <div
@@ -57,7 +57,7 @@ function confirmTop(action: 'confirm' | 'cancel') {
         <input
           v-if="dialogService.queue.value[0]?.kind === 'prompt'"
           v-model="promptValue"
-          class="w-full bg-[var(--mobile-input-bg)] border rounded-lg px-3 py-2.5 text-sm text-[var(--mobile-text-primary)] placeholder:text-[var(--mobile-input-placeholder)] outline-none mb-1 transition-colors duration-200"
+          class="w-full bg-[var(--mobile-input-bg)] border rounded-lg px-3 py-2.5 text-sm text-[var(--mobile-text-primary)] placeholder:text-[var(--mobile-input-placeholder)] outline-hidden mb-1 transition-colors duration-200"
           :class="showPromptError ? 'border-[var(--mobile-error)]' : 'border-[var(--mobile-input-border)] focus:border-[var(--mobile-input-focus)]'"
           :placeholder="dialogService.queue.value[0]?.options.inputPlaceholder"
           @keydown.enter="confirmTop('confirm')"

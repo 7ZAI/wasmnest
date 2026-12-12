@@ -3,11 +3,11 @@
     <Transition name="center-modal">
       <div
         v-if="modelValue"
-        class="fixed inset-0 z-50 flex items-center justify-center p-4 mobile-ui"
+        class="fixed inset-0 z-[var(--z-dialog)] flex items-center justify-center p-4 mobile-ui"
         @click.self="closeOnBackdrop && close()"
       >
         <!-- Backdrop -->
-        <div class="absolute inset-0 bg-[var(--mobile-overlay)] backdrop-blur-sm"></div>
+        <div class="absolute inset-0 bg-[var(--mobile-overlay)] backdrop-blur-xs"></div>
 
         <!-- Modal Content -->
         <div
@@ -39,7 +39,7 @@
           <!-- Close Button -->
           <button
             v-if="closable"
-            class="absolute top-4 right-4 text-[var(--mobile-text-muted)] hover:text-[var(--mobile-text-primary)] active:opacity-80 transition-colors"
+            class="absolute top-4 right-4 text-[var(--mobile-text-muted)] active:text-[var(--mobile-text-primary)] active:opacity-80 transition-colors"
             @click="close()"
           >
             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">

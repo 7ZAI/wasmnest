@@ -3,11 +3,11 @@
     <Transition name="center-modal">
       <div
         v-if="modelValue"
-        class="fixed inset-0 z-50 flex items-center justify-center mobile-ui"
+        class="fixed inset-0 z-[var(--z-dialog)] flex items-center justify-center mobile-ui"
       >
         <!-- Backdrop -->
         <div
-          class="absolute inset-0 bg-[var(--mobile-overlay)] backdrop-blur-sm"
+          class="absolute inset-0 bg-[var(--mobile-overlay)] backdrop-blur-xs"
           @click="handleBackdropClick"
         ></div>
 
@@ -19,7 +19,7 @@
               <!-- Icon -->
               <div
                 :class="[
-                  'w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0',
+                  'w-10 h-10 rounded-xl flex items-center justify-center shrink-0',
                   variant === 'danger' ? 'bg-[var(--mobile-danger-bg)]' :
                   variant === 'warning' ? 'bg-[var(--mobile-warning-muted)]' :
                   'bg-[var(--mobile-accent-muted)]'
@@ -83,7 +83,7 @@
  * ConfirmDialog — 移动端确认弹窗
  *
  * 迁移自旧公共组件 `src/components/ConfirmDialog.vue`（壳内自足化）：支持
- * danger / warning / info 变体与 loading 态，Teleport + z-50 遵循 safe-stack。
+ * danger / warning / info 变体与 loading 态，Teleport + 宿主弹窗段位（--z-dialog）。
  *
  * 与旧实现的一处差异：loading 转圈的 `border-white/30 border-t-white` 改为
  * `--mobile-text-on-accent` 的 color-mix 派生——白/黑是 Tailwind 调色板值，

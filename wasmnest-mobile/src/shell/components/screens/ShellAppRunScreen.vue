@@ -7,7 +7,7 @@
       三个按钮都是显式点击路径，不依赖系统手势；胶囊对齐小程序形态——平台的
       控制项浮在应用之上，但**不**在界面上讲解自己是什么（2026-10-14 修订）。
     -->
-    <header class="flex items-center gap-2.5 px-3 pt-1.5 pb-1 flex-shrink-0">
+    <header class="flex items-center gap-2.5 px-3 pt-1.5 pb-1 shrink-0">
       <ShellAppIcon v-if="app" :app="app" :size="30" />
       <span class="flex-1 min-w-0 shell-type-label text-[var(--mobile-text-primary)] truncate">
         <!-- 清单未落地时不出「应用不存在」：那是空态，不是加载态（见 useShellApps.listReady） -->

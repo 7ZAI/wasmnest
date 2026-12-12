@@ -60,7 +60,7 @@ function resetQueue() {
 
     <div class="flex-1 min-h-0 flex flex-col md:flex-row">
       <!-- 会话列表 -->
-      <div class="md:w-44 flex-shrink-0 border-b md:border-b-0 md:border-r border-[var(--mobile-border)] p-2 flex md:flex-col gap-1.5 overflow-x-auto md:overflow-y-auto">
+      <div class="md:w-44 shrink-0 border-b md:border-b-0 md:border-r border-[var(--mobile-border)] p-2 flex md:flex-col gap-1.5 overflow-x-auto md:overflow-y-auto">
         <button
           v-for="s in sessions"
           :key="s.id"
@@ -73,7 +73,7 @@ function resetQueue() {
           @click="activeSessionId = s.id"
         >
           <span
-            class="w-2 h-2 rounded-full flex-shrink-0"
+            class="w-2 h-2 rounded-full shrink-0"
             :class="s.status === 'running' ? 'bg-[var(--mobile-success)]' : 'bg-[var(--mobile-text-disabled)]'"
           />
           <span class="truncate min-w-0">{{ s.id }}</span>
@@ -90,7 +90,7 @@ function resetQueue() {
         </div>
 
         <!-- 连接状态 + 生命周期按钮 -->
-        <div class="flex-shrink-0 flex flex-wrap items-center gap-1.5 px-3 py-2 border-t border-[var(--mobile-border)]">
+        <div class="shrink-0 flex flex-wrap items-center gap-1.5 px-3 py-2 border-t border-[var(--mobile-border)]">
           <span
             class="text-[11px] px-2 py-0.5 rounded-full"
             :class="
@@ -108,10 +108,10 @@ function resetQueue() {
         </div>
 
         <!-- 输入行 -->
-        <div class="flex-shrink-0 flex items-center gap-2 px-3 py-2 border-t border-[var(--mobile-border)]">
+        <div class="shrink-0 flex items-center gap-2 px-3 py-2 border-t border-[var(--mobile-border)]">
           <input
             v-model="inputText"
-            class="flex-1 min-w-0 bg-[var(--mobile-input-bg)] border border-[var(--mobile-input-border)] rounded-lg px-3 py-2 text-xs text-[var(--mobile-text-primary)] placeholder:text-[var(--mobile-input-placeholder)] focus:border-[var(--mobile-input-focus)] outline-none transition-colors duration-200"
+            class="flex-1 min-w-0 bg-[var(--mobile-input-bg)] border border-[var(--mobile-input-border)] rounded-lg px-3 py-2 text-xs text-[var(--mobile-text-primary)] placeholder:text-[var(--mobile-input-placeholder)] focus:border-[var(--mobile-input-focus)] outline-hidden transition-colors duration-200"
             :placeholder="t('devshell.terminal.inputPlaceholder')"
             @keydown.enter="send()"
           />
@@ -121,10 +121,10 @@ function resetQueue() {
         </div>
 
         <!-- 模拟输出行 -->
-        <div class="flex-shrink-0 flex items-center gap-2 px-3 py-2 border-t border-[var(--mobile-border)]">
+        <div class="shrink-0 flex items-center gap-2 px-3 py-2 border-t border-[var(--mobile-border)]">
           <input
             v-model="simulateText"
-            class="flex-1 min-w-0 bg-[var(--mobile-input-bg)] border border-[var(--mobile-input-border)] rounded-lg px-3 py-2 text-xs text-[var(--mobile-text-primary)] placeholder:text-[var(--mobile-input-placeholder)] focus:border-[var(--mobile-input-focus)] outline-none transition-colors duration-200"
+            class="flex-1 min-w-0 bg-[var(--mobile-input-bg)] border border-[var(--mobile-input-border)] rounded-lg px-3 py-2 text-xs text-[var(--mobile-text-primary)] placeholder:text-[var(--mobile-input-placeholder)] focus:border-[var(--mobile-input-focus)] outline-hidden transition-colors duration-200"
             placeholder="output"
             @keydown.enter="simulate()"
           />
@@ -134,12 +134,12 @@ function resetQueue() {
     </div>
 
     <!-- 任务队列 mock（mobileApi） -->
-    <div class="flex-shrink-0 border-t border-[var(--mobile-border)] px-4 py-2 flex items-center gap-2 text-xs">
+    <div class="shrink-0 border-t border-[var(--mobile-border)] px-4 py-2 flex items-center gap-2 text-xs">
       <span class="text-[var(--mobile-text-muted)]">{{ t('devshell.terminal.queueMock') }}</span>
       <span class="text-[var(--mobile-text-secondary)] truncate min-w-0">
         {{ queueTasks.length ? queueTasks.map((task) => task.prompt).join(' / ') : t('devshell.terminal.queueEmpty') }}
       </span>
-      <button class="ml-auto flex-shrink-0 text-[var(--mobile-text-muted)] hover:text-[var(--mobile-error)] transition-colors duration-200" @click="resetQueue()">
+      <button class="ml-auto shrink-0 text-[var(--mobile-text-muted)] hover:text-[var(--mobile-error)] transition-colors duration-200" @click="resetQueue()">
         {{ t('devshell.terminal.queueClear') }}
       </button>
     </div>

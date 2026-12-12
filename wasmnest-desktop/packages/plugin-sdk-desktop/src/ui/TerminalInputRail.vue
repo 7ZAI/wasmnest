@@ -139,7 +139,7 @@ const positionedMarkers = computed<PositionedMarker[]>(() => {
             >$ {{ m.text }}</span
           >
           <span
-            class="w-[10px] h-[2px] rounded-full bg-[var(--color-primary)] flex-shrink-0 transition-opacity duration-200"
+            class="w-[10px] h-[2px] rounded-full bg-[var(--color-primary)] shrink-0 transition-opacity duration-200"
             :class="selectedId === m.id ? 'opacity-100' : 'opacity-60 group-hover:opacity-100'"
           />
         </div>

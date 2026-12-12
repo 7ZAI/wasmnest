@@ -3,11 +3,11 @@
     <Transition name="modal">
       <div
         v-if="modelValue"
-        class="fixed inset-0 z-50 flex items-center justify-center p-4"
+        class="fixed inset-0 z-[var(--z-dialog)] flex items-center justify-center p-4"
         @click.self="closeOnBackdrop && close()"
       >
         <!-- Backdrop -->
-        <div class="absolute inset-0 bg-black/55 backdrop-blur-sm"></div>
+        <div class="absolute inset-0 bg-black/55 backdrop-blur-xs"></div>
 
         <!-- Modal Content：浅色用小阴影，深色靠 surface step + hairline，不用大阴影 -->
         <div

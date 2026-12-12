@@ -1,6 +1,6 @@
 <template>
   <header
-    class="shell-toolbar flex items-center gap-2 px-2 pl-3 select-none flex-shrink-0"
+    class="shell-toolbar flex items-center gap-2 px-2 pl-3 select-none shrink-0"
     data-tauri-drag-region
   >
     <!-- 品牌 + 当前位置（role=status 播报当前位置，不播报裸指标——spec-c §2） -->
@@ -363,7 +363,7 @@ onUnmounted(() => {
   background: var(--bg-card);
   border-bottom: 1px solid var(--border);
   position: relative;
-  z-index: 30;
+  z-index: var(--z-chrome);
   -webkit-app-region: drag;
 }
 /* 壁纸开启时工具栏轻透：它是一行普通 flex chrome，背后只有壳根壁纸，

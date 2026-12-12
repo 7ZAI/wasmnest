@@ -3,11 +3,11 @@
     <Transition name="center-modal">
       <div
         v-if="request"
-        class="fixed inset-0 z-[120] flex items-center justify-center mobile-ui"
+        class="fixed inset-0 z-[var(--z-emergency)] flex items-center justify-center mobile-ui"
         @click.self="deny"
       >
         <!-- Backdrop -->
-        <div class="absolute inset-0 bg-[var(--mobile-overlay)] backdrop-blur-sm"></div>
+        <div class="absolute inset-0 bg-[var(--mobile-overlay)] backdrop-blur-xs"></div>
 
         <!-- Panel -->
         <div
@@ -17,7 +17,7 @@
           <div class="px-6 pt-6 pb-2">
             <div class="flex items-center gap-3 mb-2">
               <div
-                class="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 bg-[var(--mobile-accent-muted)]"
+                class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 bg-[var(--mobile-accent-muted)]"
               >
                 <svg
                   class="w-5 h-5 text-[var(--mobile-accent)]"

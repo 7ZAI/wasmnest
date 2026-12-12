@@ -3,11 +3,11 @@
     <Transition name="modal">
       <div
         v-if="request"
-        class="fixed inset-0 z-[9999] flex items-center justify-center p-4"
+        class="fixed inset-0 z-[var(--z-emergency)] flex items-center justify-center p-4"
         @click.self="respond('deny')"
       >
         <!-- Backdrop -->
-        <div class="absolute inset-0 bg-black/50 backdrop-blur-sm"></div>
+        <div class="absolute inset-0 bg-black/50 backdrop-blur-xs"></div>
 
         <!-- Dialog：决策面保持实心（surface ladder）——网络授权要逐字读，不做玻璃；
              背景虚化已由 scrim 承担，弹窗主体不再叠第二层 backdrop-filter -->
@@ -93,9 +93,9 @@
  *
  * ## 样式口径
  * 完全复制 `FsAuthDialog` 的 modal 蓝图（`BLUEPRINTS.md` Overlay Pattern）：
- * `<Teleport to="body">` + `z-[9999]`（safe-stack Emergency 层）+ `bg-black/50
- * backdrop-blur-sm` 桌面遮罩 + token 化色彩（`--bg-*` / `--text-*` / `--border`）。
- * 沿用 Emergency 层的原因与 fs 侧一致：授权确认必须悬浮在插件启停遮罩（z-50）之上，
+ * `<Teleport to="body">` + `z-[var(--z-emergency)]`（safe-stack Emergency 层）+ `bg-black/50
+ * backdrop-blur-xs` 桌面遮罩 + token 化色彩（`--bg-*` / `--text-*` / `--border`）。
+ * 沿用 Emergency 层的原因与 fs 侧一致：授权确认必须悬浮在插件启停遮罩（--z-dialog）之上，
  * 否则用户在遮罩显示期间看不见授权框，30s 超时后请求被拒（回归见本组件的测试）。
  */
 import { ref, onMounted, onUnmounted } from 'vue'

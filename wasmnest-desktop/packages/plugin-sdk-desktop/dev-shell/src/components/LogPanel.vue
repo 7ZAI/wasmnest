@@ -31,7 +31,7 @@ const levelColor: Record<string, string> = {
         v-if="open"
         class="fixed right-3 bottom-3 z-50 w-[420px] max-w-[calc(100vw-24px)] h-[300px] rounded-card border border-[var(--border)] bg-card shadow-card-hover flex flex-col overflow-hidden"
       >
-        <div class="flex items-center gap-2 px-3 h-9 flex-shrink-0 border-b border-[var(--border)]">
+        <div class="flex items-center gap-2 px-3 h-9 shrink-0 border-b border-[var(--border)]">
           <span class="text-xs font-semibold">{{ t('devshell.logs.title') }}</span>
           <div class="flex items-center gap-1 ml-2">
             <button

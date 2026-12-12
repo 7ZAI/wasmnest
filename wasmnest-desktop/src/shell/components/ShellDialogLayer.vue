@@ -3,10 +3,10 @@
     <Transition name="shell-dlg">
       <div
         v-if="dialog"
-        class="fixed inset-0 z-50 flex items-center justify-center p-4"
+        class="fixed inset-0 z-[var(--z-dialog)] flex items-center justify-center p-4"
         @click.self="close"
       >
-        <div class="absolute inset-0 bg-black/50 backdrop-blur-sm" aria-hidden="true"></div>
+        <div class="absolute inset-0 bg-black/50 backdrop-blur-xs" aria-hidden="true"></div>
         <div
           class="relative w-full max-w-md bg-[var(--bg-card)] border border-[var(--border-strong)] rounded-[var(--radius-sheet)] shadow-[var(--shadow-card-hover)] overflow-hidden flex flex-col max-h-[85vh] shell-dlg-in"
           role="dialog"

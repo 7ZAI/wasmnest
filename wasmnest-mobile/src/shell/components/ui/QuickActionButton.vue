@@ -1,7 +1,7 @@
 <template>
   <div class="quick-action" @click="$emit('click')">
     <div
-      class="aspect-square rounded-2xl flex flex-col items-center justify-center gap-2 p-4 transition-[border-color,background-color,opacity] duration-150 active:opacity-80 border border-[var(--mobile-border)] hover:border-[var(--mobile-border-hover)] bg-[var(--mobile-bg-card)]"
+      class="aspect-square rounded-2xl flex flex-col items-center justify-center gap-2 p-4 transition-[border-color,background-color,opacity] duration-150 active:opacity-80 border border-[var(--mobile-border)] active:border-[var(--mobile-border-hover)] bg-[var(--mobile-bg-card)]"
       :style="{ backgroundColor: `color-mix(in srgb, ${color} 6%, transparent)`, borderColor: `color-mix(in srgb, ${color} 20%, transparent)` }"
     >
       <span class="text-2xl">{{ icon }}</span>

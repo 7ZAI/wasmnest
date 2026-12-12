@@ -7,7 +7,7 @@
       >
         <!-- Backdrop -->
         <div
-          class="absolute inset-0 bg-[var(--mobile-overlay)] backdrop-blur-sm"
+          class="absolute inset-0 bg-[var(--mobile-overlay)] backdrop-blur-xs"
           @click="handleBackdropClick"
         ></div>
 
@@ -19,7 +19,7 @@
               <!-- Icon -->
               <div
                 :class="[
-                  'w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0',
+                  'w-10 h-10 rounded-xl flex items-center justify-center shrink-0',
                   variant === 'danger' ? 'bg-[var(--mobile-danger-bg)]' :
                   variant === 'warning' ? 'bg-[var(--mobile-warning-muted)]' :
                   'bg-[var(--mobile-accent-muted)]'

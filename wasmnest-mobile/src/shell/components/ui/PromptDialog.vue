@@ -1,7 +1,7 @@
 <template>
   <Teleport to="body">
     <Transition name="center-modal">
-      <div v-if="modelValue" class="fixed inset-0 z-50 flex items-center justify-center p-4 mobile-ui">
+      <div v-if="modelValue" class="fixed inset-0 z-[var(--z-dialog)] flex items-center justify-center p-4 mobile-ui">
         <!-- Backdrop -->
         <div class="absolute inset-0 bg-[var(--mobile-overlay)]" @click="handleBackdropClick"></div>
 
@@ -9,7 +9,7 @@
         <div class="relative w-full max-w-sm bg-[var(--mobile-bg-card)] border border-[var(--mobile-border)] rounded-2xl p-6 shadow-xl modal-panel">
           <!-- Close button (loading时禁用) -->
           <button
-            class="absolute top-4 right-4 p-2 text-[var(--mobile-text-muted)] hover:text-[var(--mobile-text-primary)]"
+            class="absolute top-4 right-4 p-2 text-[var(--mobile-text-muted)] active:text-[var(--mobile-text-primary)]"
             :class="{ 'opacity-50 pointer-events-none': loading }"
             :disabled="loading"
             @click="close"
@@ -43,7 +43,7 @@
               v-model="inputValue"
               type="text"
               :placeholder="placeholder"
-              class="w-full bg-[var(--mobile-input-bg)] border border-[var(--mobile-input-border)] rounded-xl px-4 py-3 text-[var(--mobile-text-primary)] placeholder-[var(--mobile-text-muted)] focus:outline-none focus:border-[var(--mobile-input-focus)]"
+              class="w-full bg-[var(--mobile-input-bg)] border border-[var(--mobile-input-border)] rounded-xl px-4 py-3 text-[var(--mobile-text-primary)] placeholder-[var(--mobile-text-muted)] focus:outline-hidden focus:border-[var(--mobile-input-focus)]"
               @keyup.enter="submit"
             />
           </div>

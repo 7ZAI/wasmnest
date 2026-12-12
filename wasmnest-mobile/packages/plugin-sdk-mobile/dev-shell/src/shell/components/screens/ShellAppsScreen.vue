@@ -84,7 +84,7 @@
                 {{ appMeta(app) }}
               </span>
             </span>
-            <svg class="flex-shrink-0" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" :style="{ color: 'var(--mobile-text-secondary)' }">
+            <svg class="shrink-0" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" :style="{ color: 'var(--mobile-text-secondary)' }">
               <path d="M9 6l6 6-6 6" />
             </svg>
           </button>
@@ -107,7 +107,7 @@
             :disabled="installing"
             @click="handleInstall"
           >
-            <svg class="flex-shrink-0" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" :style="{ color: 'var(--mobile-text-secondary)' }">
+            <svg class="shrink-0" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" :style="{ color: 'var(--mobile-text-secondary)' }">
               <path d="M12 3v12" />
               <path d="M7 10l5 5 5-5" />
               <path d="M4 21h16" />
@@ -115,7 +115,7 @@
             <span class="flex-1 text-[var(--font-size-base)] text-[var(--mobile-text-primary)]">
               {{ t('shell.apps.installLocal') }}
             </span>
-            <span class="flex-shrink-0 text-[var(--font-size-xs)]" :style="{ color: 'var(--mobile-warning)' }">
+            <span class="shrink-0 text-[var(--font-size-xs)]" :style="{ color: 'var(--mobile-warning)' }">
               {{ installing ? t('shell.common.loading') : t('shell.apps.installLocalHint') }}
             </span>
           </button>

@@ -1,6 +1,6 @@
 <template>
   <!-- 壳标题栏（与宿主 ShellToolbar 同构：品牌 · 当前位置 │ app 切换 · 主题 · 语言 · 日志） -->
-  <header class="shell-toolbar flex items-center gap-2 px-2 pl-3 select-none flex-shrink-0">
+  <header class="shell-toolbar flex items-center gap-2 px-2 pl-3 select-none shrink-0">
     <!-- 品牌标志：与应用图标（src-tauri/icons/icon.svg）逐字同源——品牌 ink 斜向
          渐变底 + 编织 W。品牌固定色，不跟主题反色。 -->
     <div class="flex items-center gap-2 min-w-0 shrink-0">

@@ -19,7 +19,7 @@
       </div>
       <span
         data-testid="link-crypto-fingerprint"
-        class="wb-mono text-[calc(12px*var(--ui-scale))] text-[var(--text-secondary)] flex-shrink-0 truncate"
+        class="wb-mono text-[calc(12px*var(--ui-scale))] text-[var(--text-secondary)] shrink-0 truncate"
       >
         {{ fingerprint ?? '—' }}
       </span>
@@ -72,7 +72,7 @@
               </span>
             </div>
             <span
-              class="flex-shrink-0 px-1.5 py-0.5 rounded text-[calc(11px*var(--ui-scale))] font-medium"
+              class="shrink-0 px-1.5 py-0.5 rounded text-[calc(11px*var(--ui-scale))] font-medium"
               :class="policyClass(record.policy)"
             >
               {{ policyLabel(record.policy) }}

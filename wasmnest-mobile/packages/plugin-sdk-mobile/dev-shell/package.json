@@ -12,10 +12,10 @@
   },
   "dependencies": {
     "@vitejs/plugin-vue": "^6.0.0",
-    "autoprefixer": "^10.4.19",
     "pinia": "^2.1.7",
     "postcss": "^8.4.38",
-    "tailwindcss": "^3.4.1",
+    "tailwindcss": "^4.3.5",
+    "@tailwindcss/postcss": "^4.3.5",
     "vite": "^8.0.0",
     "vue": "^3.4.21",
     "vue-i18n": "^9.14.0",

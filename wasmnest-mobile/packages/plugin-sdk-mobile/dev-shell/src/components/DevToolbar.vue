@@ -43,7 +43,7 @@ const errorCount = computed(() => logs.value.filter((l) => l.level === 'error').
 
 <template>
   <div
-    class="flex items-center gap-2 px-4 h-12 flex-shrink-0 border-b border-white/10 bg-[#1b1b22] text-[13px] text-[#9ca3af]"
+    class="flex items-center gap-2 px-4 h-12 shrink-0 border-b border-white/10 bg-[#1b1b22] text-[13px] text-[#9ca3af]"
   >
     <span class="font-semibold text-[#e5e7eb] whitespace-nowrap">WasmNest Dev Shell</span>
     <span class="truncate min-w-0 text-[#6b7280]">{{ summary }}</span>

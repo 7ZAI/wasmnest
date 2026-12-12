@@ -1,6 +1,6 @@
 <template>
   <span
-    class="inline-flex items-center justify-center flex-shrink-0 rounded-[12px] border border-[var(--mobile-border)]"
+    class="inline-flex items-center justify-center shrink-0 rounded-[12px] border border-[var(--mobile-border)]"
     :style="{ width: `${size}px`, height: `${size}px`, background: 'var(--shell-brand-ink)' }"
     role="img"
     :aria-label="BRAND_NAME"

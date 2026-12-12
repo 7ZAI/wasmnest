@@ -5,7 +5,7 @@
     :aria-label="label"
     @click="$emit('open', app.id)"
   >
-    <span class="relative flex-shrink-0">
+    <span class="relative shrink-0">
       <ShellAppIcon :app="app" :size="48" />
       <!-- 状态标记锚定图标右上角（随图标，不随名称宽度漂移）。
            待审批用「!」而不是小圆点：它需要用户动作，不是纯状态读数 -->
