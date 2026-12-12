@@ -174,6 +174,34 @@ describe('设置页分组顺序（DOM 顺序断言）', () => {
     // 破坏性复位必须紧贴在「关于」之前（复位不得把关于夹在中间或挤到它后面）
     expect(titles.at(-2)).toBe('RESET')
   })
+
+  /**
+   * 卡头布局锁（2026-12-03 用户裁决；2026-12-10 复报 c75ee08c 回退）。
+   * 入口卡的动作必须落在 ShellCard 的 #action 卡头槽——与标题同一行；
+   * 若退回卡身 `.row-sw` 容器，标题下会多出一条空行（外观 / 快捷键 / 导航 / 授权入口）。
+   */
+  it('入口卡动作与标题同一行（外观 / 快捷键 / 导航 / 授权）', () => {
+    const wrapper = mountSettings()
+    const cases = [
+      ['shell.settings.appearanceEntry.title', '.shell-mini'],
+      ['shell.settings.shortcutsEntry.title', '.shell-mini'],
+      ['shell.settings.nav.title', '.shell-sw'],
+      ['shell.settings.permsEntry.title', '.shell-mini'],
+    ] as const
+
+    for (const [titleKey, control] of cases) {
+      const card = wrapper
+        .findAll('.shell-card')
+        .find((c) => c.find('.shell-card-title').text() === titleKey)
+      expect(card, `${titleKey} 卡片缺失`).toBeTruthy()
+      expect(card!.findAll(control), `${titleKey} 卡内动作应唯一`).toHaveLength(1)
+      expect(
+        card!.find(`.shell-card-head ${control}`).exists(),
+        `${titleKey} 的动作必须落在卡头（与标题同一行）`,
+      ).toBe(true)
+    }
+    wrapper.unmount()
+  })
 })
 
 describe('外观二级页分组顺序（样式调整项落位）', () => {

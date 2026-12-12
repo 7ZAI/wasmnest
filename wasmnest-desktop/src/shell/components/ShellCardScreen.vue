@@ -25,7 +25,7 @@
           </div>
         </div>
       </div>
-      <div class="sys-body">
+      <div ref="sysBodyEl" class="sys-body">
         <div class="sys-wrap">
           <SysAppsView v-if="sysPageId === 'apps'" />
           <SysServicesView v-else-if="sysPageId === 'services'" />
@@ -53,7 +53,7 @@
  * 2026-10-28 用户裁决：系统页支持二级页（/sys/:pageId/:sub，同一张卡内切子路由，
  * 如设置页「外观」）——页头换二级页元数据并出现返回父页的按钮，页体按子页分发。
  */
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -80,6 +80,17 @@ const { entries: appPanels } = useAppSettingsPanels()
 const sysPageId = computed(() => route.params.pageId as string)
 /** 二级页子段原文（settings/appearance | settings/app-<appId>），分发与元数据都用它 */
 const subId = computed(() => route.params.sub as string | undefined)
+
+const sysBodyEl = ref<HTMLElement | null>(null)
+/**
+ * 换系统页 / 二级页时页体回到顶部。
+ *
+ * 页体是所有系统页共用的同一个滚动容器：上一页滚到一半，换页后新页会停在同一个
+ * 滚动位置（一进来就在半腰），看起来像切换没切干净。
+ */
+watch([sysPageId, subId], () => {
+  if (sysBodyEl.value) sysBodyEl.value.scrollTop = 0
+})
 /** 静态二级页元数据（settings/appearance → 外观）；无子段或不认识的子段都回落父页 */
 const sub = computed(() => {
   const s = subId.value
