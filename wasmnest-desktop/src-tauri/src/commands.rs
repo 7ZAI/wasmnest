@@ -13,6 +13,7 @@ use crate::Result;
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 use tauri::{Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tracing_subscriber::filter::EnvFilter;
@@ -491,9 +492,14 @@ pub fn ping() -> String {
 }
 
 /// 获取应用版本
+///
+/// 取 Tauri 构建上下文里的应用版本（`tauri.conf.json` 的 `version`；发布构建经
+/// `--config` 以 product 覆盖），与 updater 的 `current_version` 同源。不要改回
+/// `env!("CARGO_PKG_VERSION")`：Cargo 包版本与发布版本是两条线，漂移时会出现
+/// 「设置页显示 0.0.3、更新器却按 0.0.4 比较而误报已是最新」。
 #[tauri::command]
-pub fn get_app_version() -> String {
-    env!("CARGO_PKG_VERSION").to_string()
+pub fn get_app_version(app_handle: tauri::AppHandle) -> String {
+    app_handle.package_info().version.to_string()
 }
 
 // ==================== 关窗命令 ====================
@@ -592,7 +598,100 @@ pub fn open_external_url(app_handle: tauri::AppHandle, url: String) -> Result<()
 // → 归宿主；命令只做「检查 / 安装」两件事，不含版本比较策略、提示文案、更新时机等产品语义
 // （产品语义零命中），业务呈现全在前端。
 
-use tauri_plugin_updater::UpdaterExt;
+use tauri_plugin_updater::{Updater, UpdaterExt};
+
+/// 更新检查单次请求超时：`latest.json` 是小文件，30s 足以覆盖慢代理。
+const UPDATE_CHECK_TIMEOUT: Duration = Duration::from_secs(30);
+/// 更新包下载超时：按整包耗时计，给慢网络留足余量。
+const UPDATE_INSTALL_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+/// 更新检查尝试次数（1 次常规 + 1 次瞬时错误重试）。
+const UPDATE_CHECK_ATTEMPTS: u32 = 2;
+/// 瞬时错误重试间隔。
+const UPDATE_RETRY_DELAY: Duration = Duration::from_millis(600);
+
+/// 把错误源链拼成一行。
+///
+/// reqwest 的 `Display` 只有 `error sending request for url (...)`，真正的
+/// connect / TLS / reset 原因在 `source()` 里；只记录顶层文案无法定位失败环节。
+fn describe_error_chain(error: &dyn std::error::Error) -> String {
+    let mut message = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        message.push_str(": ");
+        message.push_str(&cause.to_string());
+        source = cause.source();
+    }
+    message
+}
+
+/// 校验更新链路代理：只接受 http/https。
+///
+/// `download_proxy` 还会返回 `socks5://`（ALL_PROXY），但插件依赖的 reqwest 未启用
+/// socks feature，显式传给 `Proxy::all` 会直接报 "unknown proxy scheme"；
+/// 此时返回 None，保留 reqwest 的系统代理路径，不让更新检查因代理格式而硬失败。
+fn update_proxy_url(raw: &str) -> Option<tauri::Url> {
+    match tauri::Url::parse(raw) {
+        Ok(url) if matches!(url.scheme(), "http" | "https") => Some(url),
+        Ok(url) => {
+            tracing::warn!(
+                scheme = url.scheme(),
+                "update proxy ignored: only http/https proxy is supported"
+            );
+            None
+        }
+        Err(error) => {
+            tracing::warn!(%error, "update proxy ignored: invalid URL");
+            None
+        }
+    }
+}
+
+/// 构造 updater：显式接入宿主统一下载代理（环境变量 > GNOME 系统代理）+ 请求超时。
+fn build_updater(app_handle: &tauri::AppHandle, timeout: Duration) -> Result<Updater> {
+    let mut builder = app_handle.updater_builder().timeout(timeout);
+    if let Some(proxy) = crate::download_proxy::resolve().and_then(|raw| update_proxy_url(&raw)) {
+        tracing::debug!(
+            host = proxy.host_str().unwrap_or("?"),
+            port = proxy.port_or_known_default(),
+            "update: using resolved proxy"
+        );
+        builder = builder.proxy(proxy);
+    }
+    builder
+        .build()
+        .map_err(|error| crate::AppError::Internal(format!("updater unavailable: {}", describe_error_chain(&error))))
+}
+
+/// 是否瞬时传输错误（可安全重试）：连接失败、发送/读取中断、超时、IO。
+fn is_transient_update_error(error: &tauri_plugin_updater::Error) -> bool {
+    match error {
+        tauri_plugin_updater::Error::Reqwest(error) => {
+            error.is_timeout() || error.is_connect() || error.is_request() || error.is_body()
+        }
+        tauri_plugin_updater::Error::Io(_) => true,
+        _ => false,
+    }
+}
+
+/// 带一次瞬时错误重试的更新检查。
+async fn check_update(updater: &Updater) -> tauri_plugin_updater::Result<Option<tauri_plugin_updater::Update>> {
+    let mut attempt = 1;
+    loop {
+        match updater.check().await {
+            Ok(result) => return Ok(result),
+            Err(error) if attempt < UPDATE_CHECK_ATTEMPTS && is_transient_update_error(&error) => {
+                tracing::warn!(
+                    attempt,
+                    error = %error,
+                    "update check failed with a transient error; retrying"
+                );
+                tokio::time::sleep(UPDATE_RETRY_DELAY).await;
+                attempt += 1;
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
 
 /// 升级检查结果（只含已验签元数据，不回传 updater 句柄）
 #[derive(serde::Serialize, Clone)]
@@ -608,12 +707,10 @@ pub struct UpdateCheckResult {
 /// 升级检查：Rust 侧发起 HTTPS 请求并用 minisign 公钥验签，只回传元数据
 #[tauri::command]
 pub async fn check_for_update(app_handle: tauri::AppHandle) -> Result<UpdateCheckResult> {
-    let update = app_handle
-        .updater()
-        .map_err(|e| crate::AppError::Internal(format!("check_for_update: updater unavailable: {e}")))?
-        .check()
+    let updater = build_updater(&app_handle, UPDATE_CHECK_TIMEOUT)?;
+    let update = check_update(&updater)
         .await
-        .map_err(|e| crate::AppError::Internal(format!("check_for_update: {e}")))?;
+        .map_err(|error| crate::AppError::Internal(format!("check_for_update: {}", describe_error_chain(&error))))?;
 
     Ok(match update {
         Some(update) => UpdateCheckResult {
@@ -649,14 +746,14 @@ pub async fn install_update(
         &credential,
         "install_update",
     )?;
-    let updater = app_handle
-        .updater()
-        .map_err(|e| crate::AppError::Internal(format!("install_update: updater unavailable: {e}")))?;
+    let updater = build_updater(&app_handle, UPDATE_INSTALL_TIMEOUT)?;
 
-    let Some(update) = updater
-        .check()
-        .await
-        .map_err(|e| crate::AppError::Internal(format!("install_update: check failed: {e}")))?
+    let Some(update) = check_update(&updater).await.map_err(|error| {
+        crate::AppError::Internal(format!(
+            "install_update: check failed: {}",
+            describe_error_chain(&error)
+        ))
+    })?
     else {
         return Ok(false);
     };
@@ -677,7 +774,7 @@ pub async fn install_update(
             || {},
         )
         .await
-        .map_err(|e| crate::AppError::Internal(format!("install_update: {e}")))?;
+        .map_err(|error| crate::AppError::Internal(format!("install_update: {}", describe_error_chain(&error))))?;
 
     // 安装已经完成（Windows 上安装动作已执行），末尾这条进度通知**失败不得终结命令**：
     // 返回 Err 会让前端 catch 置 failed 并跳过 relaunch()，用户卡在“已装未重启”的半更新状态。
@@ -1137,6 +1234,56 @@ pub async fn reset_server_network_config(app_handle: tauri::AppHandle) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn update_proxy_url_accepts_http_and_rejects_socks_or_garbage() {
+        let http = update_proxy_url("http://127.0.0.1:10811").expect("http proxy must be accepted");
+        assert_eq!(http.scheme(), "http");
+        assert_eq!(http.host_str(), Some("127.0.0.1"));
+        assert_eq!(http.port(), Some(10811));
+
+        assert!(update_proxy_url("https://proxy.example:8443").is_some());
+        assert!(update_proxy_url("socks5://127.0.0.1:1080").is_none());
+        assert!(update_proxy_url("not a url").is_none());
+    }
+
+    #[test]
+    fn transient_update_error_classification() {
+        assert!(is_transient_update_error(&tauri_plugin_updater::Error::Io(
+            std::io::Error::other("connection reset")
+        )));
+        assert!(!is_transient_update_error(&tauri_plugin_updater::Error::EmptyEndpoints));
+    }
+
+    #[test]
+    fn describe_error_chain_keeps_source_causes() {
+        #[derive(Debug)]
+        struct Cause;
+        impl std::fmt::Display for Cause {
+            fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                write!(formatter, "connection reset by peer")
+            }
+        }
+        impl std::error::Error for Cause {}
+
+        #[derive(Debug)]
+        struct Outer(Cause);
+        impl std::fmt::Display for Outer {
+            fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                write!(formatter, "error sending request for url (https://example.com)")
+            }
+        }
+        impl std::error::Error for Outer {
+            fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+                Some(&self.0)
+            }
+        }
+
+        assert_eq!(
+            describe_error_chain(&Outer(Cause)),
+            "error sending request for url (https://example.com): connection reset by peer"
+        );
+    }
 
     #[test]
     fn normalized_level_maps_known_and_unknown() {

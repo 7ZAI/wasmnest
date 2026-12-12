@@ -92,7 +92,8 @@ pub(super) fn init_logging(app_handle: &tauri::AppHandle, log_config: &system::c
         log_config.max_files,
         log_config.console_in_release,
     );
-    tracing::info!("WasmNest Desktop v{} starting...", env!("CARGO_PKG_VERSION"));
+    // 与设置页 / updater 同源（构建上下文的 version），不用 CARGO_PKG_VERSION
+    tracing::info!("WasmNest Desktop v{} starting...", app_handle.package_info().version);
 
     Ok(())
 }

@@ -126,7 +126,7 @@ export function compareSemver(a: string, b: string): number | null {
 
 // ==================== 兼容判断 ====================
 
-/** 宿主自身版本（get_app_version = CARGO_PKG_VERSION；模块级缓存，失败不缓存） */
+/** 宿主自身版本（get_app_version = 构建上下文版本，与 updater 同源；模块级缓存，失败不缓存） */
 let hostVersionPromise: Promise<string> | null = null
 function hostVersion(): Promise<string> {
   if (!hostVersionPromise) {

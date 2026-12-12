@@ -14,11 +14,17 @@
  * | C-002 | set-host-version | Cargo.toml 只改 [package] 段，[dependencies] 的 version 原样 |
  * | C-003 | set-host-version | 非 semver（含 v 前缀 / 空）→ 抛错，不写文件 |
  * | C-004 | set-host-version | 缺 hostRuntime 段 → 抛错（版本真源不可猜） |
+ * | C-005 | 仓库现状 | 桌面三处版本一致：manifest.hostRuntime / tauri.conf / Cargo.toml |
  */
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import { applyHostVersion } from './set-host-version.mjs'
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 const MANIFEST_TEXT = `{
   "$comment": "跨仓版本唯一表达",
@@ -122,6 +128,26 @@ describe('applyHostVersion', () => {
           '0.0.2',
         ),
       /hostRuntime/,
+    )
+  })
+
+  it('C-005 仓库现状：桌面宿主版本三处一致（hostRuntime / tauri.conf / Cargo.toml）', () => {
+    const manifest = JSON.parse(readFileSync(join(ROOT, 'release-manifest.json'), 'utf8'))
+    const conf = JSON.parse(
+      readFileSync(join(ROOT, 'wasmnest-desktop', 'src-tauri', 'tauri.conf.json'), 'utf8'),
+    )
+    const cargo = readFileSync(join(ROOT, 'wasmnest-desktop', 'src-tauri', 'Cargo.toml'), 'utf8')
+    const packageSection = /\[package\]([\s\S]*?)(?:\n\[|$)/.exec(cargo)?.[1] ?? ''
+    const cargoVersion = /^\s*version\s*=\s*"([^"]+)"/m.exec(packageSection)?.[1]
+    assert.equal(
+      conf.version,
+      manifest.hostRuntime.version,
+      'tauri.conf.json version 必须等于 manifest.hostRuntime.version',
+    )
+    assert.equal(
+      cargoVersion,
+      manifest.hostRuntime.version,
+      'Cargo.toml [package].version 必须等于 manifest.hostRuntime.version',
     )
   })
 })

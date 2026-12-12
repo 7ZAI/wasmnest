@@ -524,6 +524,31 @@ export function runManifestCheck({ root = ROOT } = {}) {
     })
     for (const e of result.errors) fail(`hostRuntime: ${e}`)
     for (const n of result.notices) notices.push(n)
+
+    // 7b. 桌面宿主版本三处一致（set-host-version 的同步契约）：显示版本与 updater
+    // 的 current_version 都取构建上下文 version，但静态真源仍须同值——任一处漂移
+    // 都会再次出现「设置页显示旧版本、检查更新却按新版本判定」。发布构建的
+    // `--config {"version": product}` 只覆盖命令内参数，不改这些文件。
+    if (typeof manifest.hostRuntime?.version === 'string') {
+      const expected = manifest.hostRuntime.version
+      const confPath = join(root, 'wasmnest-desktop', 'src-tauri', 'tauri.conf.json')
+      const confVersion = JSON.parse(readFileSync(confPath, 'utf8')).version
+      if (confVersion !== expected) {
+        fail(
+          `hostRuntime: 桌面 tauri.conf.json version=${confVersion} 与 hostRuntime.version=${expected} 不一致` +
+            `（跑 node scripts/set-host-version.mjs ${expected} 同步）`,
+        )
+      }
+      const cargoPath = join(root, 'wasmnest-desktop', 'src-tauri', 'Cargo.toml')
+      const packageSection = /\[package\]([\s\S]*?)(?:\n\[|$)/.exec(readFileSync(cargoPath, 'utf8'))?.[1] ?? ''
+      const cargoVersion = /^\s*version\s*=\s*"([^"]+)"/m.exec(packageSection)?.[1]
+      if (cargoVersion !== expected) {
+        fail(
+          `hostRuntime: 桌面 src-tauri/Cargo.toml [package].version=${cargoVersion ?? '(未解析到)'}` +
+            ` 与 hostRuntime.version=${expected} 不一致（跑 node scripts/set-host-version.mjs ${expected} 同步）`,
+        )
+      }
+    }
   } catch (e) {
     fail(`hostRuntime 段校验失败: ${e.message}`)
   }
