@@ -92,6 +92,7 @@
   6. **后台不渲染**：容器脱文档即停，不得以「切后台继续跑动效 / 轮播」为设计前提。
   7. **不阻塞输入、不顶替语义**：动画期间控件必须可点（不要靠 `pointer-events: none` 熬时长）；动效不得替代焦点 / 状态 / 错误语义（无障碍真源仍见 §4.1）。
   8. **重访面不重播入场**：主屏 / 屏幕栈随路由重挂，错峰入场只在本次会话首访播（模块级标记，普通 `<script>` 而非 `<script setup>` 顶层），重访直接落终态；键盘搜索 / 高频动作一旦开始就不再补播。
+  9. **加载面不闪**：近即时完成的装载不显示加载面——宽限期（200ms 量级）后才出现，出现 / 收起只淡入淡出 `opacity`，收起中的遮罩不拦点击（`AppMountSlot` 先例）。加载面是「真的慢下来了」的信号，不是每次进入应用的过场。
 
 - **审核判据**（技能的标准 + 本仓边界，逐条过）：动效**有理由**吗（空间连续 / 状态指示 / 反馈 / 解释变化）；**与出现频率匹配**吗（键盘触发、每天上百次的操作不加动效）；曲线是 `ease-out` 类而非 `ease-in`；UI 动效 < 300ms；原点物理正确（popover 从触发器缩放，不 `scale(0)`）；掉帧必须给出真实 webview 目验（桌面 WebKitGTK + Android WebView），不接受「我机器上很顺」。
 
@@ -108,6 +109,45 @@
 - 位置、分组、层级、图标、控件类型或选中态已表达的信息（是什么 / 属于哪 / 当前状态）**禁止**再加次级文字复述：分组标题已言明的内容不加引导语；图标 + 位置可自明的不加冗余 `<label>`；状态已由颜色 / 徽标 / 高亮表达的不用文字补一句。
 - 文字只承担布局表达不了的信息：值、动作、命名、警告与异常。「不加」先于「加」——新增任何次级标签 / 帮助性描述前先自检「删掉它界面是否依旧自明」，是即删。
 - 审核必查的高发区：卡片标题下的重复说明、图标旁的冗余标签、空状态里复述已有结构的引导文案。
+
+### 4.6 宿主 z 段位（双端同名同值）
+
+真源 = 双端 `src/style.css` 的 `:root`（`--z-*`）。组件里写 `z-[var(--z-dialog)]` / `z-index: var(--z-dialog)`，**不写散落字面量**；测试按 token 名读这张表。
+
+| token | 值 | 用途 |
+| --- | --- | --- |
+| `--z-chrome-low` | 20 | 状态栏 |
+| `--z-chrome` | 30 | 标题栏 |
+| `--z-float` | 40 | 悬浮导航 / 应用全局浮层（**应用弹层段的起点**） |
+| `--z-switcher` | 44 | 多任务层 |
+| `--z-panel` | 45 | 通知 / 快捷设置面板 |
+| `--z-dialog` | 50 | 宿主弹窗 / 抽屉 / 加载遮罩 |
+| `--z-menu` | 60 | 右键菜单 / 通知栏 |
+| `--z-loading` | 100 | 启动画面 / 全屏加载 / 插件弹窗宿主 |
+| `--z-emergency` | 9999 | 授权 / 同意弹窗、跳转链接 |
+
+- 授权 / 同意弹窗双端同一段位（`--z-emergency`）：应用或第三方弹层盖不住它。
+- 应用弹层段 = 40–43：40 基础弹层（modal / sheet / dialog / 全屏遮罩）；41 弹层上的浮层（下拉 / 菜单 / tooltip / 加载遮罩 / toast）；42 弹层上的弹层；43 应用内最高层。整体低于宿主 44 及以上，宿主弹层打开时自然盖住应用内容；应用源码不写高于 43 的值。
+- 第三方弹层要显式收进段位：sonner toast 自带 `z-index: 999999999`（宿主 Toaster 用 `.shell-root > [data-sonner-toaster]` 收进 `--z-menu`，应用侧收进 41）。
+- 组件内部的局部层级（1 / 2 / -1 等）不占段位，就近维护。
+
+### 4.7 Tailwind v4（版本、入口与迁移口径）
+
+真源 = 各工程 `package.json` 的 `tailwindcss` / `@tailwindcss/postcss`（当前 `^4.3.5`）与 CSS 入口首部。升级 spec：`docs/design/tailwind-v4-upgrade.md`。
+
+- **构建链**：PostCSS 插件用 `@tailwindcss/postcss`，**不装 autoprefixer**（v4 内置 Lightning CSS 处理前缀）；暂不引入 `@tailwindcss/vite`。
+- **配置口径**：保留 JS 配置（`tailwind.config.js` / 应用仓 `hostTailwindTheme()` 快照），暂不转 CSS-first `@theme`。CSS 入口一律写成：
+
+  ```css
+  @import "tailwindcss" source(none);
+  @config "../tailwind.config.js";
+  ```
+
+  - `source(none)` 必须写：v4 默认从 cwd 自动探测源文件，会扫进 `src-tauri/target`（实测直接挂死构建）；content 范围只认 `@config` 指向的 JS 配置（既有扫描面不变，`tailwindContentCoverage` / `style-layering` 锁继续成立）。
+  - 只用 utilities、不要 preflight 的工程（如 news 桌面）：`@import "tailwindcss/utilities.css" layer(utilities) source(none);` + `@config "..."`。
+- **行高**：`tailwind.config.js` 的 `fontSize` 值必须显式带行高（`['calc(12px * var(--ui-scale))', { lineHeight: '1.5' }]`）——v3 只设字号、行高继承 `:root` 1.5；v4 会给覆盖过的字号补默认相对行高（`text-xs ≈ 1.333`）。应用仓快照 `HOST_TAILWIND_THEME` 同形。
+- **preflight 兜底**：v4 的默认边框色（`currentColor`）、占位符色（`currentColor` 50% 混合）、按钮 `cursor: pointer` 与 v3 不同。桌面宿主 / 桌面 dev-shell 的入口在 `@layer base` 用 `html *` 恢复 v3 取值（`#e5e7eb` / `#9ca3af` / `pointer`），特异性（0,0,1）稳压应用挂载包后注入的 v4 preflight `*`（0,0,0）。移动应用由移动宿主统一编译、不带 v4 preflight，移动宿主不写这一层。
+- **类名口径**（v4 已废弃或语义变化的，新代码直接用新名，旧名由 codemod 批量替换）：`outline-none` → `outline-hidden`；`shadow-sm` → `shadow-xs`；`backdrop-blur-sm` → `backdrop-blur-xs`；`rounded-sm` → `rounded-xs`；`flex-shrink-0/1` → `shrink-0/1`；裸 `border` 依赖 preflight 兜底，**新组件请显式写色**；裸 `ring` 在 v4 是 1px `currentColor`（v3 3px blue-500/50），**必须配 `ring-<color>`**；移动端 `hover:` 已收进 `@media (hover: hover)`，触摸反馈用 `active:` / `focus-visible:`。
 
 ## 5. 注释、命名与 i18n（前端面）
 

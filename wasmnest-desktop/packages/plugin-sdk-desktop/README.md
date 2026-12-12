@@ -133,6 +133,27 @@ export async function mountApp(root: HTMLElement, env: AppMountEnv) {
 （回进入应用前的平台面，最终回主屏）。应用在根页面必须返回 `false`，否则用户按返回会「无反应」。
 新增可选成员不 bump `mountContract`。
 
+### 样式：Tailwind CSS 4（自起工程时必读）
+
+dev-shell 的 Tailwind 从 3.4 升到 **4.3.5**（与双端宿主同一主版本）。自建应用工程、自己编译 Tailwind 时照下面做；路径都指向工程自己的 `tailwind.config.js`。
+
+1. **依赖**：`tailwindcss@^4.3.5` + `@tailwindcss/postcss@^4.3.5`；**删掉** `autoprefixer`（v4 内置 Lightning CSS 处理前缀）。
+2. **PostCSS**：`postcss.config.js` 的插件从 `tailwindcss: {}` 改为 `'@tailwindcss/postcss': {}`。
+3. **CSS 入口**（原来写 `@tailwind base/components/utilities;` 的位置）：
+
+   ```css
+   @import "tailwindcss" source(none);
+   @config "../tailwind.config.js";
+   ```
+
+   - `source(none)` 不能省：v4 默认从 cwd 自动探测源文件，会扫进 `target/` 之类的大目录；
+   - JS 配置（`theme` / `content` / `darkMode: 'class'`）原样保留，`@config` 加载即可，不必转 CSS-first。
+4. **行高**：`theme.extend.fontSize` 的值改成 `['1rem', { lineHeight: '1.5' }]` 这种带行高的元组——v3 只设字号、行高继承 1.5，v4 会给覆盖过的字号补默认相对行高。
+5. **类名**：`outline-none` → `outline-hidden`（保留 forced-colors 可见焦点）；`shadow-sm` → `shadow-xs`；`backdrop-blur-sm` → `backdrop-blur-xs`；裸 `ring` / `ring-2` 在 v4 是 1px `currentColor`，**必须写 `ring-<color>`**；触摸设备的 hover 反馈改 `active:`（v4 的 `hover:` 只在 `@media (hover: hover)` 生效）。
+6. **preflight**：v4 的默认边框色是 `currentColor`（v3 为 gray-200），裸 `border` 需要自己补色，或按宿主方式在入口里补一层 `@layer base` 兜底。
+
+只用 dev-shell 预览、没有自建 App 工程的插件作者无需安装 Tailwind：移动端由移动宿主统一编译，桌面端 dev-shell 自带。
+
 ## 挂载环境 API（AppMountEnv）
 
 宿主装载应用时注入的 `env` 是应用访问宿主能力的**唯一通道**（权限仍写入 `plugin.json` 的 `permissions`，由宿主能力层门禁）：
