@@ -23,6 +23,7 @@ vi.mock('@/shell/composables/useShellApps', () => ({
     plugins: mocks.plugins as never,
     displayStates: ref({}) as never,
     tones: ref({}) as never,
+    isActivating: () => false,
   }),
   isServiceKind: (kind?: string) => kind === 'basic-service' || kind === 'internal-business',
 }))

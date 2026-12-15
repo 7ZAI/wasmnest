@@ -25,6 +25,7 @@ vi.mock('@/shell/composables/useShellApps', () => ({
     plugins: mocks.plugins as never,
     displayStates: ref({}) as never,
     tones: ref({}) as never,
+    isActivating: () => false,
   }),
   isServiceKind: (kind?: string) => kind === 'basic-service' || kind === 'internal-business',
 }))
@@ -68,7 +69,13 @@ function entry(overrides: Partial<ShellAppEntry>): ShellAppEntry {
 
 /** happy-dom 无 PointerEvent：Event + 显式字段合成（与 useLongPress 单测同口径） */
 function pointer(type: string, opts: { clientX?: number; clientY?: number } = {}): Event {
-  return Object.assign(new Event(type), { pointerId: 1, clientX: 0, clientY: 0, button: 0, ...opts })
+  return Object.assign(new Event(type), {
+    pointerId: 1,
+    clientX: 0,
+    clientY: 0,
+    button: 0,
+    ...opts,
+  })
 }
 
 beforeEach(() => {

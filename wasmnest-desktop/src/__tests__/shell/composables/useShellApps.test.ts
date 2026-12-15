@@ -321,6 +321,40 @@ describe('生命周期动作（真实命令面）', () => {
     expect(apps.lastError.value).toBeNull()
   })
 
+  it('并发打开同一应用：在途激活单飞（只发一轮命令，启动态可观察）', async () => {
+    const apps = await seeded()
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    mockedInvoke
+      .mockResolvedValueOnce(undefined) // preauthorize
+      .mockImplementationOnce(async () => {
+        await gate // activate 挂起，模拟首次 WASM 编译
+      })
+      .mockResolvedValueOnce([info({ id: 'com.wasmnest.test-app', state: { state: 'activated' } })]) // refresh 清单
+
+    const first = apps.activate('com.wasmnest.test-app')
+    const second = apps.activate('com.wasmnest.test-app')
+    try {
+      expect(apps.isActivating('com.wasmnest.test-app')).toBe(true)
+      // 启动命令经过凭证取用（异步）：等首轮命令真正发出后再断言只发一次
+      await vi.waitFor(() => {
+        expect(
+          mockedInvoke.mock.calls.filter(([command]) => command === 'plugin_preauthorize'),
+        ).toHaveLength(1)
+      })
+      expect(
+        mockedInvoke.mock.calls.filter(([command]) => command === 'plugin_activate'),
+      ).toHaveLength(1)
+    } finally {
+      release()
+    }
+
+    await expect(Promise.all([first, second])).resolves.toEqual([true, true])
+    expect(apps.isActivating('com.wasmnest.test-app')).toBe(false)
+  })
+
   it('打开失败：preauthorize 拒绝 → false + lastError 码 + 清单刷新（不进入激活）', async () => {
     const apps = await seeded()
     mockedInvoke

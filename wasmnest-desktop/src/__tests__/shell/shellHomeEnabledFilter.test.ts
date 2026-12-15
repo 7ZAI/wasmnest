@@ -19,6 +19,8 @@ import { ref } from 'vue'
 const mocks = vi.hoisted(() => ({
   homeQ: null as unknown as Ref<string>,
   plugins: null as unknown as Ref<unknown[]>,
+  /** 当前处于激活中的应用 id（启动态图块断言用） */
+  activating: [] as string[],
   openApp: vi.fn(),
   openSys: vi.fn(),
 }))
@@ -28,6 +30,7 @@ vi.mock('@/shell/composables/useShellApps', () => ({
     plugins: mocks.plugins as never,
     displayStates: ref({}) as never,
     tones: ref({}) as never,
+    isActivating: (id: string) => mocks.activating.includes(id),
   }),
   isServiceKind: (kind?: string) => kind === 'basic-service' || kind === 'internal-business',
 }))
@@ -73,13 +76,24 @@ describe('主屏入口可见性（启用偏好）过滤', () => {
   beforeEach(() => {
     mocks.homeQ = ref('')
     mocks.plugins = ref([])
+    mocks.activating = []
     vi.clearAllMocks()
   })
 
   it('停用的应用不出现在主屏应用网格，启用的正常出现', () => {
     mocks.plugins.value = [
-      entry({ id: 'com.wasmnest.on', pluginId: 'com.wasmnest.on', name: 'VisibleApp', enabled: true }),
-      entry({ id: 'com.wasmnest.off', pluginId: 'com.wasmnest.off', name: 'HiddenApp', enabled: false }),
+      entry({
+        id: 'com.wasmnest.on',
+        pluginId: 'com.wasmnest.on',
+        name: 'VisibleApp',
+        enabled: true,
+      }),
+      entry({
+        id: 'com.wasmnest.off',
+        pluginId: 'com.wasmnest.off',
+        name: 'HiddenApp',
+        enabled: false,
+      }),
     ]
     const wrapper = mount(ShellHome, { global: { stubs: { ShellAppTile: true, ShellIcon: true } } })
 
@@ -89,8 +103,18 @@ describe('主屏入口可见性（启用偏好）过滤', () => {
 
   it('搜索命中启用应用正常出现；搜索词只命中停用应用 → 不显示、维持 noApps 空态', () => {
     mocks.plugins.value = [
-      entry({ id: 'com.wasmnest.off', pluginId: 'com.wasmnest.off', name: 'HiddenApp', enabled: false }),
-      entry({ id: 'com.wasmnest.on', pluginId: 'com.wasmnest.on', name: 'VisibleApp', enabled: true }),
+      entry({
+        id: 'com.wasmnest.off',
+        pluginId: 'com.wasmnest.off',
+        name: 'HiddenApp',
+        enabled: false,
+      }),
+      entry({
+        id: 'com.wasmnest.on',
+        pluginId: 'com.wasmnest.on',
+        name: 'VisibleApp',
+        enabled: true,
+      }),
     ]
     mocks.homeQ.value = 'Visible'
     const visible = mount(ShellHome, { global: { stubs: { ShellAppTile: true, ShellIcon: true } } })
@@ -115,9 +139,34 @@ describe('主屏入口可见性（启用偏好）过滤', () => {
     expect(wrapper.text()).toContain('shell.home.noneEnabled')
   })
 
+  it('激活中的图块显示启动态，重复点击被忽略（长编译期不再无反馈）', async () => {
+    mocks.plugins.value = [
+      entry({
+        id: 'com.wasmnest.slow',
+        pluginId: 'com.wasmnest.slow',
+        name: 'SlowApp',
+        enabled: true,
+      }),
+    ]
+    mocks.activating = ['com.wasmnest.slow']
+    const wrapper = mount(ShellHome, { global: { stubs: { ShellAppTile: true, ShellIcon: true } } })
+    const tile = wrapper.find('.appicon')
+    expect(tile.classes()).toContain('is-activating')
+    expect(tile.attributes('aria-busy')).toBe('true')
+    expect(tile.find('.tile-busy-ring').exists()).toBe(true)
+
+    await tile.trigger('click')
+    expect(mocks.openApp).not.toHaveBeenCalled()
+  })
+
   it('搜索无匹配 → 维持 noApps 空态（不误报「全部停用」）', () => {
     mocks.plugins.value = [
-      entry({ id: 'com.wasmnest.on', pluginId: 'com.wasmnest.on', name: 'VisibleApp', enabled: true }),
+      entry({
+        id: 'com.wasmnest.on',
+        pluginId: 'com.wasmnest.on',
+        name: 'VisibleApp',
+        enabled: true,
+      }),
     ]
     mocks.homeQ.value = 'zzz-no-match'
     const wrapper = mount(ShellHome, { global: { stubs: { ShellAppTile: true, ShellIcon: true } } })
@@ -131,14 +180,32 @@ describe('主屏不再铺服务网格（2026-11-20 服务入口收敛到服务�
   beforeEach(() => {
     mocks.homeQ = ref('')
     mocks.plugins = ref([])
+    mocks.activating = []
     vi.clearAllMocks()
   })
 
   it('系统服务既不在应用网格，也不在主屏任何分区出现', () => {
     mocks.plugins.value = [
-      entry({ id: 'com.wasmnest.auth-center', pluginId: 'com.wasmnest.auth-center', name: 'Auth Center', kind: 'internal-business', enabled: true }),
-      entry({ id: 'com.wasmnest.monitor', pluginId: 'com.wasmnest.monitor', name: 'MonitoringService', kind: 'internal-business', enabled: true }),
-      entry({ id: 'com.wasmnest.ai-chatbox', pluginId: 'com.wasmnest.ai-chatbox', name: 'AI Chatbox', enabled: true }),
+      entry({
+        id: 'com.wasmnest.auth-center',
+        pluginId: 'com.wasmnest.auth-center',
+        name: 'Auth Center',
+        kind: 'internal-business',
+        enabled: true,
+      }),
+      entry({
+        id: 'com.wasmnest.monitor',
+        pluginId: 'com.wasmnest.monitor',
+        name: 'MonitoringService',
+        kind: 'internal-business',
+        enabled: true,
+      }),
+      entry({
+        id: 'com.wasmnest.ai-chatbox',
+        pluginId: 'com.wasmnest.ai-chatbox',
+        name: 'AI Chatbox',
+        enabled: true,
+      }),
     ]
     const wrapper = mount(ShellHome, { global: { stubs: { ShellAppTile: true, ShellIcon: true } } })
 
@@ -150,8 +217,19 @@ describe('主屏不再铺服务网格（2026-11-20 服务入口收敛到服务�
 
   it('分区只剩 应用 → 系统（服务分区已撤除）', () => {
     mocks.plugins.value = [
-      entry({ id: 'com.wasmnest.auth-center', pluginId: 'com.wasmnest.auth-center', name: 'Auth Center', kind: 'internal-business', enabled: true }),
-      entry({ id: 'com.wasmnest.ai-chatbox', pluginId: 'com.wasmnest.ai-chatbox', name: 'AI Chatbox', enabled: true }),
+      entry({
+        id: 'com.wasmnest.auth-center',
+        pluginId: 'com.wasmnest.auth-center',
+        name: 'Auth Center',
+        kind: 'internal-business',
+        enabled: true,
+      }),
+      entry({
+        id: 'com.wasmnest.ai-chatbox',
+        pluginId: 'com.wasmnest.ai-chatbox',
+        name: 'AI Chatbox',
+        enabled: true,
+      }),
     ]
     const wrapper = mount(ShellHome, { global: { stubs: { ShellAppTile: true, ShellIcon: true } } })
 
@@ -166,8 +244,19 @@ describe('主屏不再铺服务网格（2026-11-20 服务入口收敛到服务�
 
   it('搜索不再命中服务（服务不在主屏投影里）', () => {
     mocks.plugins.value = [
-      entry({ id: 'com.wasmnest.auth-center', pluginId: 'com.wasmnest.auth-center', name: 'Auth Center', kind: 'internal-business', enabled: true }),
-      entry({ id: 'com.wasmnest.ai-chatbox', pluginId: 'com.wasmnest.ai-chatbox', name: 'AI Chatbox', enabled: true }),
+      entry({
+        id: 'com.wasmnest.auth-center',
+        pluginId: 'com.wasmnest.auth-center',
+        name: 'Auth Center',
+        kind: 'internal-business',
+        enabled: true,
+      }),
+      entry({
+        id: 'com.wasmnest.ai-chatbox',
+        pluginId: 'com.wasmnest.ai-chatbox',
+        name: 'AI Chatbox',
+        enabled: true,
+      }),
     ]
     mocks.homeQ.value = 'Auth'
     const wrapper = mount(ShellHome, { global: { stubs: { ShellAppTile: true, ShellIcon: true } } })
@@ -189,7 +278,13 @@ describe('主屏不再铺服务网格（2026-11-20 服务入口收敛到服务�
 
   it('只有系统服务、没有业务应用 → 应用网格 noApps 空态（不误报「全部停用」）', () => {
     mocks.plugins.value = [
-      entry({ id: 'com.wasmnest.monitor', pluginId: 'com.wasmnest.monitor', name: 'MonitoringService', kind: 'internal-business', enabled: true }),
+      entry({
+        id: 'com.wasmnest.monitor',
+        pluginId: 'com.wasmnest.monitor',
+        name: 'MonitoringService',
+        kind: 'internal-business',
+        enabled: true,
+      }),
     ]
     const wrapper = mount(ShellHome, { global: { stubs: { ShellAppTile: true, ShellIcon: true } } })
 

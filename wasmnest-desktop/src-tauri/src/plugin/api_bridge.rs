@@ -9,9 +9,11 @@
 //! `PluginStorage::auth_ledger`，不直接触主库连接。
 
 use std::sync::Arc;
+use std::time::Duration;
 use tauri::State;
 use wasmnest_wasm_core::manager::host::{InstallOptions, PluginHost};
 use wasmnest_wasm_core::manager::types::HostPluginInfo;
+use wasmnest_wasm_core::manifest::PluginState;
 use wasmnest_wasm_core::security::fs_auth::FsAuthChecker;
 
 // ==================== 前端通道身份（审计结论） ====================
@@ -171,6 +173,10 @@ pub async fn plugin_preauthorize(
 }
 
 /// 激活插件（用户操作，持久化状态）
+///
+/// 返回 Ok 时插件必须已进入运行态（Activated / Degraded）。wasm-core 对并发重复
+/// 激活幂等返回 Ok，但那只表示「已在激活中」；本命令在返回前等待激活收敛，避免
+/// 调用方紧接着挂载运行面、请求通道令牌时被「插件未运行」拒绝。
 #[tauri::command]
 pub async fn plugin_activate(
     webview: tauri::Webview,
@@ -189,8 +195,68 @@ pub async fn plugin_activate(
     let result = plugin_host.activate_plugin(&plugin_id, true).await;
     if let Err(ref e) = result {
         tracing::error!(plugin_id = %plugin_id, error = %e, "[API] plugin_activate failed");
+        return result;
     }
-    result
+    if let Err(e) = wait_until_running(&plugin_host, &plugin_id).await {
+        tracing::error!(plugin_id = %plugin_id, error = %e, "[API] plugin_activate failed");
+        return Err(e);
+    }
+    Ok(())
+}
+
+/// 激活收敛等待上限：大型 wasm 应用首次打开时组件编译可能持续数十秒。
+const ACTIVATION_SETTLE_TIMEOUT_SECS: u64 = 120;
+/// 激活收敛轮询间隔
+const ACTIVATION_SETTLE_POLL_MS: u64 = 100;
+
+/// 激活状态判读（等待循环与单测共用）
+#[derive(Debug, PartialEq, Eq)]
+enum ActivationSettle {
+    /// 运行态（Activated / Degraded）
+    Running,
+    /// 仍在激活
+    Activating,
+    /// 失败 / 未进入运行态（附原因）
+    Failed(String),
+}
+
+fn probe_activation_settle(state: &PluginState) -> ActivationSettle {
+    match state {
+        PluginState::Activated | PluginState::Degraded { .. } => ActivationSettle::Running,
+        PluginState::Activating => ActivationSettle::Activating,
+        PluginState::Error { error } => ActivationSettle::Failed(format!("激活失败: {error}")),
+        PluginState::Loaded | PluginState::Deactivated | PluginState::NeedsApproval => {
+            ActivationSettle::Failed(format!("激活后未进入运行态（当前状态: {state:?}）"))
+        }
+    }
+}
+
+/// 等待插件进入运行态（Activated / Degraded），超时 fail-visible。
+async fn wait_until_running(plugin_host: &PluginHost, plugin_id: &str) -> crate::Result<()> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(ACTIVATION_SETTLE_TIMEOUT_SECS);
+    loop {
+        if plugin_host.is_running(plugin_id).await {
+            return Ok(());
+        }
+        let Some(info) = plugin_host.get_plugin(plugin_id).await else {
+            return Err(crate::AppError::Plugin(format!("插件 '{plugin_id}' 在激活过程中消失")));
+        };
+        match probe_activation_settle(&info.state) {
+            ActivationSettle::Running => return Ok(()),
+            ActivationSettle::Failed(reason) => {
+                return Err(crate::AppError::Plugin(format!(
+                    "插件 '{plugin_id}' 激活未完成：{reason}"
+                )))
+            }
+            ActivationSettle::Activating => {}
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(crate::AppError::Plugin(format!(
+                "插件 '{plugin_id}' 在 {ACTIVATION_SETTLE_TIMEOUT_SECS} 秒内未完成激活"
+            )));
+        }
+        tokio::time::sleep(Duration::from_millis(ACTIVATION_SETTLE_POLL_MS)).await;
+    }
 }
 
 /// 停用插件（用户操作，持久化状态）
@@ -775,12 +841,54 @@ mod tests {
     //! `plugin_terminal_send_input` 的门禁错误分支补测试。
     //!
     //! 例外：`plugin_frontend_load_report` 不依赖任何 State 参数（纯日志透传），
-    //! 可直接调用测试。
+    //! 可直接调用测试；`probe_activation_settle` 是纯状态判读函数，可直接覆盖
+    //! 全部 `PluginState` 分支。
     //!
     //! **已注销会话命令面的防回接锁**（扫宿主源码）已随迁移迁
     //! 桌面宿主测试面（`src-tauri/tests/retired_session_command_lock.rs`）——
     //! 它读宿主源码，属平台侧判据；内核测试面只剩 `plugin_frontend_load_report`
     //! 一条纯本地用例。
+
+    /// 激活收敛判读：只有 Activated / Degraded 是运行态；Error 与其他
+    /// 非运行终态必须显性失败，不能被等待循环当成「还在激活」而空转到超时。
+    #[test]
+    fn activation_settle_probe_maps_all_states() {
+        use wasmnest_wasm_core::manifest::PluginState;
+
+        assert_eq!(
+            super::probe_activation_settle(&PluginState::Activated),
+            super::ActivationSettle::Running
+        );
+        assert_eq!(
+            super::probe_activation_settle(&PluginState::Degraded {
+                error: "startup failed".into()
+            }),
+            super::ActivationSettle::Running
+        );
+        assert_eq!(
+            super::probe_activation_settle(&PluginState::Activating),
+            super::ActivationSettle::Activating
+        );
+        assert!(matches!(
+            super::probe_activation_settle(&PluginState::Error {
+                error: "component instantiate failed".into()
+            }),
+            super::ActivationSettle::Failed(reason) if reason.contains("component instantiate failed")
+        ));
+        for state in [
+            PluginState::Loaded,
+            PluginState::Deactivated,
+            PluginState::NeedsApproval,
+        ] {
+            assert!(
+                matches!(
+                    super::probe_activation_settle(&state),
+                    super::ActivationSettle::Failed(_)
+                ),
+                "非运行终态 {state:?} 必须判为失败"
+            );
+        }
+    }
 
     /// 诊断上报命令：ok/error 两条路径都只写 tracing，恒返回 Ok
     #[tokio::test]

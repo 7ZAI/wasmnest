@@ -335,6 +335,16 @@ const loading = ref(false)
 const listReady = ref(false)
 /** 正在切换的应用 id（动作进行中禁用重复点击） */
 const busyId = ref<string | null>(null)
+/**
+ * 正在激活的应用 id（跨入口单飞的事实来源）。
+ *
+ * 首次激活可能仍在编译 WASM，而宿主对 `Activating` 状态的重复 `plugin_activate`
+ * 会幂等短路（立即返回 Ok）。若每次点击都发命令，调用方会误以为激活已完成并
+ * 进入挂载面；后台 transport 租约也会在端点尚未登记时打出误导性警告。
+ * 这里按 appId 合流在途请求：同一应用只发一轮 preauthorize → activate。
+ */
+const activatingIds = ref<string[]>([])
+const activationRuns = new Map<string, Promise<boolean>>()
 /** 外部应用包安装/升级进行中（安装无属主应用，不占 busyId；安装入口据此禁用） */
 const installing = ref(false)
 /**
@@ -523,8 +533,16 @@ async function runAction(
   }
 }
 
-/** 打开应用：preauthorize（预授权/高权限位提示）→ activate（真激活，仅当前会话） */
+/**
+ * 打开应用：preauthorize（预授权/高权限位提示）→ activate（真激活，仅当前会话）。
+ *
+ * 同一应用的在途激活只发一轮命令：重复点击共享同一个 Promise，既不会把宿主
+ * `Activating` 的幂等 Ok 当成「已启动」，也不会让主屏在长编译期反复触发动作。
+ */
 async function activate(appId: string): Promise<boolean> {
+  const inFlight = activationRuns.get(appId)
+  if (inFlight) return inFlight
+
   const app = appOf(appId)
   if (!app) {
     // 不可达分支（id 来自清单投影）：仍按信封码记，界面侧不会显示裸文案
@@ -532,13 +550,27 @@ async function activate(appId: string): Promise<boolean> {
     lastError.value = HOST_INTERNAL_CODE
     return false
   }
-  return runAction(appId, 'activate', true, async () => {
+
+  const run = runAction(appId, 'activate', true, async () => {
     // 管理命令宿主面凭证门（ADR 0058 方案 A）：一个动作内两条命令共用一次取用
     const credential = await ensureHostCredential()
     // 一个动作内串行两条命令：preauthorize 拒绝直接抛错，不进入 activate
     await invoke('plugin_preauthorize', { pluginId: appId, credential })
     await invoke('plugin_activate', { pluginId: appId, credential })
   })
+  activationRuns.set(appId, run)
+  activatingIds.value = [...activatingIds.value, appId]
+  try {
+    return await run
+  } finally {
+    activationRuns.delete(appId)
+    activatingIds.value = activatingIds.value.filter((id) => id !== appId)
+  }
+}
+
+/** 该应用当前是否在激活中（主屏图块据此显示启动态、拒绝重复点击） */
+function isActivating(appId: string): boolean {
+  return activatingIds.value.includes(appId)
 }
 
 /** 关闭应用：deactivate（**真停用**；持久化停用态，下次 boot 不复活） */
@@ -666,6 +698,8 @@ export function useShellApps() {
     loading,
     listReady,
     busyId,
+    activatingIds,
+    isActivating,
     installing,
     lastError,
     appOf,
