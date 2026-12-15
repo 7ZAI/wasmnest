@@ -209,14 +209,32 @@ describe('CM-5/CM-6 动效边界', () => {
     const cardBlock = source.slice(cardStart, source.indexOf('}', cardStart))
     expect(cardBlock, '卡片自身不做入场动画').not.toContain('animation:')
 
-    const leaveStart = source.indexOf('.ts-fade-leave-active {')
+    const leaveStart = source.indexOf('.ts-root.is-leaving .ts-inner {')
+    expect(leaveStart, '层的离场状态类必须在场（进出场由 entering / leaving 驱动）').toBeGreaterThan(-1)
     const leaveBlock = source.slice(leaveStart, source.indexOf('}', leaveStart))
     expect(leaveBlock, '离场不再驱动卡片 transform / opacity').not.toContain('.ts-card')
+    // 淡入淡出不得挂在根上：根的 opacity < 1 会让它变成 backdrop root，虚化底的模糊失效
+    const rootStart = source.indexOf('.ts-root {')
+    const rootBlock = source.slice(rootStart, source.indexOf('}', rootStart))
+    expect(rootBlock, '根不做 opacity 过渡（否则 backdrop-filter 在过渡期间拍不到背后内容）').not.toMatch(
+      /transition|will-change|opacity/,
+    )
     expect(source, '旧版离场卡片规则不得回来').not.toContain('.ts-fade-leave-active .ts-card')
 
     // 悬停不做平移：窗口失焦 / 回焦时 hover 重算会让卡片上下抖一次。
     const hoverStart = source.indexOf('.ts-card:hover {')
     const hoverBlock = source.slice(hoverStart, source.indexOf('}', hoverStart))
     expect(hoverBlock).not.toContain('transform')
+  })
+
+  it('should_driveLayerFadeFromScript_when_openingOrClosing', () => {
+    // 回归（2026-12-13 实机录屏）：WebKitGTK 在合成器驱动的 opacity 动画结束那一帧
+    // 会回放动画第一帧（淡入结束后闪一帧半透明、淡出结束后卡片又闪一帧）。层的淡入
+    // 淡出因此由 `layerFade` 逐帧写 opacity，CSS 里不得再挂 opacity 过渡。
+    const dimStart = source.indexOf('.ts-dim {')
+    const dimBlock = source.slice(dimStart, source.indexOf('}', dimStart))
+    expect(dimBlock, '压暗层不挂过渡').not.toContain('transition')
+    expect(source, '内容层不挂过渡').not.toMatch(/\.ts-inner\s*\{[^}]*transition/)
+    expect(source, '淡入淡出由 layerFade 逐帧写').toContain("from '../mount/layerFade'")
   })
 })

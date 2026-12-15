@@ -28,6 +28,8 @@ const disposeAppBundle = vi.hoisted(() => vi.fn(async () => {}))
 const listAppSurfaces = vi.hoisted(() => vi.fn(() => [] as string[]))
 // 挂载换发令牌（不信任页面内存缓存）：AppMountSlot 首次装载前必经
 const refreshChannelToken = vi.hoisted(() => vi.fn(async () => {}))
+// 缩放飞行落地（多任务点卡切换时目标实例从卡片飞回槽）：默认立即兑现
+const whenAppSurfaceLanded = vi.hoisted(() => vi.fn(async (_appId: string) => {}))
 
 vi.mock('@/shell/mount/useAppMount', () => ({
   useAppMount: () => ({
@@ -41,6 +43,7 @@ vi.mock('@/shell/mount/useAppMount', () => ({
   }),
   MOUNT_CONTRACT: '1',
   mountAppMonitorPanel: vi.fn(),
+  whenAppSurfaceLanded,
 }))
 vi.mock('@/shell/mount/appSession', () => ({ rememberAppRoute }))
 vi.mock('@/utils/appCommands', () => ({
@@ -92,6 +95,7 @@ describe('AppMountSlot 换应用（多任务切换）', () => {
     detachAppBundle.mockClear()
     disposeAppBundle.mockClear()
     listAppSurfaces.mockClear()
+    whenAppSurfaceLanded.mockReset().mockResolvedValue(undefined)
     mountAppBundle.mockImplementation(async () => makeHandle())
   })
 
@@ -206,6 +210,88 @@ describe('AppMountSlot 换应用（多任务切换）', () => {
 
     expect((wrapper!.vm as unknown as { status: string }).status).toBe('mounted')
     expect(wrapper!.find('.app-mount-status').exists(), '保活切回不应出现加载 / 失败面').toBe(false)
+  })
+
+  it('目标实例正从多任务卡飞回槽：落地前不换位（不把飞行中的页面摘走）', async () => {
+    await mountWith(APP_A, '/sessions')
+    detachAppBundle.mockClear()
+    attachAppSurface.mockClear()
+
+    let land: (() => void) | null = null
+    whenAppSurfaceLanded.mockImplementation(
+      (appId: string) =>
+        new Promise<void>((resolve) => {
+          if (appId === APP_B) land = resolve
+          else resolve()
+        }),
+    )
+    hasAppSurface.mockImplementation((appId: string) => appId === APP_B)
+
+    await wrapper!.setProps({ appId: APP_B, route: '/chat' })
+    await flushPromises()
+
+    expect(whenAppSurfaceLanded).toHaveBeenCalledWith(APP_B)
+    expect(detachAppBundle, '目标还在飞：旧实例留在卡里随层淡出').not.toHaveBeenCalledWith(APP_A)
+    expect(attachAppSurface).not.toHaveBeenCalled()
+
+    land?.()
+    await flushPromises()
+
+    expect(detachAppBundle).toHaveBeenCalledWith(APP_A)
+    expect(attachAppSurface).toHaveBeenCalledWith(expect.any(HTMLElement), APP_B)
+  })
+
+  it('飞行途中又切走：过期的落地等待不得把旧目标挂到槽上', async () => {
+    await mountWith(APP_A, '/sessions')
+    attachAppSurface.mockClear()
+
+    let land: (() => void) | null = null
+    whenAppSurfaceLanded.mockImplementation(
+      (appId: string) =>
+        new Promise<void>((resolve) => {
+          if (appId === APP_B) land = resolve
+          else resolve()
+        }),
+    )
+    hasAppSurface.mockImplementation((appId: string) => appId === APP_B || appId === APP_A)
+
+    await wrapper!.setProps({ appId: APP_B, route: '/chat' })
+    await flushPromises()
+    // B 还在飞，用户又切回 A
+    await wrapper!.setProps({ appId: APP_A, route: '/sessions' })
+    await flushPromises()
+
+    land?.()
+    await flushPromises()
+
+    expect(attachAppSurface.mock.calls.map((call) => call[1])).not.toContain(APP_B)
+    expect(attachAppSurface).toHaveBeenLastCalledWith(expect.any(HTMLElement), APP_A)
+  })
+
+  it('首次装载新应用时原前台页正飞回槽顶位：等它落地再同帧换位', async () => {
+    await mountWith(APP_A, '/sessions')
+    detachAppBundle.mockClear()
+
+    let land: (() => void) | null = null
+    whenAppSurfaceLanded.mockImplementation(
+      (appId: string) =>
+        new Promise<void>((resolve) => {
+          if (appId === APP_A) land = resolve
+          else resolve()
+        }),
+    )
+
+    await wrapper!.setProps({ appId: APP_B, route: '/chat' })
+    await flushPromises()
+
+    expect(mountAppBundle, '新实例已暂存就绪').toHaveBeenCalledTimes(2)
+    expect(detachAppBundle, '原前台页还在飞：不能提前摘').not.toHaveBeenCalledWith(APP_A)
+
+    land?.()
+    await flushPromises()
+
+    expect(detachAppBundle).toHaveBeenCalledWith(APP_A)
+    expect(attachAppSurface).toHaveBeenCalledWith(expect.any(HTMLElement), APP_B)
   })
 
   it('装载在宽限期内完成 → 不出现加载面（不闪一下）', async () => {

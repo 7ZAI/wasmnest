@@ -56,6 +56,7 @@ import {
   useAppMount,
   MOUNT_CONTRACT,
   mountAppMonitorPanel,
+  whenAppSurfaceLanded,
   type AppMountEnv,
   type MonitorPanelEnv,
 } from '@/shell/mount/useAppMount'
@@ -282,13 +283,16 @@ async function mount(initialRoute: string): Promise<void> {
     // 已保活实例（切回来）：同一实例放回槽位——不重建、不换发通道令牌、**不经过加载面**
     // （保活的意义就是原样回来；闪一下加载面等于告诉用户它被重载了）
     if (hasAppSurface(appId)) {
+      // 目标实例可能正从多任务卡缩放飞回槽（多任务层点卡切换）：等它落地再换位，
+      // 否则飞行中的页面会被摘走 / 旧页面先被摘掉
+      await whenAppSurfaceLanded(appId)
+      if (seq !== loadSeq) return
       // 同一个 app 重复进 mount（重试 / 幂等调用）不能先摘再挂：那会让应用闪一下
       if (attachedAppId && attachedAppId !== appId) detachCurrent()
       if (!attachAppSurface(slot, appId)) {
         throw new Error(`app surface registry lost instance: ${appId}`)
       }
       attachedAppId = appId
-      if (seq !== loadSeq) return
       status.value = 'mounted'
       // 后台期间宿主路由可能变过：回来时先同步当前路由（实例内存路由自己消化）
       await notifyAppRoute(appId, initialRoute)
@@ -306,6 +310,14 @@ async function mount(initialRoute: string): Promise<void> {
       // 装载完成时才发现过期：实例已属于运行中的应用 → 只摘槽，不销毁
       detachAppBundle(appId)
       return
+    }
+    // 原前台页可能正从多任务卡缩放飞回槽顶位（目标应用首次装载）：等它落地再换位
+    if (attachedAppId) {
+      await whenAppSurfaceLanded(attachedAppId)
+      if (seq !== loadSeq) {
+        detachAppBundle(appId)
+        return
+      }
     }
     detachCurrent()
     if (!attachAppSurface(slot, appId)) {
@@ -506,17 +518,31 @@ defineExpose({ status })
   pointer-events: none;
 }
 
-/* 多任务层打开期间：槽里的前台实例与层同节奏淡出。
-   打开多任务会把前台实例搬进卡片；搬运瞬间槽里就是空的，而层的淡入要 130ms，
-   这中间整页会露出壁纸（实机录屏里的闪屏）。让实例先淡出，层的虚化底接上来，
-   搬运发生在层完全盖住之后。类由 `ShellTaskSwitcher` 经 `veilAppSurfaceSlot` 开合。 */
+/* 多任务层打开期间：槽里的实例让位给层。
+   只用于**没有多任务卡的服务型应用**（有卡的前台应用在层入场时缩放飞进自己的卡，
+   见 `appSurfaceFlight.ts`，槽里不留东西）。类由 `ShellTaskSwitcher` 经
+   `veilAppSurfaceSlot` 开合。
+   **不做淡出过渡**：WebKitGTK 在合成器驱动的 opacity 动画结束那一帧会回放动画第一帧
+   （淡出结束后整页又闪一帧半透明，见 `layerFade.ts`）；这里直接切换。 */
 .app-mount-slot.is-shell-veiled > .app-instance-host {
   opacity: 0;
-  transition: opacity var(--motion-duration-fast) var(--motion-ease);
 }
-@media (prefers-reduced-motion: reduce) {
-  .app-mount-slot.is-shell-veiled > .app-instance-host {
-    transition: none;
-  }
+
+/* 原地飞行 / 停靠期间的挂载槽：前台页在槽里缩放飞进多任务卡（不重新挂载），
+   槽必须压在多任务层之上才看得见；它本身透明且不拦点击（卡片仍可点）。 */
+.app-mount-slot.is-surface-flying {
+  z-index: calc(var(--z-switcher) + 1);
+  pointer-events: none;
+}
+
+/* 缩放飞行层（`appSurfaceFlight.ts` 动态创建，挂在 body 上）：多任务层与挂载槽之间
+   过渡时，实例临时住在这里。层序压在多任务层之上、模态对话框 / 启动屏 / 授权闸门之下；
+   纯视觉层，不拦点击、不进无障碍树。 */
+.app-surface-flight-layer {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-switcher) + 1);
+  overflow: hidden;
+  pointer-events: none;
 }
 </style>

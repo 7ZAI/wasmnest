@@ -396,4 +396,76 @@ describe('多任务卡预览态：真实实例搬运（2026-10-30）', () => {
     expect(host.parentElement).toBeNull()
     expect(registry.has(APP)).toBe(false)
   })
+
+  it('飞行态：卡片卸载（detachPreview）无效——飞行中的实例不能被摘走', () => {
+    expect(registry.markFlight(APP)).toBe(true)
+    expect(registry.get(APP)?.location).toBe('flight')
+
+    expect(registry.detachPreview(APP)).toBe(false)
+    expect(registry.fitPreview(APP)).toBe(false)
+    expect(registry.get(APP)?.location).toBe('flight')
+  })
+
+  it('飞行态 → attach：清掉飞行样式放回挂载槽，尺寸按槽重新记账', () => {
+    registry.markFlight(APP)
+    const layer = document.createElement('div')
+    document.body.appendChild(layer)
+    layer.appendChild(host)
+    host.style.position = 'absolute'
+    host.style.transform = 'translate(100px, 50px) scale(0.5)'
+    host.style.transition = 'transform 200ms linear'
+    host.inert = true
+    fakeSize(slot, 1600, 900)
+
+    expect(registry.attach(APP, slot)).toBe(true)
+
+    expect(host.parentElement).toBe(slot)
+    expect(registry.get(APP)?.location).toBe('slot')
+    expect(host.style.transform).toBe('')
+    expect(host.style.transition).toBe('')
+    expect(host.inert).toBe(false)
+    expect(registry.get(APP)?.size).toEqual({ width: 1600, height: 900 })
+  })
+
+  it('飞行态 → attachPreview：卡片接手，缩略样式照常重写', () => {
+    registry.markFlight(APP)
+    const layer = document.createElement('div')
+    document.body.appendChild(layer)
+    layer.appendChild(host)
+    host.style.transform = 'translate(100px, 50px) scale(0.5)'
+
+    expect(registry.attachPreview(APP, box)).toBe(true)
+
+    expect(host.parentElement).toBe(box)
+    expect(registry.get(APP)?.location).toBe('preview')
+    expect(host.style.transform).toBe('translate(0px, 0px) scale(0.5)')
+  })
+
+  it('飞行态 detach / dispose：只清样式并摘下，不把飞行层当成应用区量尺寸', async () => {
+    const layer = document.createElement('div')
+    document.body.appendChild(layer)
+    fakeSize(layer, 1920, 1080)
+
+    registry.markFlight(APP)
+    layer.appendChild(host)
+    host.style.transform = 'translate(100px, 50px) scale(0.5)'
+    expect(registry.detach(APP)).toBe(true)
+    expect(host.parentElement).toBeNull()
+    expect(host.style.transform).toBe('')
+    expect(registry.get(APP)?.size, '飞行层不是应用区：沿用切走那一刻的记账').toEqual({
+      width: 1280,
+      height: 800,
+    })
+
+    registry.attach(APP, slot)
+    registry.markFlight(APP)
+    layer.appendChild(host)
+    await expect(registry.dispose(APP)).resolves.toBe(true)
+    expect(handle.unmount).toHaveBeenCalledTimes(1)
+    expect(host.parentElement).toBeNull()
+  })
+
+  it('markFlight 未知实例返回 false', () => {
+    expect(registry.markFlight('ghost')).toBe(false)
+  })
 })

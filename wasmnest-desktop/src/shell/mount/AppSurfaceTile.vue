@@ -1,8 +1,8 @@
 <template>
   <!-- 多任务卡片缩略区：真实实例的当前页面 + 品牌卡 fallback。
-       实例容器由宿主挂载层搬进来（等比缩放），首帧就是完整品牌卡；
-       实例在场才淡入真实画面，缺失（装载失败 / 已停用）则停在 fallback。 -->
-  <div class="app-live" :data-live-state="phase">
+       实例容器由宿主挂载层搬进来（等比缩放），实例在场就显示真实画面，
+       缺失（装载失败 / 已停用）则停在 fallback。 -->
+  <div class="app-live" :data-live-state="phase" :data-app-id="appId">
     <!-- 不能挂 tone-* 类：tone 类带 1px 边框，渐变背景会在边框环里按
          background-origin（padding-box）重绘，卡片底部会露出渐变起点色的细线。
          品牌渐变统一走 fallbackStyle 的 inline background。 -->
@@ -30,12 +30,16 @@
  * 本组件只负责：给容器、请求搬运、容器尺寸变化时重算缩放、卸载时把实例摘回后台。
  * 实例缺失（装载失败 / 已被停用）→ 停在品牌卡 fallback，不空白、不报错。
  *
+ * 前台应用的实例不从这里「搬」：多任务层入场时它从挂载槽缩放飞进本卡
+ * （`deferred`），落地后本组件才接手——见 `appSurfaceFlight.ts`。
+ *
  * 已知边界：应用若把弹层 Teleport 到 body，不在缩放容器内（与多任务层同层），
  * 可能盖在卡片之上；普通 fixed / absolute 弹层会被 transform 包含块留在卡片里。
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   fitAppSurfacePreview,
+  isAppSurfaceFlying,
   leaveAppSurfacePreview,
   presentAppSurfaceInPreview,
 } from '@/shell/mount/useAppMount'
@@ -62,24 +66,14 @@ const props = withDefaults(
     thumbWidth?: number
     thumbHeight?: number
     /**
-     * 卡片即将切走（点卡切换应用）：目标实例马上会被挂载槽搬走 / 当前前台实例
-     * 正被摘走，缩略区先切回品牌卡占位，避免层淡出期间露出一只空盒（白块）。
-     * 只影响视觉，不 detach / unmount 实例——生命周期仍由挂载槽接管。
+     * 暂缓搬运：这张卡是打开多任务层时的前台应用，实例在挂载槽里**原地缩放**到本卡
+     * 位置（`flyAppSurfaceToPreview`），全程不搬进卡片。卡片只显示品牌卡占位，被停靠
+     * 在上面的实例盖住——重新挂载会让整页 / 缩略区空白几帧（实机录屏里的闪烁）。
      */
-    leaving?: boolean
-    /**
-     * 多任务层的入场动画是否已结束（层完全盖住应用区）。
-     *
-     * 层淡入期间**不搬实例**：前台实例还在挂载槽里，此时搬进卡片会让整页在
-     * 半透明的层背后瞬间空成壁纸。等层就位后再搬，搬运被层完全遮住；
-     * 卡片先以品牌卡占位，实例就位后画面淡入（与既有 live 淡入同一条）。
-     */
-    settled?: boolean
+    deferred?: boolean
   }>(),
   {
-    // 布尔 prop 缺省会被 Vue 归成 false：这里必须显式缺省为 true，
-    // 否则任何不传 settled 的调用点都永远等不到「层就位」
-    settled: true,
+    deferred: false,
   },
 )
 
@@ -116,12 +110,13 @@ function solvedBox(): { width: number; height: number } | null {
 /**
  * 现在允许搬实例吗？
  *
- * - 层还没就位（`settled === false`）：前台实例仍在槽里，搬走会让页面在层背后
- *   空成壁纸 → 等层盖住再搬；
- * - 已在切走（`leaving`）：实例交给挂载槽，卡片不再请求搬运。
+ * - `deferred` = 实例正从挂载槽飞进本卡（多任务层入场）：卡片先占位，落地后接手；
+ * - 实例正在飞行（别的卡 → 槽的缩放飞行）：缩略区里的实例刚被飞行层接走，卡片此刻
+ *   去要人会把飞行中的实例**拽回卡片**（落地前页面突然缩回卡片大小）。飞行归飞行层
+ *   管，卡片不抢。
  */
 function canPresent(): boolean {
-  return props.settled !== false && props.leaving !== true
+  return props.deferred !== true && !isAppSurfaceFlying(props.appId)
 }
 
 /** 重算缩放：优先用解算尺寸（首帧即准），没有就让它量容器 */
@@ -148,9 +143,9 @@ function observeSurface(): void {
 /**
  * 盯着挂载点的子节点：实例在 / 不在，是缩略区显示真实画面还是品牌卡的唯一事实。
  *
- * 实例被搬走不只有「点卡切换」一条路径（停用、路由变化、并发换应用都会），
- * 只靠 `leaving` 标记漏掉任何一条，卡片就会留下一个白块（用户看到的「残影」）。
- * 移除 → 立刻回品牌卡；加入 → 真实画面（隐藏品牌卡）。
+ * 实例离开卡片不只有「点卡切换」一条路径（停用、路由变化、并发换应用、缩放飞回
+ * 挂载槽都会），只靠调用方标记漏掉任何一条，卡片就会留下一个白块（用户看到的
+ * 「残影」）。移除 → 立刻回品牌卡；加入 → 真实画面（隐藏品牌卡）。
  */
 let hostObserver: MutationObserver | null = null
 
@@ -159,11 +154,11 @@ function observeSurfaceHosts(): void {
   if (!box || typeof MutationObserver === 'undefined') return
   hostObserver = new MutationObserver(() => {
     const hasHost = box.childElementCount > 0
-    if (hasHost && !props.leaving) {
+    if (hasHost) {
       phase.value = 'live'
       return
     }
-    if (!hasHost && phase.value === 'live') phase.value = 'fallback'
+    if (phase.value === 'live') phase.value = 'fallback'
   })
   hostObserver.observe(box, { childList: true })
 }
@@ -212,7 +207,7 @@ function presentWhenPossible(): void {
 onMounted(() => {
   observeSurfaceHosts()
   if (!surfaceEl.value) return
-  if (props.settled === false || props.leaving === true) return
+  if (props.deferred === true) return
   presentWhenPossible()
 })
 
@@ -232,27 +227,14 @@ watch(
   },
 )
 
-// 多任务层就位（入场淡入结束）：此时才把实例搬进卡片——搬运被层完全遮住，
-// 前台页面不会在半透明的层背后瞬间空成壁纸；卡片画面随后淡入。
+// `deferred` 解除：实例已停在缩略区的矩形上，卡片接手把它收进来。
+// 多任务层入场的前台卡在整个开层期间保持 `deferred`（实例停靠在槽里、由飞行层定位），
+// 这里覆盖的是其余动态解除的场景；交接那一帧没有可见变化（缩略区不再做淡入）。
 watch(
-  () => props.settled,
-  (settled) => {
-    if (settled === false || phase.value === 'live' || !canPresent()) return
+  () => props.deferred,
+  (deferred) => {
+    if (deferred || phase.value === 'live' || !canPresent()) return
     presentWhenPossible()
-  },
-)
-
-// 切换卡片：实例交给挂载槽，卡片视觉先退回品牌卡（瞬时，不经过白块）。
-// 不 detach / unmount 实例——生命周期仍由挂载槽接管。
-watch(
-  () => props.leaving,
-  (leaving) => {
-    if (!leaving) return
-    if (fallbackRaf !== 0) {
-      cancelAnimationFrame(fallbackRaf)
-      fallbackRaf = 0
-    }
-    if (phase.value === 'live') phase.value = 'fallback'
   },
 )
 
@@ -282,8 +264,7 @@ onBeforeUnmount(() => {
 }
 
 /* 品牌卡 fallback：与真实画面对齐同一盒子，切换不引起任何布局变化。
-   真实画面进场时自己淡入盖住它（`.app-live-surface` 的 opacity 过渡）；反过来
-   （实例被搬走 / 停用）品牌卡必须瞬时出现——从白块淡入会留下可见空帧。 */
+   实例在场即隐藏（瞬时）；实例被搬走 / 停用时瞬时出现——从白块淡入会留下可见空帧。 */
 .app-live-fallback {
   position: absolute;
   inset: 0;
@@ -296,26 +277,16 @@ onBeforeUnmount(() => {
   opacity: 0;
 }
 
-/* 实例容器挂载点：填满容器 + 裁切；就绪后短淡入（只动 opacity） */
+/* 实例容器挂载点：填满容器 + 裁切。
+   **不做淡入**：实例进卡片只有两条路——多任务层入场前（层还不可见）搬进来，
+   或从挂载槽缩放飞进来（落地时已经停在缩略区的矩形上）。淡入只会把「已经看得见
+   的页面」先清成透明再淡回来（用户反馈的闪烁）。 */
 .app-live-surface {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   overflow: hidden;
-  opacity: 0;
   pointer-events: none;
-  transition: opacity var(--motion-duration-fast) var(--motion-ease);
-}
-.app-live[data-live-state='live'] .app-live-surface {
-  opacity: 1;
-}
-
-/* 多任务层 Teleport 到 body、不在 .shell-root 内——shell.css 的系统级减弱动态
-   规则够不到这里，本组件自己尊重 prefers-reduced-motion（无淡入 / 无过渡） */
-@media (prefers-reduced-motion: reduce) {
-  .app-live-surface {
-    transition: none;
-  }
 }
 </style>

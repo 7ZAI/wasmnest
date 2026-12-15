@@ -9,6 +9,9 @@
  *   实测的整幅尺寸等比缩小到**整幅可见**（保住布局：不重排、终端不 resize、
  *   滚动 / 输入 / 弹层原样），卡片不是可交互前台，不通知 `setActive(true)`；
  *   收起 `detachPreview` 回后台；
+ * - **槽 ↔ 卡的缩放过渡**：`markFlight` —— 容器交给飞行层代管（`appSurfaceFlight`），
+ *   期间 `detachPreview` 无效（卡片卸载不得把飞行中的实例摘走），落地后由
+ *   `attach` / `attachPreview` 接手；
  * - **停用 / 卸载**：`dispose` —— 才真正 `unmount` 并释放界面租约。
  *
  * 卡片的缩放不改实例的**语义**（不销毁、不谎报前台），但预览的布局尺寸必须跟
@@ -35,8 +38,8 @@ export interface AppSurfaceHandle {
   back?(): boolean
 }
 
-/** 实例当前挂在哪：挂载槽（前台）/ 多任务卡（预览）/ 后台（不在文档） */
-export type AppSurfaceLocation = 'slot' | 'preview' | 'detached'
+/** 实例当前挂在哪：挂载槽（前台）/ 多任务卡（预览）/ 飞行中（槽 ↔ 卡的缩放过渡）/ 后台（不在文档） */
+export type AppSurfaceLocation = 'slot' | 'preview' | 'flight' | 'detached'
 
 /** 实例在文档里实测到的整幅尺寸（px） */
 export interface AppSurfaceSize {
@@ -87,6 +90,14 @@ export interface AppSurfaceRegistry {
   fitPreview(appId: string, boxSize?: PreviewBoxSize, layoutSize?: AppSurfaceSize): boolean
   /** 把实例容器从卡片缩略区摘下（不销毁）；返回 false = 实例不在预览态 */
   detachPreview(appId: string): boolean
+  /**
+   * 标记实例进入飞行态（多任务层 ↔ 挂载槽的缩放过渡，见 `appSurfaceFlight`）：
+   * 容器由飞行层代管，不在槽也不在卡片里。返回 false = 没有该实例。
+   *
+   * 飞行态只负责「别让预览 / 槽的记账误动它」：`detachPreview` 对它无效；
+   * `attach` / `attachPreview` / `detach` / `dispose` 接手时负责清掉飞行样式。
+   */
+  markFlight(appId: string): boolean
   /** 把实例容器从挂载槽移除（不销毁）；返回 false = 没有该实例 */
   detach(appId: string): boolean
   /**
@@ -111,7 +122,7 @@ export interface AppSurfaceRegistry {
  */
 export const APP_SURFACE_STAGED_CLASS = 'app-instance-staged'
 
-/** 预览态写在容器上的内联样式（摘下时逐项清掉，挂载槽的 CSS 尺寸规则要能重新生效） */
+/** 预览 / 飞行态写在容器上的内联样式（摘下时逐项清掉，挂载槽的 CSS 尺寸规则要能重新生效） */
 const PREVIEW_STYLE_PROPS = [
   'position',
   'left',
@@ -120,6 +131,7 @@ const PREVIEW_STYLE_PROPS = [
   'height',
   'transform-origin',
   'transform',
+  'transition',
 ] as const
 
 /** setActive 是可选契约：应用未实现 / 抛错都不得影响壳的切换 */
@@ -301,7 +313,9 @@ export function createAppSurfaceRegistry(): AppSurfaceRegistry {
       // 暂存实例就位：摘掉暂存类（装载层加的绝对定位 / 不可见规则随之失效），
       // 与旧实例换位在同一帧完成，不经过空白帧
       surface.host.classList.remove(APP_SURFACE_STAGED_CLASS)
-      if (surface.location === 'preview') clearPreviewStyle(surface.host)
+      if (surface.location === 'preview' || surface.location === 'flight') {
+        clearPreviewStyle(surface.host)
+      }
       if (surface.host.parentElement !== slotEl) slotEl.appendChild(surface.host)
       surface.location = 'slot'
       measureInDocument(surface)
@@ -346,12 +360,22 @@ export function createAppSurfaceRegistry(): AppSurfaceRegistry {
       return true
     },
 
+    markFlight(appId) {
+      const surface = surfaces.get(appId)
+      if (!surface) return false
+      surface.location = 'flight'
+      return true
+    },
+
     detach(appId) {
       const surface = surfaces.get(appId)
       if (!surface) return false
       if (surface.location === 'preview') {
         // 先按内联整幅尺寸记账，再清缩放样式——预览态不能量卡片盒子（见 measurePreviewLayout）
         measurePreviewLayout(surface)
+        clearPreviewStyle(surface.host)
+      } else if (surface.location === 'flight') {
+        // 飞行中的实例不在槽也不在卡片里：只清飞行样式，尺寸沿用最近一次记账
         clearPreviewStyle(surface.host)
       } else {
         measureInDocument(surface)
@@ -381,7 +405,9 @@ export function createAppSurfaceRegistry(): AppSurfaceRegistry {
       if (!surface) return false
       // 先摘记账再 unmount：unmount 期间若有并发 attach（用户连点），不能复用半销毁实例
       surfaces.delete(appId)
-      if (surface.location === 'preview') clearPreviewStyle(surface.host)
+      if (surface.location === 'preview' || surface.location === 'flight') {
+        clearPreviewStyle(surface.host)
+      }
       try {
         await surface.handle.unmount()
       } finally {

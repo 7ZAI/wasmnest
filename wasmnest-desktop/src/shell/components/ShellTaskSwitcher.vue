@@ -4,20 +4,26 @@
        Teleport 到 body：壳根是 overflow:hidden 的定高 flex，且应用内容自带层叠上下文，
        留在里面会被裁掉 / 被应用弹层压住；全屏层必须独立于这两者。 -->
   <Teleport to="body">
-    <Transition name="ts-fade">
-      <div
-        v-if="open"
-        ref="rootEl"
-        class="ts-root"
-        role="dialog"
-        aria-modal="true"
-        :aria-label="t('shell.recents.title')"
-        tabindex="-1"
-        @keydown.esc.stop="close"
-        @click="onBackdropClick"
-      >
-        <!-- 虚化背景（纯视觉层；点击退出统一由根节点的 onBackdropClick 判定） -->
+    <!-- 进出场由 `entering` / `leaving` 两个状态驱动（不用 <Transition>）：
+         Vue 的离场过渡会在**开始时就卸载层内的卡片组件**（先卸动态子节点，再播过渡），
+         卡片里的实例会被立刻摘走、缩略区在淡出期间变空。显式保持挂载到淡出结束，
+         卡片内容才和层一起淡出。 -->
+    <div
+      v-if="open || leaving"
+      ref="rootEl"
+      class="ts-root"
+      :class="{ 'is-entering': entering, 'is-leaving': leaving }"
+      role="dialog"
+      aria-modal="true"
+      :aria-label="t('shell.recents.title')"
+      tabindex="-1"
+      @keydown.esc.stop="close"
+      @click="onBackdropClick"
+    >
+        <!-- 虚化背景（纯视觉层；点击退出统一由根节点的 onBackdropClick 判定）。
+             模糊（.ts-scrim）与压暗（.ts-dim）分开：模糊层不做透明度过渡（见样式注释）。 -->
         <div class="ts-scrim"></div>
+        <div class="ts-dim" aria-hidden="true"></div>
 
         <div class="ts-inner">
           <header class="ts-head" data-ts-keep>
@@ -95,7 +101,9 @@
                 <!-- app 卡：保活实例本身（宿主搬进卡片并等比缩放；实例缺失 → 品牌卡 fallback）。
                      缩略区尺寸由解算结果直接传入（首帧即准，避免卡片带还没写成
                      `--ts-card-w` 时先按兜底三等分缩一次再跳）；容器尺寸变化仍由
-                     AppSurfaceTile 的 ResizeObserver 按 DOM 实测量校正。 -->
+                     AppSurfaceTile 的 ResizeObserver 按 DOM 实测量校正。
+                     打开层时的前台应用 `deferred`：实例在挂载槽里原地缩放到本卡位置，
+                     全程不搬进卡片（搬动会让缩略区空白几帧，见 startOpenFlight）。 -->
                 <AppSurfaceTile
                   v-if="kindOf(key) === 'app'"
                   :app-id="idOf(key)"
@@ -104,8 +112,7 @@
                   :tone="toneOf(key)"
                   :thumb-width="thumbSize.width"
                   :thumb-height="thumbSize.height"
-                  :settled="layerSettled"
-                  :leaving="switchingCard === key || switchingFrom === key"
+                  :deferred="originKey === key"
                 />
                 <!-- 系统页卡：没有 app bundle，保持品牌渐变 + 36px glyph -->
                 <span v-else class="glyph-box tone-system ts-sys-glyph">
@@ -147,7 +154,6 @@
           </div>
         </div>
       </div>
-    </Transition>
   </Teleport>
 </template>
 
@@ -167,9 +173,10 @@
  * 渐变 + 36px glyph。代价：多任务层打开期间所有运行中应用都会重新渲染（收起即回
  * 后台不渲染）。
  *
- * 收货：普通收起（Esc / 点空白 / 切回同一张卡）时，前台实例必须送回挂载槽——
- * 搬运发生在卡片里，不送回去应用就“消失”了。切到别的应用由 `AppMountSlot` 的
- * appId watcher 接管（本层不抢）。
+ * 槽 ↔ 卡之间不做瞬移：前台实例在层入场时**缩放飞进**自己的卡（`startOpenFlight`），
+ * 收起 / 切换时该回槽的实例**缩放飞回**（`beginLeaveFlight`），与层的淡入淡出同时进行
+ * （机制见 `mount/appSurfaceFlight.ts`）。切到别的应用时挂载槽等目标实例落地后再
+ * 与旧实例换位（`AppMountSlot`），本层只在落地后把实例交回槽。
  *
  * 归属（AGENTS §5.1）：纯注册表投影 + 动作机械转发；卡清单与关闭语义唯一实现在
  * `useShellState`（activateCard 带页面续接、closeCard = 真停用），本组件不复制编排。
@@ -195,7 +202,18 @@ import {
 import ShellIcon from './ShellIcon.vue'
 import ShellAppTile from './ShellAppTile.vue'
 import AppSurfaceTile from '../mount/AppSurfaceTile.vue'
-import { appViewportAspect, returnAppSurfaceToSlot, veilAppSurfaceSlot } from '../mount/useAppMount'
+import {
+  appViewportAspect,
+  detachAppBundle,
+  flyAppSurfaceToPreview,
+  flyAppSurfaceToSlot,
+  hasAppSurface,
+  returnAppSurfaceToSlot,
+  veilAppSurfaceSlot,
+} from '../mount/useAppMount'
+import type { SurfaceBox } from '../mount/appSurfaceFlight'
+import { createLayerFade, layerFadeDurationMs } from '../mount/layerFade'
+import { logger } from '@/utils/frontendLogger'
 import type { CardKey } from '../types'
 import type { ShellAppEntry } from '../composables/useShellApps'
 
@@ -206,6 +224,56 @@ const appsStore = useShellApps()
 const open = computed(() => state.recentsOpen.value)
 const rootEl = ref<HTMLElement | null>(null)
 const bandEl = ref<HTMLElement | null>(null)
+
+/** 层正在入场（以 1% 不透明度插入，卡片与实例完成首绘后再淡入） */
+const entering = ref(false)
+/** 层正在离场（淡出中；淡出结束才卸载，卡片内容跟着层一起走） */
+const leaving = ref(false)
+let leaveTimer: ReturnType<typeof setTimeout> | null = null
+/** 入场等待（scheduleReveal）挂起的定时器；卸载时清掉 */
+let revealTimer: ReturnType<typeof setTimeout> | null = null
+/** 组件是否仍在（rAF / 定时器可能在卸载之后才到点） */
+let alive = true
+/** 离场兜底：逐帧补间迟迟走不完（窗口被隐藏时 rAF 停摆）也必须卸载层 */
+const LEAVE_END_GRACE_MS = 80
+
+/**
+ * 层的淡入淡出（压暗层 + 内容层；模糊层不做，见样式注释）。
+ *
+ * 逐帧写 opacity，**不用 CSS opacity 过渡**：WebKitGTK 在合成器驱动的 opacity 动画
+ * 结束那一帧会回放动画第一帧（淡入结束后闪一帧半透明 / 淡出结束后卡片又闪一帧），
+ * 见 `mount/layerFade.ts`。
+ */
+const layerFade = createLayerFade(() => [
+  rootEl.value?.querySelector<HTMLElement>('.ts-dim') ?? null,
+  rootEl.value?.querySelector<HTMLElement>('.ts-inner') ?? null,
+])
+
+
+/**
+ * 离场终点：卸载层（卡片组件卸载时把还在卡里的实例摘回后台）
+ *
+ * @param detachParked 是否摘走停在槽里（卡片位置）的原前台页。淡出途中被重新打开
+ *   时传 false：层不卸载，那一页接着当本轮的前台页（见开合 watcher）。
+ */
+function finishLeave(detachParked = true): void {
+  layerFade.stop()
+  if (leaveTimer) {
+    clearTimeout(leaveTimer)
+    leaveTimer = null
+  }
+  if (revealTimer) {
+    clearTimeout(revealTimer)
+    revealTimer = null
+  }
+  leaving.value = false
+
+  // 停在槽里（卡片位置）的原前台页：层已收起，没人再需要它停在上面 → 回后台
+  if (detachParked && originParked) {
+    originParked = false
+    if (slotOriginAppId) detachAppBundle(slotOriginAppId)
+  }
+}
 
 /**
  * 卡片带可用尺寸（实测）。卡片宽度 = 数量 + 带尺寸的函数（`recentsLayout`），
@@ -449,6 +517,10 @@ function measureBand(): void {
     band.value = next
     // 比例来自运行期实测的应用区（非响应式），带宽变化才需要重新取一次
     metricsTick.value += 1
+    // 停在槽里（卡片位置）的前台页：卡片矩形变了，下一帧挪过去
+    if (open.value && !entering.value && originParked) {
+      requestAnimationFrame(() => startOpenFlight())
+    }
   }
   measureCardChrome()
 }
@@ -519,26 +591,6 @@ function thumbStyle(): Record<string, string> {
 }
 
 /**
- * 层入场是否已结束（完全盖住应用区）。
- *
- * 卡片换真实实例（`AppSurfaceTile`）必须等它：前台实例还在挂载槽里，层淡入期间
- * 就搬进卡片，会让整页在半透明的层背后瞬间空成壁纸（实机录屏可见的闪屏）。
- * 时长 = 层入场同一条 `--motion-duration-fast`（130ms）+ 一帧余量；这里只兜
- * 入场节奏，不承担样式真源。
- */
-const LAYER_ENTER_SETTLE_MS = 160
-const layerSettled = ref(false)
-let settleTimer: ReturnType<typeof setTimeout> | null = null
-
-function clearSettleTimer(): void {
-  if (settleTimer) {
-    clearTimeout(settleTimer)
-    settleTimer = null
-  }
-  layerSettled.value = false
-}
-
-/**
  * 打开即量卡片带并跟踪尺寸变化，关闭即断开；顺便把焦点收进全屏层
  * （否则 Tab 还会走背后的工具栏 / 应用内容——全屏层是模态的）。
  */
@@ -547,60 +599,85 @@ function syncBandAndFocus(): void {
     unobserveBand()
     // 层收起 = 本轮关闭动效的终点：幽灵与交错标志不能留给下一次打开
     releaseAllGhosts()
-    clearSettleTimer()
-    // 先把槽里的实例放回可见态，再送回挂载槽——层淡出的整段时间里
-    // 背后就是应用页面，不会先露壁纸再「跳」出应用
+    // 槽里留着的是「没有卡片的服务型应用」：开层时淡出过，收起时恢复
     veilAppSurfaceSlot(false)
-    restoreOriginAfterClose()
     return
   }
   orderSnapshot.value = state.cards.value.slice()
 
-  slotOriginAppId = activeAppCardId()
-  switchedTo = null
-  switchingCard.value = null
-  switchingFrom.value = null
-  // 层淡入期间前台实例先留在挂载槽（与层同节奏淡出），入场结束再搬进卡片
-  clearSettleTimer()
-  veilAppSurfaceSlot(true)
-  settleTimer = setTimeout(() => {
-    settleTimer = null
-    layerSettled.value = true
-  }, LAYER_ENTER_SETTLE_MS)
+  markOrigin()
+  // 有卡片的前台应用：实例在层入场时缩放飞进自己的卡（startOpenFlight），槽里不留东西。
+  // 没有卡片的服务型应用留在槽里，与层同节奏淡出（它无处可飞）。
+  veilAppSurfaceSlot(slotOriginAppId === null)
   measureBand()
   observeBand()
   rootEl.value?.focus()
+  scheduleReveal()
 }
 
 /**
- * 打开时处于前台的卡片（实例正在挂载槽里，会被 `AppSurfaceTile` 搬进卡片）。
+ * 入场准备：等卡片与卡内实例**完成首绘**再淡入。
+ *
+ * 实机录屏（2026-12-13）：层开始淡入的头两帧里卡片还没画出来（只有虚化底 + 正在缩小的
+ * 前台页），第三帧才带着应用页面突然出现——用户看到的「卡片从默认色跳成应用页面」。
+ * 卡片里是重应用实例，WebKitGTK 的光栅化排在后面；完全透明（opacity: 0）的层还可能被
+ * 直接跳过不画。所以：
+ * - 层以 **1% 不透明度**插入（视觉上不可见，但 WebKit 会画它）；
+ * - 量出首帧（样式 + 布局 + 绘制）的实际耗时，超出空载阈值就按倍数多等几帧，
+ *   让瓦片画完再一起淡入、起跑飞行。等待期间前台页原样不动。
+ */
+const PREP_COST_FREE_MS = 8
+const PREP_COST_FACTOR = 3
+const PREP_HOLD_MAX_MS = 160
+
+function prepHoldMs(costMs: number): number {
+  if (!(costMs > PREP_COST_FREE_MS)) return 0
+  return Math.min(PREP_HOLD_MAX_MS, Math.max(16, Math.round(costMs * PREP_COST_FACTOR)))
+}
+
+function scheduleReveal(): void {
+  requestAnimationFrame(() => {
+    const frameStart = performance.now()
+    requestAnimationFrame(() => {
+      if (!alive) return
+      // 两次 rAF 之间 = 帧 1 的样式 + 布局 + 绘制（含一次 vsync 等待）
+      const costMs = Math.max(0, performance.now() - frameStart - 17)
+      const holdMs = prepHoldMs(costMs)
+      // 校准用：实机日志里看 cost / hold 是否与录屏里卡片出现的时刻对得上
+      logger.log(`[Recents] prep cost=${costMs.toFixed(1)}ms hold=${holdMs}ms`)
+      const reveal = () => {
+        revealTimer = null
+        // 等待期间层已收起 / 组件已卸载：不再淡入，也不起跑
+        if (!alive || !rootEl.value || !open.value) return
+        entering.value = false
+        layerFade.run(1)
+        startOpenFlight()
+      }
+      if (holdMs <= 0) {
+        reveal()
+        return
+      }
+      revealTimer = setTimeout(() => {
+        if (alive) requestAnimationFrame(reveal)
+      }, holdMs)
+    })
+  })
+}
+
+/**
+ * 打开时处于前台的卡片（实例正在挂载槽里，层入场时缩放飞进这张卡）。
  *
  * 只认「有卡的 app」：服务型应用不入卡，实例留在槽里不动；系统页没有实例。
  */
 let slotOriginAppId: string | null = null
-/**
- * 本次收起是否由「点卡片切换」触发。null = Esc / 点空白 / 关闭键等普通收起。
- * 切到别的应用时实例去向由 AppMountSlot 的 appId watcher 接管，本层不抢。
- */
-let switchedTo: CardKey | null = null
 
-/**
- * 本次由点卡片切走的卡（切换目标）。
- *
- * 切换后 `AppMountSlot` 会立刻把目标实例搬回挂载槽，卡片缩略区会变成空盒；
- * 层这时还在淡出，观众看到的是「卡片内容突然没了」。这张卡在点击那一刻先切回
- * 品牌卡（实例不卸载，仍由挂载槽接管），缩略内容与层一起淡出。
- */
-const switchingCard = ref<CardKey | null>(null)
+/** 打开时前台应用的卡 key：这张卡的缩略区暂缓接手（`AppSurfaceTile.deferred`），等飞行落地 */
+const originKey = ref<CardKey | null>(null)
 
-/**
- * 本次被切走的原前台卡。
- *
- * 原前台实例由 `AppMountSlot` 摘槽 → 缩略区同样会空成一个白块；两张卡必须
- * 同帧退回品牌卡，层淡出期间才是一块完整的卡板，而不是两块白斑（用户反馈的
- * 「切换时残影 / 闪烁」）。
- */
-const switchingFrom = ref<CardKey | null>(null)
+/** 本次离场是否已起飞（起飞只做一次，见 `beginLeaveFlight` 的 sync watcher） */
+let leaveFlightStarted = false
+/** 原前台页已落地、正停在槽里（卡片位置）：层收起时由本层送回后台 */
+let originParked = false
 
 function activeAppCardId(): string | null {
   const key = state.activeCard.value
@@ -609,23 +686,124 @@ function activeAppCardId(): string | null {
 }
 
 /**
- * 普通收起时把前台实例送回挂载槽。
+ * 记下本轮打开时的前台应用（层入场时原地飞进自己那张卡的那一个）。
  *
- * 打开多任务把前台实例从槽里搬进了卡片；Esc / 点空白 / 切回同一张卡都不会触发
- * `AppMountSlot` 的重新 attach（appId 没变），不送回去应用就“消失”了。
- * 切到别的应用 / 关掉前台卡时 activeCard 已变（`closeCard` 内部会切 MRU 次卡或
- * 回主屏），跳过——否则会把旧实例塞回新应用正在用的槽里。
+ * 必须在**首次渲染之前**同步完成（开合 watcher 里 `flush: 'sync'` 调它）：卡片的
+ * `deferred` 来自 `originKey`，晚一拍设置，首帧挂载的卡片就会把还在挂载槽里的前台
+ * 实例搬进缩略区——整页在入场准备期间消失，随后卡片里只剩品牌占位（2026-12-13
+ * 实机录屏：第二次及以后打开多任务层时页面消失约 150ms）。
  */
-function restoreOriginAfterClose(): void {
-  const origin = slotOriginAppId
-  const target = switchedTo
-  slotOriginAppId = null
-  switchedTo = null
-  if (!origin) return
-  if (target !== null && target !== `app:${origin}`) return
-  if (state.activeCard.value !== `app:${origin}`) return
-  returnAppSurfaceToSlot(origin)
+function markOrigin(): void {
+  const next = activeAppCardId()
+  // 换前台了：上一页若还停在槽里（卡片位置），由它自己的卡片接手，本层不再负责
+  if (next !== slotOriginAppId) originParked = false
+  slotOriginAppId = next
+  originKey.value = next ? `app:${next}` : null
+  leaveFlightStarted = false
 }
+
+/** 卡片缩略区盒子在视口里的矩形（飞行落点）；量不到（未布局 / 卡片不在）→ null */
+function thumbBox(appId: string): SurfaceBox | null {
+  const el = bandEl.value?.querySelector<HTMLElement>(
+    `[data-app-id="${appId}"] .app-live-surface`,
+  )
+  if (!el) return null
+  const rect = el.getBoundingClientRect()
+  if (!(rect.width > 0) || !(rect.height > 0)) return null
+  return { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
+}
+
+/**
+ * 层入场：前台实例从挂载槽**原地缩放**到自己的卡（不离开槽、不重新挂载）。
+ *
+ * 整页缩小落进卡片，虚化底与其它卡片同时淡入。重新挂载会让整页头几帧空白
+ * （2026-12-13 实机录屏：打开多任务层时页面消失、露出壁纸），原地缩放则始终有画面。
+ * 落地后实例停在槽里（卡片位置）直到层收起；后台实例由各卡片自己搬进卡片。
+ */
+function startOpenFlight(): void {
+  const appId = slotOriginAppId
+  if (!open.value || !rootEl.value || !appId || !hasAppSurface(appId)) return
+  const box = thumbBox(appId)
+  if (!box) return
+  flyAppSurfaceToPreview(appId, box, () => {
+    // 落地：前台页**停在槽里**（卡片位置），不搬进卡片——搬动会让缩略区空白几帧。
+    // 卡片因此全程 deferred（品牌卡垫在下面，被停靠的页面盖住）。
+    if (rootEl.value) originParked = true
+    else detachAppBundle(appId)
+  })
+}
+
+/**
+ * 层离场：该回挂载槽的实例从卡片**缩放飞回槽**，与层的淡出同时进行。
+ *
+ * - 切到已有实例的应用：目标实例飞回槽（`AppMountSlot` 等它落地后再与旧实例换位）；
+ * - 普通收起 / 切回同一张卡：原前台实例飞回槽；
+ * - 目标应用还没有实例（首次装载）：原前台页先飞回槽顶位，新实例暂存就绪后同帧
+ *   换位——装载期不露壁纸；
+ * - 回主屏 / 系统页：槽不需要实例，原前台页留在卡里随层淡出。
+ *
+ * 必须**同步**起飞（`flush: 'sync'`）：挂载槽的 appId watcher 在同一轮就要看到
+ * 「目标还在飞」，否则它会先把实例搬进槽，卡片内容瞬间变空。
+ */
+function beginLeaveFlight(): void {
+  if (leaveFlightStarted) return
+  const active = state.activeCard.value
+  if (!active || kindOf(active) !== 'app') return
+  // 只有多任务卡里的应用需要飞回槽：服务型应用没有卡，收起层时它本来就在槽里，
+  // 抬到淡出的层之上会整页突然跳出来（正确路径是 veil 恢复后由层淡出让位）。
+  if (!state.cards.value.includes(active)) return
+  const activeId = idOf(active)
+  let flyId: string | null = null
+  if (hasAppSurface(activeId)) flyId = activeId
+  else if (slotOriginAppId && slotOriginAppId !== activeId && hasAppSurface(slotOriginAppId)) {
+    flyId = slotOriginAppId
+  }
+  if (!flyId) return
+  leaveFlightStarted = true
+  if (flyId === slotOriginAppId) originParked = false
+  flyAppSurfaceToSlot(flyId, () => settleSlotBound(flyId))
+}
+
+/** 落地时槽是否还需要这个实例（飞行途中用户可能又切走了） */
+function slotWants(appId: string): boolean {
+  const active = state.activeCard.value
+  if (active === `app:${appId}`) return true
+  // 目标应用首次装载：原前台页顶住槽位，等新实例就绪
+  return appId === slotOriginAppId && active !== null && kindOf(active) === 'app'
+}
+
+function settleSlotBound(appId: string): void {
+  if (slotWants(appId)) returnAppSurfaceToSlot(appId)
+  else detachAppBundle(appId)
+}
+
+// 层开合：同步处理（早于挂载槽的 appId watcher 与本层重渲染）
+watch(
+  open,
+  (isOpen, wasOpen) => {
+    if (isOpen) {
+      // 重新打开：先以透明态插入（已挂载 = 淡出途中被拉回来，直接接着淡入，不闪）
+      if (!rootEl.value) entering.value = true
+      // 淡出途中被拉回来：不卸载层，也不摘走停在槽里的原前台页（它接着当本轮的前台页）
+      if (leaving.value) finishLeave(false)
+      // 前台卡必须在首帧就是 deferred（卡片首帧挂载就会去槽里搬实例）
+      markOrigin()
+
+      return
+    }
+    if (!wasOpen) return
+    beginLeaveFlight()
+    leaving.value = true
+
+    // 淡出结束后才卸载层（卡片组件与卡内实例跟着层一起走），见模板注释。
+    // 动效关闭 / 量不到时长时 run 同步到点 → 立即收；否则逐帧淡出 + 兜底定时器。
+    layerFade.run(0, () => finishLeave())
+    if (leaving.value) {
+      leaveTimer = setTimeout(() => finishLeave(), layerFadeDurationMs() + LEAVE_END_GRACE_MS)
+    }
+  },
+  { flush: 'sync' },
+)
 
 // 开合时同步：`flush: 'post'` 保证 `v-if` 插入的元素在回调里已经存在（不用手工 nextTick）
 watch(open, syncBandAndFocus, { flush: 'post' })
@@ -637,15 +815,24 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  alive = false
+  layerFade.stop()
   window.removeEventListener('resize', scheduleMeasureBand)
   if (measureRaf !== null) {
     cancelAnimationFrame(measureRaf)
     measureRaf = null
   }
+  if (leaveTimer) {
+    clearTimeout(leaveTimer)
+    leaveTimer = null
+  }
   unobserveBand()
   releaseAllGhosts()
-  clearSettleTimer()
   veilAppSurfaceSlot(false)
+  if (originParked) {
+    originParked = false
+    if (slotOriginAppId) detachAppBundle(slotOriginAppId)
+  }
 })
 
 // ---- 卡片 key 解析（面 key = 'app:<pluginId>' / 'sys:<pageId>'） ----
@@ -696,13 +883,7 @@ function onBackdropClick(e: MouseEvent): void {
 }
 
 function switchTo(key: CardKey): void {
-  // 记录切换目标：收起时据此判断实例去向（切到别的面不抢挂载槽）
-  switchedTo = key
-  // 两张卡都会丢掉缩略内容（原前台实例被摘槽、目标实例搬回挂载槽）：
-  // 同一帧一起退回品牌卡，层淡出期间不留白块。
-  const origin = state.activeCard.value
-  switchingFrom.value = origin && origin !== key && kindOf(origin) === 'app' ? origin : null
-  switchingCard.value = key
+  // 实例去向由 `beginLeaveFlight` 按收起那一刻的 activeCard 判定（缩放飞回挂载槽）
   state.activateCard(key)
 }
 async function closeCard(key: CardKey): Promise<void> {
@@ -754,6 +935,24 @@ function close(): void {
   flex-direction: column;
   outline: none;
 }
+/* 整层淡入 / 淡出只动 opacity，且**不挂在根上**：根的 opacity < 1（或 will-change:
+   opacity）会让它变成 backdrop root，`.ts-scrim` 的 backdrop-filter 在过渡期间就拍不到
+   背后的内容——模糊会失效（2026-12-13 实机回归）。
+   淡入淡出由脚本逐帧写 opacity（`layerFade`），这里**不写 opacity 过渡**：WebKitGTK
+   在合成器驱动的 opacity 动画结束那一帧会回放动画第一帧（淡入结束后闪一帧半透明）。
+   卡片保持静止：入场时前台页面正缩放飞进自己的卡（落点按卡片的静止矩形算），
+   卡片带不能再各自上浮——目标矩形在动，落地就会错位。 */
+/* 入场：先以 1% 不透明度插入（不是 0——完全透明的层 WebKit 可能直接不画），等卡片
+   与实例完成首绘后再淡入（scheduleReveal）。
+   离场：淡出期间保持挂载，卡片内容与层一起淡出（见模板注释）。 */
+.ts-root.is-entering .ts-dim,
+.ts-root.is-entering .ts-inner {
+  opacity: 0.01;
+}
+.ts-root.is-leaving .ts-dim,
+.ts-root.is-leaving .ts-inner {
+  opacity: 0;
+}
 /* 全屏层 Teleport 到 body，已不在 .shell-root 内——共享焦点环选择器够不到这里，
    按钮补一份同形态焦点环（键盘可达的控件必须有可见焦点） */
 .ts-root button:focus-visible {
@@ -767,22 +966,33 @@ function close(): void {
   outline-offset: -3px;
 }
 
-/* 虚化背景：半透明底 + 背景模糊（安卓 recents 的观感）。
-   底色的透明度保证不支持 backdrop-filter 的 WebView 也还能压住下层内容。 */
+/* 虚化背景 = 模糊层 + 压暗层（安卓 recents 的观感）。
+   **模糊层不做透明度过渡**：WebKitGTK 给带 backdrop-filter 的元素做 opacity 过渡时，
+   会在过渡结束时掉一帧模糊（2026-12-13 实机录屏：层出现约 83ms 后主屏清晰透出一帧）。
+   模糊层随入场 / 离场瞬间切换，压暗与卡片照常淡入淡出。 */
 .ts-scrim {
   position: absolute;
   inset: 0;
-  background: color-mix(in srgb, var(--bg-page) 58%, transparent);
   -webkit-backdrop-filter: blur(20px) saturate(120%);
   backdrop-filter: blur(20px) saturate(120%);
+}
+/* 压暗层：半透明底（不支持背景模糊的 WebView 也还能压住下层内容） */
+.ts-dim {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--bg-page) 58%, transparent);
 }
 /* 不支持背景模糊时，58% 的半透明底只能压暗、压不住下层文字（实机能看到工具栏
    透出，观感就是「全透明」）。没有模糊就必须回实心底：宁可少一点氛围，也不能让
    全屏层失去遮挡。 */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .ts-scrim {
+  .ts-dim {
     background: var(--bg-page);
   }
+}
+.ts-root.is-entering .ts-scrim,
+.ts-root.is-leaving .ts-scrim {
+  opacity: 0;
 }
 
 .ts-inner {
@@ -1078,22 +1288,6 @@ function close(): void {
   text-align: center;
 }
 
-.ts-fade-enter-active,
-.ts-fade-leave-active {
-  transition: opacity var(--motion-duration-fast) var(--motion-ease);
-}
-/* 出现时卡片带整体上浮一点：只动一个容器，不逐卡编排。卡片数量、尺寸变化
-   都发生在带内，不会让每张卡的入场进度与布局写回互相追赶。 */
-.ts-fade-enter-active .ts-cards {
-  transition: transform 180ms var(--motion-ease);
-}
-.ts-fade-enter-from,
-.ts-fade-leave-to {
-  opacity: 0;
-}
-.ts-fade-enter-from .ts-cards {
-  transform: translateY(10px);
-}
 /* ==================== 关闭渐隐（单关 / 全关 两种语义） ==================== */
 /* 单关：只有这一张原地淡出，其余卡不动。强减速曲线让前 1/3 时长就落掉大部分
    透明度（关闭是「已经决定了」的动作，不留拖尾）；位移只走 transform / opacity。
@@ -1141,12 +1335,6 @@ function close(): void {
   .ts-empty {
     animation: none;
   }
-  .ts-fade-enter-active,
-  .ts-fade-leave-active {
-    transition-duration: 0.01ms;
-  }
-  .ts-fade-enter-active .ts-cards {
-    transition-duration: 0.01ms;
-  }
+  /* 层的淡入淡出由脚本逐帧写（layerFade）：动效关掉时它自己直接到位，这里没有过渡可收敛 */
 }
 </style>
