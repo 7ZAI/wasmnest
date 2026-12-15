@@ -339,12 +339,37 @@ incremental = true
 
 [profile.dev.package."*"]
 # 依赖统一 O0（原为 O2）：wasmtime / cranelift 等巨型依赖的 O2 优化是 dev 首次构建的最大耗时项。
-# 代价：dev 下 wasm 插件执行/加载会变慢；发布版走上面的 [profile.release]，不受影响。
 # 实测（2026-12-09，本机 16 核 / 13GiB）：`cargo test --no-fail-fast` 全量 227s，
 # 其中性能敏感用例 `ws_output_perf`（10 条，含帧吞吐断言）35.5s 全绿——O0 未把
-# dev/test 的 wasm 执行压到超时级别。若后续出现「测试莫名超时 / 插件激活慢」，
-# 优先给 wasmtime / cranelift-* 单独 opt-level = 2 再量，不要整体回退 O2。
+# dev/test 的 wasm 执行压到超时级别。
 opt-level = 0
+
+# 例外：wasmtime / cranelift 是「编译插件 WASM」的编译器本体。dev 宿主里它们
+# 以 O0 运行时，首次点击业务应用会把 8MB 级组件编译拖到分钟级（2026-12-14
+# bedcode 首次激活实测 68s），此时前端表现为「点击后长时间无反应」。只给这条
+# 编译链单独 O2（不要整体回退 O2）：一次性重建成本换日常激活速度。
+[profile.dev.package.wasmtime]
+opt-level = 2
+[profile.dev.package.wasmtime-environ]
+opt-level = 2
+[profile.dev.package.wasmtime-internal-cranelift]
+opt-level = 2
+[profile.dev.package.cranelift-codegen]
+opt-level = 2
+[profile.dev.package.cranelift-frontend]
+opt-level = 2
+[profile.dev.package.cranelift-entity]
+opt-level = 2
+[profile.dev.package.cranelift-bforest]
+opt-level = 2
+[profile.dev.package.cranelift-control]
+opt-level = 2
+[profile.dev.package.cranelift-bitset]
+opt-level = 2
+[profile.dev.package.regalloc2]
+opt-level = 2
+[profile.dev.package.gimli]
+opt-level = 2
 
 [profile.test.package.wasmtime]
 debug-assertions = false
