@@ -3,7 +3,7 @@
   "product": "0.0.4",
   "repos": {
     "lib": {
-      "tag": "lib-v0.2.1"
+      "tag": "lib-v0.3.0"
     },
     "apps": {
       "tag": "apps-v0.0.5"
