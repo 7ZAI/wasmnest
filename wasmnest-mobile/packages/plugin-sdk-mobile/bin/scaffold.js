@@ -127,7 +127,7 @@ const VALID_PERMISSIONS = new Set([
   'storage',
   'fs:read',
   'fs:write',
-  'bus',
+  'broadcast',
   'system:open',
   'peer',
   'mdns',
