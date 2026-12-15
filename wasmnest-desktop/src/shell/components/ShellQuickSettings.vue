@@ -1,8 +1,8 @@
 <template>
-  <!-- 常驻 DOM + 类切换，而不是 v-if：WebKitGTK 对「新插入的全屏/浮层」首帧合成
-       可能延迟 ~100ms，v-if + Transition 的淡入会在这段延迟里跑完（首帧就直接是
-       终态，看起来只是闪一下）。面板先在布局树里（visibility:hidden / opacity 0 /
-       上移 18px），打开时只切类，浏览器第一帧就能从起点开始播完整的下滑动画。 -->
+  <!-- 常驻 DOM + 类切换，而不是 v-if：WebKitGTK 对「新插入的浮层」首帧合成可能
+       延迟 ~60–100ms，v-if + Transition 的淡入会在这段延迟里跑完（首帧就接近终态，
+       看起来只是闪一下）。面板先在布局树里（visibility:hidden、top 上移 18px），
+       打开时只切类，浏览器第一帧就能从起点开始播完整的下滑动画。 -->
   <div
     class="qs-panel shell-quick-root shell-glass"
     :class="{ 'is-open': open }"
@@ -175,7 +175,11 @@ function close() {
 <style scoped>
 .qs-panel {
   position: absolute;
-  top: calc(var(--toolbar-h) + 6px);
+  /* 关闭态从触发键上方 18px 开始（压进工具栏底缘 12px）：打开时 top 动画滑到位，
+     关闭时沿原路滑回去再隐藏。用 top 而不是 transform/opacity——
+     WebKitGTK 在 transform/opacity 合成层回收时会闪 1–2 帧（实测面板短暂消失），
+     绝对定位面板的 top 过渡只触发小面积重绘，不会进入合成层回收路径。 */
+  top: calc(var(--toolbar-h) - 12px);
   right: 8px;
   z-index: var(--z-panel);
   width: 268px;
@@ -186,27 +190,20 @@ function close() {
   border-radius: var(--radius-sheet);
   box-shadow: var(--shadow-card-hover);
   overflow: hidden;
-  transform-origin: top right;
-  /* 关闭态（默认）：仍在布局树里，但不绘制 / 不接收指针。
-     打开时只切 `.is-open`，浏览器第一帧就能从 -18px / opacity 0 开始播；
-     关闭时 visibility 延迟到 200ms 后再隐藏，收起动画完整可见。 */
-  opacity: 0;
-  transform: translateY(-18px);
   visibility: hidden;
   pointer-events: none;
+  /* linear：WebKitGTK 首帧可能晚 60–100ms 才画出来，强减速曲线会在这段延迟里
+     走完大部分位移；linear 让第一帧仍保留可感知的剩余行程。 */
   transition:
-    opacity var(--motion-duration-base) var(--motion-ease),
-    transform var(--motion-duration-base) var(--motion-ease),
+    top var(--motion-duration-base) linear,
     visibility 0s linear var(--motion-duration-base);
 }
 .qs-panel.is-open {
-  opacity: 1;
-  transform: none;
+  top: calc(var(--toolbar-h) + 6px);
   visibility: visible;
   pointer-events: auto;
   transition:
-    opacity var(--motion-duration-base) var(--motion-ease),
-    transform var(--motion-duration-base) var(--motion-ease),
+    top var(--motion-duration-base) linear,
     visibility 0s;
 }
 .panel-h {
