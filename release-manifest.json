@@ -6,7 +6,7 @@
       "tag": "lib-v0.3.0"
     },
     "apps": {
-      "tag": "apps-v0.0.5"
+      "tag": "apps-v0.0.6"
     }
   },
   "contract": {
@@ -59,12 +59,12 @@
   "apps": {
     "com.wasmnest.bedcode": {
       "path": "apps/bedcode",
-      "version": "0.0.4",
+      "version": "0.0.5",
       "ends": {
         "desktop": {
           "artifact": "bedcode_plugin_terminal_session.wasm",
-          "package": "bedcode-desktop-v0.0.4.zip",
-          "sha256": "0bf49b0b73466657f61e08e4136646d4a1ddb36a1b3989473ad6637c4a395188"
+          "package": "bedcode-desktop-v0.0.5.zip",
+          "sha256": "927d6224f1de6c7b79694c6289de15409c6f43d943324af317161b563ecb91f6"
         },
         "mobile": {
           "artifact": "bedcode_plugin_terminal_session.wasm"
@@ -73,12 +73,12 @@
     },
     "com.wasmnest.file-transfer": {
       "path": "apps/file-transfer",
-      "version": "0.0.4",
+      "version": "0.0.5",
       "ends": {
         "desktop": {
           "artifact": "wasmnest_plugin_file_transfer.wasm",
-          "package": "file-transfer-desktop-v0.0.4.zip",
-          "sha256": "b217ee6fa9b74b46a47f51b6cc65f479ebecbb989cb17ad498275ba9926f2e85"
+          "package": "file-transfer-desktop-v0.0.5.zip",
+          "sha256": "9932aa24dc2e88d635150e47d627c99062230f3c34b402e5db9ee15b879974eb"
         },
         "mobile": {
           "artifact": "wasmnest_plugin_file_transfer.wasm"
@@ -87,12 +87,12 @@
     },
     "com.wasmnest.news": {
       "path": "apps/news",
-      "version": "0.0.1",
+      "version": "0.0.2",
       "ends": {
         "desktop": {
           "artifact": "wasmnest_plugin_news.wasm",
-          "package": "news-desktop-v0.0.1.zip",
-          "sha256": "98be2b1038f213e78ddb01635d1bd77cf790d2bb407d87cd6998940274b5d08b"
+          "package": "news-desktop-v0.0.2.zip",
+          "sha256": "4f57bcde9f761c42ece33cd27d6e4cd4125345848ddfd357c02f2ca760d48de3"
         },
         "mobile": {
           "artifact": "wasmnest_plugin_news.wasm"
@@ -101,23 +101,23 @@
     },
     "com.wasmnest.lanbitou": {
       "path": "apps/lanbitou",
-      "version": "0.0.2",
+      "version": "0.0.3",
       "ends": {
         "desktop": {
           "artifact": "wasmnest_plugin_lanbitou.wasm",
-          "package": "lanbitou-desktop-v0.0.2.zip",
-          "sha256": "b2ffbbcb13b6aee49d5cb0aeb7e2145321ccbdb83bd17674330134d2698f4471"
+          "package": "lanbitou-desktop-v0.0.3.zip",
+          "sha256": "b5f5b8e595e86b779ef2f302bd99e97007fb35c444455c62fa269a86617e3726"
         }
       }
     },
     "com.wasmnest.monitor": {
       "path": "servers/monitor",
-      "version": "0.0.3",
+      "version": "0.0.4",
       "ends": {
         "desktop": {
           "artifact": "wasmnest_plugin_monitor.wasm",
-          "package": "monitor-desktop-v0.0.3.zip",
-          "sha256": "3f6d90d8f463c37837bbf517fb582a0ca3ba0eb49fa9e8ba636bf7e6205ecf03"
+          "package": "monitor-desktop-v0.0.4.zip",
+          "sha256": "b7336c5b5a4942ed92dcb8b0e829bb9bae14c26ea35a4adebb2b4576788b1892"
         },
         "mobile": {
           "artifact": "wasmnest_plugin_monitor.wasm"
@@ -126,12 +126,12 @@
     },
     "com.wasmnest.speech": {
       "path": "servers/speech",
-      "version": "0.0.2",
+      "version": "0.0.3",
       "ends": {
         "desktop": {
           "artifact": "wasmnest_plugin_speech.wasm",
-          "package": "speech-desktop-v0.0.2.zip",
-          "sha256": "de027fc977ae9773166bc8a63baad5b01a787fb6d9616803233b51960c1fe2bb"
+          "package": "speech-desktop-v0.0.3.zip",
+          "sha256": "0990e9173936a22018f0d698daeefe93c960490717d9090d01a736dc29cd3106"
         },
         "mobile": {
           "artifact": "wasmnest_plugin_speech.wasm"
@@ -140,12 +140,12 @@
     },
     "com.wasmnest.vision": {
       "path": "servers/vision",
-      "version": "0.0.1",
+      "version": "0.0.2",
       "ends": {
         "desktop": {
           "artifact": "wasmnest_plugin_vision.wasm",
-          "package": "vision-desktop-v0.0.1.zip",
-          "sha256": "7c4d8c741bf97b9b5bf071e961183b0143e2d96ac7dd93c7029e634fb6a103e3"
+          "package": "vision-desktop-v0.0.2.zip",
+          "sha256": "a1f6ce30edb1cfa8b913bfbdf6b34d01e12ed1485d3e2378afcbcaa62e337ffc"
         },
         "mobile": {
           "artifact": "wasmnest_plugin_vision.wasm"
@@ -154,23 +154,23 @@
     },
     "com.wasmnest.auth-center": {
       "path": "servers/auth-center",
-      "version": "0.0.3",
+      "version": "0.0.4",
       "ends": {
         "desktop": {
           "artifact": "wasmnest_plugin_auth_center.wasm",
-          "package": "auth-center-desktop-v0.0.3.zip",
-          "sha256": "048f82254b23c29d2680f71f8b572afa5982fb89b7da1cf6f0d7de360259b4dc"
+          "package": "auth-center-desktop-v0.0.4.zip",
+          "sha256": "e86966a921b4d0fbd9a17bf532f7e57ce7400cc59b9f560a163166655a002d9e"
         }
       }
     },
     "com.wasmnest.net-config": {
       "path": "servers/net-config",
-      "version": "0.0.3",
+      "version": "0.0.4",
       "ends": {
         "desktop": {
           "artifact": "wasmnest_plugin_net_config.wasm",
-          "package": "net-config-desktop-v0.0.3.zip",
-          "sha256": "ed789698f2df695a88da506f46b813c77ecbe6ebadcd52fbd3e6e7a93ce72346"
+          "package": "net-config-desktop-v0.0.4.zip",
+          "sha256": "c209cf487dc43418d7acc8672116846fcf1e50ac59dc90dc2dfd297b9460e1b1"
         },
         "mobile": {
           "artifact": "wasmnest_plugin_net_config.wasm"
@@ -179,12 +179,12 @@
     },
     "com.wasmnest.assistant": {
       "path": "servers/assistant",
-      "version": "0.0.2",
+      "version": "0.0.3",
       "ends": {
         "desktop": {
           "artifact": "wasmnest_plugin_assistant.wasm",
-          "package": "assistant-desktop-v0.0.2.zip",
-          "sha256": "6bfbc6b3fcb9ef800f2f0f45f9566056b5fa995728ca06fc2ca3bacc2a8a893d"
+          "package": "assistant-desktop-v0.0.3.zip",
+          "sha256": "f1c0ae6a0288901f89a3c3fcbd73145285b96d8cfbabab7ca262989ed4829d49"
         },
         "mobile": {
           "artifact": "wasmnest_plugin_assistant.wasm"
