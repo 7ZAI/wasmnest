@@ -97,7 +97,9 @@ wasmnest-mobile/src-tauri/resources/plugins/mobile/<id>/     { 同上 }
 | 路径 | 职责（头注释为准） |
 | --- | --- |
 | `lib.rs` | crate 入口：模块声明、整核抽出垫片、bench_channel（`#[cfg(debug_assertions)]`）、PluginDevWatcher（emit `plugin:dev-reload`） |
-| `commands.rs` · `system.rs` · `server.rs` | 宿主命令面 / 系统面（配置 / 日志）/ 服务器（peer 网络命令） |
+| `browser_runtime.rs` + `browser_runtime/` | 桌面浏览器运行时（组件分发 / sidecar 生命周期 / CDP 渲染）；子模块 `component_store`（锁 / 下载 / 解包）、`sidecar`（进程生命周期）、`cdp`（协议客户端） |
+| `commands.rs` + `commands/` | 宿主命令面（按域分组；`config_path` / `image_picker` 公共件）；插件命令定义在 `plugin/api_bridge.rs`，注册面直接写真实路径 |
+| `system.rs` · `server.rs` | 系统面（配置 / 日志）/ 服务器（peer 网络命令）；`system/` 与 `server/` 不得反向依赖 `plugin/`（`crate_boundary_lock` 钉住方向） |
 | `plugin.rs` | 宿主侧插件能力面总入口（各域实现汇入 Linker，AbiPolicy 注入） |
 | `plugin/*.rs` | ★ **插件域接线解密入口**：每域一个文件（api_call / app / assets / auth / bindings / connection / crypto / fs / guest_events / host_facts / http / install_picker / lifecycle / mdns / notify / peer / platform / platform_picker / process / pty / task / timer / ws）。**端口 adapter + 白名单条目同处，先读文件头注释** |
 | `assets.rs` | `plugin_get_asset_dir`（启动装配解析的唯一 plugins_dir，含 dev 回退） |
@@ -236,7 +238,7 @@ wasmnest-mobile/src-tauri/resources/plugins/mobile/<id>/     { 同上 }
 | `check-markdown-links.mjs` | 根 `scripts/`（`pnpm run check:links`；husky pre-commit 暂存含 .md 时自动跑，issue #14） | 仓内跟踪 markdown 的**相对链接**（含图片）目标必须存在；外链 URL 与纯锚点不探测（跳过即明说，不做假绿）。挪动 / 改名 .md 或其链接目标时同一提交内过此锁 |
 | `with-global-tauri-lock.test.mjs`（issue #22 / #16 / ADR 0058） | 根 `scripts/`（`pnpm run test:run`） | 双端 `tauri.conf.json` 的 `app.withGlobalTauri === false`（纯配置项无行为面，文本断言是唯一防回归手段；Seam 3 已跑红一次） |
 | 跨端机制锁：`dual_end_approval_hash_lock`、`dual_end_ws_port_discovery_lock`、`permission_vocabulary_lock`（扩展）、`egress_contract_parity_lock`、`sdk_host_surface_parity_lock` | `../wasmnest-test/cross-end-tests/tests/` | 双端审批哈希同源且根级 `plugin.db` 不参与；health/mDNS 暴露 `wsPort`、移动直连缺字段 fail-visible + 隧道回退；双端权限并集 == 核心真源且零 `bus`；egress 理由码/事件名共享 + 移动 `may_prompt=false` 不弹窗；双端 SDK host 面与 WIT 一致（端差异白名单） |
-| Rust 测试锁：`capabilities_lock.rs`（CSP）、`capability_crates_no_product_ids.rs`（零业务类型）、`capability_crates_unit_tests_only.rs`、`hot_path_logging_lock.rs`、`domain_contract_structure_locks.rs`、`empty_dir_lock.rs`、`lifecycle_command_registration_lock`、`command_registration_completeness_lock`（移动） | 双端 `src-tauri/tests/` | 见各自头注释（含「迁移锁后跑红一次」纪律，docs/testing.md §4） |
+| Rust 测试锁：`capabilities_lock.rs`（CSP）、`capability_crates_no_product_ids.rs`（零业务类型）、`capability_crates_unit_tests_only.rs`、`hot_path_logging_lock.rs`、`domain_contract_structure_locks.rs`、`empty_dir_lock.rs`、`lifecycle_command_registration_lock`、`command_registration_completeness_lock`（移动）、`crate_boundary_lock`（桌面 `tests/`：拆分产物清单全图 / 组合根唯一装配点 / **`system`·`server` 不反向依赖 `plugin` 域**） | 双端 `src-tauri/tests/` | 见各自头注释（含「迁移锁后跑红一次」纪律，docs/testing.md §4） |
 
 **锁是契约清单，不是障碍**：你的合法改动若使某把锁的清单 / 白名单过期，必须**同一提交内同步更新该清单**（并在交付说明里点名）；禁止删锁、缩窄 glob、把断言改恒真来「变绿」。
 
@@ -288,6 +290,7 @@ wasmnest-mobile/src-tauri/resources/plugins/mobile/<id>/     { 同上 }
 | `contractDrift.test.ts`（移动 dev-shell） | dev-shell mini 壳 ↔ 宿主壳 types / nav 同形 | 边界契约（同构漂移） | 保留 | npm 自包含同构实现无编译期约束（头注释已述） |
 | `visualParity.test.ts`（移动 dev-shell） | dev-shell ↔ 宿主视觉真源（token / Tailwind 主题）同源 | 边界契约（同构漂移） | 保留 | 同上；视觉漂移事故（墨纸体系）实证 |
 | `crate-structure-lock.test.mjs`（根） | 契约 crate 字面量形状 / 无 `include!` 逃逸 / compose.json WIT 路径存在 | 边界契约（结构） | 保留（已在上表登记） | 字面量形状是给 node 正则消费的构建契约，非运行时行为 |
+| `crate_boundary_lock.rs`（桌面 `src-tauri/tests/`） | 拆分产物清单全矩阵 / 组合根唯一装配点 / `system`·`server` 不反向依赖 `plugin` 域 | 边界契约（结构 + 模块方向） | 保留（Seam 3 已跑红一次：注入 `crate::plugin` 探针 ⇒ 红点名文件与行） | 拆 crate 清单跨目录、同 crate 模块可互引，均无编译期约束；全图只有宿主同时看得见六份清单 |
 
 **Phase 2 首批改造建议（误红风险最高，均桌面端——已随 issue #23 于 2026-10-24 全部落地，#12 样板推广执行）**：
 

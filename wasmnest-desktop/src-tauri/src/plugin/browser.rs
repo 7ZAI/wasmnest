@@ -178,6 +178,17 @@ pub async fn shutdown_browser_runtime() {
     }
 }
 
+/// 注册宿主退出时的浏览器 sidecar 回收钩子（装配层调用）。
+///
+/// 注册点住本域：`system::lifecycle` 只提供钩子注册 API，不反向依赖插件域；
+/// `bootstrap/run.rs` 是唯一装配者（依赖方向 bootstrap → {system, plugin}）。
+/// 优先级 12 = 早于插件停用，避免停用流程等待一个已失效的进程。
+pub fn register_shutdown_hook() {
+    crate::system::lifecycle::lifecycle_registry().on_shutdown("browser-runtime-reclaim", 12, || async {
+        shutdown_browser_runtime().await;
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

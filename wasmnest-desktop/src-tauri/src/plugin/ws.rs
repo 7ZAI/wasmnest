@@ -82,6 +82,16 @@ impl HostWsPorts {
     }
 }
 
+/// 端点帧出口工厂（装配期由本域登记到 server 端口面）。
+///
+/// server 只消费中立 trait `EndpointFrameSink`，不认识本域 `WsPorts` 类型；
+/// 出口按**当下的**总线现造（late-bound 总线要求出口与总线同源）。
+pub fn endpoint_frame_sink_factory() -> crate::server::ports_impl::FrameSinkFactory {
+    Arc::new(|bus| {
+        wasmnest_server_websocket::plugin_binding::endpoint_frame_sink(Arc::new(HostWsPorts::from_bus(Arc::clone(bus))))
+    })
+}
+
 impl WsPorts for HostWsPorts {
     fn check_permission(&self, plugin_id: &str, permission: &str, api: &str) -> bool {
         // 权限门留宿主（安全闸门——闸门不应可插拔）。复用 wasm-core 的
@@ -176,6 +186,9 @@ fn block_on_dispatcher(bus: &Arc<MessageBus>) -> Option<Arc<dyn wasmnest_wasm_co
 /// 原语就取端口，取不到直接 panic（fail-visible）。
 fn install(host: Arc<dyn HostPorts>) {
     let ctx = downcast_host::<WasmHostContext>(host.as_ref());
+    // 进程级端点帧出口工厂：server 组合根只消费中立 trait，不认识本域端口类型。
+    // 幂等（多实例装配保留第一份等价工厂）；登记时机早于任何插件激活与帧投递。
+    crate::server::ports_impl::set_frame_sink_factory(endpoint_frame_sink_factory());
     // 端口对象持一份引用（`ctx` 的向下转型借用仍在用 host，故不移动它）
     let ports: Arc<dyn WsPorts> = Arc::new(HostWsPorts::from_erased(Arc::clone(&host)));
     ctx.set_domain_ports(wasmnest_server_websocket::plugin_binding::PORTS_KEY, Arc::clone(&ports));

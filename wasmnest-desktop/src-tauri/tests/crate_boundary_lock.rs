@@ -55,7 +55,7 @@ use std::path::{Path, PathBuf};
 /// `wasmnest-wasm-core` 全部落**能力仓** `../wasmnest-lib/`（2026-10-07 迁 8 个能力域 +
 /// 2026-10-08 迁整核本体）。表只给名字时，锁必须假定同一个
 /// 父目录——那种假定正是「夹具落到第二个 target 落点」那类事故的配方。
-pub(crate) use wasmnest_wasm_core::crate_boundary_lock::SPLIT_CRATES;
+use wasmnest_wasm_core::crate_boundary_lock::SPLIT_CRATES;
 
 /// 拆分产物的 crate 名（登记表的投影）
 fn split_crate_names() -> Vec<&'static str> {
@@ -704,6 +704,33 @@ fn peer_ctx_fallback_assembly_carries_app_handle() {
 }
 
 // ==================== 判据自身的契约例（防匹配规则被改坏后假绿） ====================
+
+/// 宿主模块方向：`system` / `server` 不得反向依赖 `plugin` 域
+///
+/// 同 crate 模块可互引，编译期拦不住「基础设施调上层插件 adapter」的上行依赖；
+/// 这两处曾分别经关停钩子（`system/lifecycle` → `plugin/browser`）与端口装配
+/// （`server/ports_impl` → `plugin/ws`）反向伸手，2026-12-15 收敛为
+/// 「域自注册 / 装配层注入」。锁住方向，防止回流。
+#[test]
+fn system_and_server_do_not_reach_up_into_plugin_domain() {
+    let mut hits = Vec::new();
+    for rel in collect_host_src_files() {
+        if is_test_tree(&rel) || !(rel.starts_with("src/system/") || rel.starts_with("src/server/")) {
+            continue;
+        }
+        let src = read_file(&crate_root().join(&rel));
+        for (index, line) in src.lines().enumerate() {
+            if line.contains("crate::plugin") {
+                hits.push(format!("{rel}:{}: {}", index + 1, line.trim()));
+            }
+        }
+    }
+    assert!(
+        hits.is_empty(),
+        "system/server 不得反向依赖 plugin 域（依赖方向应为 bootstrap → {{system, server, plugin}}）：\n{:#?}",
+        hits
+    );
+}
 
 /// 清单解析：段内方括号不得截断；dev / build 段各自成段
 #[test]

@@ -1,9 +1,13 @@
-//! 桌面宿主 Tauri 命令层：系统 / 设置 / 终端背景 / 窗口 / 插件 / 服务租约等域
+//! 桌面宿主 Tauri 命令层：设置 / 终端背景 / 壳壁纸 / 工具 / 窗口 / 打开定位 /
+//! 更新 / 开发者日志 / 插件 / 界面租约 / 服务器控制 / 链路加密
 //!
-//! 2026-09-22 由 `commands/` 目录多文件合并为单一文件（session / pty_input /
-//! system / opener / settings / devices / dev_logs / plugin / server 九域）。
-//! 域之间用 `// ====================` 分隔注释分组，与 lib.rs `generate_handler!`
-//! 的注册顺序解耦——按域就近维护即可。
+//! 2026-09-22 由 `commands/` 目录多文件合并为单一文件；2026-12-15 在单文件内
+//! 重排域并抽出两个公共件（`config_path` / `image_picker`），文件粒度暂不拆。
+//! 域之间用 `// ====================` 分隔注释分组；命令注册面在
+//! `bootstrap/run.rs` 的 `generate_handler!`，与本文件物理顺序解耦——按域就近维护。
+
+mod config_path;
+mod image_picker;
 
 use crate::db::Database;
 use crate::server::supervisor::ServerSupervisor;
@@ -15,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::{Emitter, Manager, State};
-use tauri_plugin_dialog::DialogExt;
+
 use tracing_subscriber::filter::EnvFilter;
 use wasmnest_base::metrics::ServerMetrics;
 use wasmnest_base::status::ServerStatusInfo;
@@ -49,18 +53,12 @@ use crate::plugin::require_host_frontend;
 // 关窗守卫的 `RunningSessionInfo`（弹窗 payload）2026-09-25 迁至 `lib.rs` 守卫域
 // （它不是命令，命令面不再持有任何会话类型）。
 
-// ==================== 共享系统命令 ====================
-
 // ==================== 设置命令 ====================
 
 /// 获取应用设置
 #[tauri::command]
 pub async fn get_app_settings(app_handle: tauri::AppHandle) -> crate::Result<crate::system::config::AppConfig> {
-    let config_path = app_handle
-        .path()
-        .app_data_dir()
-        .map(|p| p.join("config.properties"))
-        .map_err(|e: tauri::Error| crate::AppError::Config(e.to_string()))?;
+    let config_path = config_path::config_path(&app_handle)?;
 
     crate::system::config::AppConfig::load(&config_path).map_err(|e| crate::AppError::Config(e.to_string()))
 }
@@ -80,11 +78,7 @@ pub async fn save_app_settings(
         &credential,
         "save_app_settings",
     )?;
-    let config_path = app_handle
-        .path()
-        .app_data_dir()
-        .map(|p| p.join("config.properties"))
-        .map_err(|e: tauri::Error| crate::AppError::Config(e.to_string()))?;
+    let config_path = config_path::config_path(&app_handle)?;
 
     // 同步 PowerManager 开关状态
     crate::system::power::power_manager().set_enabled(settings.network.prevent_sleep);
@@ -120,11 +114,7 @@ pub async fn save_log_settings(
         &credential,
         "save_log_settings",
     )?;
-    let config_path = app_handle
-        .path()
-        .app_data_dir()
-        .map(|p| p.join("config.properties"))
-        .map_err(|e: tauri::Error| crate::AppError::Config(e.to_string()))?;
+    let config_path = config_path::config_path(&app_handle)?;
     let mut config =
         crate::system::config::AppConfig::load(&config_path).map_err(|e| crate::AppError::Config(e.to_string()))?;
     config.log = log;
@@ -181,13 +171,12 @@ pub fn set_log_level(
 /// （保留现有背景）。移除背景走 [`clear_terminal_bg_image`]。
 #[tauri::command]
 pub async fn set_terminal_bg_image(app_handle: tauri::AppHandle) -> Result<Option<String>> {
-    let Some(source) = pick_terminal_bg_file(&app_handle).await? else {
+    let Some(source) =
+        image_picker::pick_image_file(&app_handle, TERMINAL_BG_EXTENSIONS, "set_terminal_bg_image").await?
+    else {
         return Ok(None);
     };
-    let data_dir = app_handle
-        .path()
-        .app_data_dir()
-        .map_err(|e: tauri::Error| crate::AppError::Config(e.to_string()))?;
+    let data_dir = config_path::app_data_dir(&app_handle)?;
 
     let source_str = source
         .to_str()
@@ -210,38 +199,10 @@ pub async fn set_terminal_bg_image(app_handle: tauri::AppHandle) -> Result<Optio
 /// 移除终端背景图片（前端只能清自己的背景槽位，不传路径）
 #[tauri::command]
 pub fn clear_terminal_bg_image(app_handle: tauri::AppHandle) -> Result<()> {
-    let data_dir = app_handle
-        .path()
-        .app_data_dir()
-        .map_err(|e: tauri::Error| crate::AppError::Config(e.to_string()))?;
+    let data_dir = config_path::app_data_dir(&app_handle)?;
     remove_terminal_bg_files(&data_dir)?;
     tracing::info!("终端背景图片已清理");
     Ok(())
-}
-
-/// 原生取图对话框（Rust 侧发起：前端不持有 fs 权限，也不传任意路径给命令）
-async fn pick_terminal_bg_file(app_handle: &tauri::AppHandle) -> Result<Option<PathBuf>> {
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    app_handle
-        .dialog()
-        .file()
-        .add_filter("Images", TERMINAL_BG_EXTENSIONS)
-        .pick_file(move |selection| {
-            if tx.send(selection).is_err() {
-                tracing::debug!("set_terminal_bg_image: receiver dropped before dialog completed");
-            }
-        });
-    match rx.await {
-        Ok(Some(file_path)) => file_path
-            .into_path()
-            .map(Some)
-            .map_err(|e| crate::AppError::InvalidInput(format!("背景图片路径转换失败: {e}"))),
-        // 用户取消（与失败可区分：None，不回错误）
-        Ok(None) => Ok(None),
-        Err(e) => Err(crate::AppError::Internal(format!(
-            "set_terminal_bg_image: dialog channel closed: {e}"
-        ))),
-    }
 }
 
 /// 删除 `app_data_dir` 下所有 `terminal_bg.<白名单扩展名>` 文件。
@@ -271,36 +232,13 @@ fn remove_terminal_bg_files(data_dir: &Path) -> Result<()> {
 /// 约束：绝对路径（相对路径可越界复制到应用数据目录）、扩展名在白名单内、
 /// 文件存在且大小不超过上限。返回 `(源路径, 小写扩展名)`。
 fn validate_terminal_bg_source(source: &str) -> Result<(std::path::PathBuf, String)> {
-    // 绝对路径校验，防止相对路径穿越
-    let src = std::path::Path::new(source);
-    if !src.is_absolute() {
-        return Err(crate::AppError::InvalidInput(format!(
-            "背景图片必须是绝对路径: {source}"
-        )));
-    }
-
-    // 校验扩展名，防止复制任意文件
-    let ext = src
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|e| e.to_ascii_lowercase())
-        .ok_or_else(|| crate::AppError::InvalidInput(format!("文件缺少扩展名，无法识别图片格式: {source}")))?;
-    if !TERMINAL_BG_EXTENSIONS.contains(&ext.as_str()) {
-        return Err(crate::AppError::InvalidInput(format!("不支持的图片格式: {ext}")));
-    }
-
-    // 限制文件大小，避免超大图片占用过多存储
-    let metadata =
-        std::fs::metadata(src).map_err(|e| crate::AppError::Config(format!("读取图片文件信息失败 {source}: {e}")))?;
-    if metadata.len() > TERMINAL_BG_MAX_BYTES {
-        return Err(crate::AppError::InvalidInput(format!(
-            "图片文件过大（{} 字节），上限 {} 字节",
-            metadata.len(),
-            TERMINAL_BG_MAX_BYTES
-        )));
-    }
-
-    Ok((src.to_path_buf(), ext))
+    image_picker::validate_image_source(
+        Path::new(source),
+        TERMINAL_BG_EXTENSIONS,
+        TERMINAL_BG_MAX_BYTES,
+        "图片",
+        crate::AppError::InvalidInput,
+    )
 }
 
 // ==================== 壳壁纸（自定义图片） ====================
@@ -324,13 +262,12 @@ const WALLPAPER_MAX_BYTES: u64 = 20 * 1024 * 1024;
 /// 选新图时清理旧的 custom-* 文件；清理失败只记日志，不回滚本次成功。
 #[tauri::command]
 pub async fn pick_custom_wallpaper(app_handle: tauri::AppHandle) -> Result<Option<String>> {
-    let Some(source) = pick_wallpaper_file(&app_handle).await? else {
+    let Some(source) =
+        image_picker::pick_image_file(&app_handle, WALLPAPER_EXTENSIONS, "pick_custom_wallpaper").await?
+    else {
         return Ok(None);
     };
-    let data_dir = app_handle
-        .path()
-        .app_data_dir()
-        .map_err(|e: tauri::Error| crate::AppError::Config(e.to_string()))?;
+    let data_dir = config_path::app_data_dir(&app_handle)?;
     store_custom_wallpaper(&data_dir, &source).map(Some)
 }
 
@@ -353,31 +290,6 @@ pub fn clear_custom_wallpaper(app_handle: tauri::AppHandle) -> Result<()> {
     }
     tracing::info!("自定义壁纸文件已清理: {removed} 个");
     Ok(())
-}
-
-/// 原生取图对话框（Rust 侧发起：前端不持有 fs 权限，也不传任意路径给命令）
-async fn pick_wallpaper_file(app_handle: &tauri::AppHandle) -> Result<Option<PathBuf>> {
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    app_handle
-        .dialog()
-        .file()
-        .add_filter("Images", WALLPAPER_EXTENSIONS)
-        .pick_file(move |selection| {
-            if tx.send(selection).is_err() {
-                tracing::debug!("pick_custom_wallpaper: receiver dropped before dialog completed");
-            }
-        });
-    match rx.await {
-        Ok(Some(file_path)) => file_path
-            .into_path()
-            .map(Some)
-            .map_err(|e| crate::AppError::InvalidInput(format!("自定义壁纸路径转换失败: {e}"))),
-        // 用户取消（与失败可区分：None，不回错误）
-        Ok(None) => Ok(None),
-        Err(e) => Err(crate::AppError::Internal(format!(
-            "pick_custom_wallpaper: dialog channel closed: {e}"
-        ))),
-    }
 }
 
 /// 校验源图并复制到壁纸目录；返回新文件名。
@@ -407,38 +319,17 @@ fn store_custom_wallpaper(data_dir: &Path, source: &Path) -> Result<String> {
 
 /// 校验壁纸来源（纯函数，可单测）：绝对路径、白名单扩展名、非空、大小上限。
 fn validate_wallpaper_source(source: &Path) -> Result<(PathBuf, String)> {
-    if !source.is_absolute() {
-        return Err(wallpaper_invalid(format!("壁纸必须是绝对路径: {}", source.display())));
-    }
-    let ext = source
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|e| e.to_ascii_lowercase())
-        .ok_or_else(|| wallpaper_invalid(format!("文件缺少扩展名，无法识别图片格式: {}", source.display())))?;
-    if !WALLPAPER_EXTENSIONS.contains(&ext.as_str()) {
-        return Err(wallpaper_invalid(format!("不支持的壁纸格式: {ext}")));
-    }
-
-    let metadata = std::fs::metadata(source)
-        .map_err(|e| wallpaper_invalid(format!("读取壁纸文件信息失败 {}: {e}", source.display())))?;
-    if !metadata.is_file() {
-        return Err(wallpaper_invalid(format!("壁纸来源不是文件: {}", source.display())));
-    }
-    if metadata.len() == 0 {
-        return Err(wallpaper_invalid(format!("壁纸文件为空: {}", source.display())));
-    }
-    if metadata.len() > WALLPAPER_MAX_BYTES {
-        return Err(wallpaper_invalid(format!(
-            "壁纸文件过大（{} 字节），上限 {} 字节",
-            metadata.len(),
-            WALLPAPER_MAX_BYTES
-        )));
-    }
-    Ok((source.to_path_buf(), ext))
+    image_picker::validate_image_source(
+        source,
+        WALLPAPER_EXTENSIONS,
+        WALLPAPER_MAX_BYTES,
+        "壁纸",
+        wallpaper_invalid,
+    )
 }
 
 /// 统一用户面错误码：文案在 `errors.shell.wallpaper.invalid`，技术详情只进日志。
-fn wallpaper_invalid(detail: impl Into<String>) -> crate::AppError {
+fn wallpaper_invalid(detail: String) -> crate::AppError {
     crate::AppError::user_facing_simple("shell.wallpaper.invalid", detail)
 }
 
@@ -872,9 +763,11 @@ pub fn report_frontend_log(logs: Vec<FrontendLogEntry>) {
 
 // ==================== 插件命令 ====================
 
-// 插件系统 Tauri 命令 — 重新导出宿主 plugin::api_bridge 中的所有命令
-
-pub use crate::plugin::api_bridge::*;
+// 插件系统命令定义在 `plugin/api_bridge.rs`，注册面直接写真实路径
+// （`bootstrap/run.rs`）。本文件只保留 app 前端白名单查询这一条宿主命令，
+// 不再做 glob / 逐个再导出——`#[tauri::command]` 生成的 `__cmd__*` 辅助项
+// 不会随 `pub use` 再导出，经 `commands::plugin_*` 注册会让 generate_handler!
+// 找不到宏辅助项（2026-12-15 实测）。
 
 /// app 前端 env.invoke 白名单（审计/DX 面，非安全边界）
 ///
@@ -900,8 +793,6 @@ pub const APP_FRONTEND_INVOKE_WHITELIST: &[&str] = &[
 pub fn plugin_frontend_invoke_whitelist() -> Vec<String> {
     APP_FRONTEND_INVOKE_WHITELIST.iter().map(|s| s.to_string()).collect()
 }
-
-// ==================== 服务器控制命令 ====================
 
 // ==================== 应用界面服务租约 ====================
 
@@ -996,11 +887,105 @@ pub async fn surface_close_lease(app_id: &str) -> Result<()> {
         .map_err(crate::AppError::Internal)
 }
 
+// ==================== 服务器控制命令 ====================
+
 /// 获取服务器状态信息
 #[tauri::command]
 pub async fn get_server_status() -> Result<ServerStatusInfo> {
     let supervisor = ServerSupervisor::global();
     Ok(supervisor.get_status_info().await)
+}
+
+/// 获取网络配置
+#[tauri::command]
+pub async fn get_server_network_config() -> Result<NetworkConfig> {
+    let config = AppConfig::global();
+    Ok(config.network.clone())
+}
+
+/// 获取服务器性能指标
+///
+/// 采集总开关（network.metrics_enabled）默认关闭，关闭时返回错误；
+/// 前端轮询静默忽略（metrics 保持空），页面显示占位符
+#[tauri::command]
+pub async fn get_server_metrics() -> Result<ServerMetrics> {
+    if !AppConfig::global().network.metrics_enabled {
+        return Err(crate::AppError::Config(
+            "服务器性能监控已关闭（network.metrics_enabled=false）".to_string(),
+        ));
+    }
+    let supervisor = ServerSupervisor::global();
+    Ok(supervisor.get_metrics().await)
+}
+
+/// 更新服务器端口配置（HTTP 面与 WS 面各自一个端口，必须不同）
+#[tauri::command]
+pub async fn update_server_port(app_handle: tauri::AppHandle, port: u16, ws_port: Option<u16>) -> Result<()> {
+    // 保存到配置文件
+    let config_path = config_path::config_path(&app_handle)?;
+
+    let mut config = AppConfig::load(&config_path)?;
+    // `ws_port` 缺省 = 保留配置文件里的现值（旧命令面只传 HTTP 端口，不得因此
+    // 把 WS 端口重置成默认值或与 HTTP 撞车）
+    let ws_port = ws_port.unwrap_or(config.network.ws_port);
+    if port == 0 || ws_port == 0 || port == ws_port {
+        return Err(crate::AppError::Config(format!(
+            "无效端口配置：HTTP 面 {port} / WS 面 {ws_port} 必须非零且互不相同"
+        )));
+    }
+    config.network.port = port;
+    config.network.ws_port = ws_port;
+    config.save(&config_path)?;
+
+    // 更新 supervisor 内存中的端口
+    let supervisor = ServerSupervisor::global();
+    supervisor.update_ports(port, ws_port).await?;
+
+    tracing::info!(port, ws_port, "Server ports updated");
+    Ok(())
+}
+
+/// 更新服务器网络配置（Actix Web + WebSocket 参数）
+///
+/// 仅更新配置文件，需重启服务器生效
+#[tauri::command]
+pub async fn update_server_network_config(app_handle: tauri::AppHandle, network_config: NetworkConfig) -> Result<()> {
+    let config_path = config_path::config_path(&app_handle)?;
+
+    let mut config = AppConfig::load(&config_path)?;
+    let port = network_config.port;
+    let ws_port = network_config.ws_port;
+    config.network = network_config;
+    config.save(&config_path)?;
+
+    // 只更新端口（启停由服务租约决定；network.auto_start 已退役、不再生效）
+    let supervisor = ServerSupervisor::global();
+    supervisor.update_ports(port, ws_port).await?;
+
+    tracing::info!("Server network config updated");
+    Ok(())
+}
+
+/// 重置服务器网络配置为默认值
+///
+/// 仅更新配置文件，需重启服务器生效
+#[tauri::command]
+pub async fn reset_server_network_config(app_handle: tauri::AppHandle) -> Result<NetworkConfig> {
+    let config_path = config_path::config_path(&app_handle)?;
+
+    let mut config = AppConfig::load(&config_path)?;
+    let default_config = NetworkConfig::default();
+    let port = default_config.port;
+    let ws_port = default_config.ws_port;
+    config.network = default_config.clone();
+    config.save(&config_path)?;
+
+    // 只更新端口（启停由服务租约决定；network.auto_start 已退役、不再生效）
+    let supervisor = ServerSupervisor::global();
+    supervisor.update_ports(port, ws_port).await?;
+
+    tracing::info!("Server network config reset to defaults");
+    Ok(default_config)
 }
 
 // ==================== 链路加密（按应用策略；宿主只执行与只读审计） ====================
@@ -1123,110 +1108,6 @@ pub async fn set_app_link_crypto_policy(
 pub async fn get_link_crypto_fingerprint(app_handle: tauri::AppHandle) -> Result<String> {
     // core 只接应用数据目录，AppHandle → 目录的解析留在宿主组合根薄壳
     crate::server::composition::link_crypto_identity_fingerprint(&app_handle)
-}
-
-/// 获取网络配置
-#[tauri::command]
-pub async fn get_server_network_config() -> Result<NetworkConfig> {
-    let config = AppConfig::global();
-    Ok(config.network.clone())
-}
-
-/// 获取服务器性能指标
-///
-/// 采集总开关（network.metrics_enabled）默认关闭，关闭时返回错误；
-/// 前端轮询静默忽略（metrics 保持空），页面显示占位符
-#[tauri::command]
-pub async fn get_server_metrics() -> Result<ServerMetrics> {
-    if !AppConfig::global().network.metrics_enabled {
-        return Err(crate::AppError::Config(
-            "服务器性能监控已关闭（network.metrics_enabled=false）".to_string(),
-        ));
-    }
-    let supervisor = ServerSupervisor::global();
-    Ok(supervisor.get_metrics().await)
-}
-
-/// 更新服务器端口配置（HTTP 面与 WS 面各自一个端口，必须不同）
-#[tauri::command]
-pub async fn update_server_port(app_handle: tauri::AppHandle, port: u16, ws_port: Option<u16>) -> Result<()> {
-    // 保存到配置文件
-    let config_path = app_handle
-        .path()
-        .app_data_dir()
-        .map_err(|e| crate::AppError::Config(format!("Failed to get app data dir: {}", e)))?
-        .join("config.properties");
-
-    let mut config = AppConfig::load(&config_path)?;
-    // `ws_port` 缺省 = 保留配置文件里的现值（旧命令面只传 HTTP 端口，不得因此
-    // 把 WS 端口重置成默认值或与 HTTP 撞车）
-    let ws_port = ws_port.unwrap_or(config.network.ws_port);
-    if port == 0 || ws_port == 0 || port == ws_port {
-        return Err(crate::AppError::Config(format!(
-            "无效端口配置：HTTP 面 {port} / WS 面 {ws_port} 必须非零且互不相同"
-        )));
-    }
-    config.network.port = port;
-    config.network.ws_port = ws_port;
-    config.save(&config_path)?;
-
-    // 更新 supervisor 内存中的端口
-    let supervisor = ServerSupervisor::global();
-    supervisor.update_ports(port, ws_port).await?;
-
-    tracing::info!(port, ws_port, "Server ports updated");
-    Ok(())
-}
-
-/// 更新服务器网络配置（Actix Web + WebSocket 参数）
-///
-/// 仅更新配置文件，需重启服务器生效
-#[tauri::command]
-pub async fn update_server_network_config(app_handle: tauri::AppHandle, network_config: NetworkConfig) -> Result<()> {
-    let config_path = app_handle
-        .path()
-        .app_data_dir()
-        .map_err(|e| crate::AppError::Config(format!("Failed to get app data dir: {}", e)))?
-        .join("config.properties");
-
-    let mut config = AppConfig::load(&config_path)?;
-    let port = network_config.port;
-    let ws_port = network_config.ws_port;
-    config.network = network_config;
-    config.save(&config_path)?;
-
-    // 只更新端口（启停由服务租约决定；network.auto_start 已退役、不再生效）
-    let supervisor = ServerSupervisor::global();
-    supervisor.update_ports(port, ws_port).await?;
-
-    tracing::info!("Server network config updated");
-    Ok(())
-}
-
-/// 重置服务器网络配置为默认值
-///
-/// 仅更新配置文件，需重启服务器生效
-#[tauri::command]
-pub async fn reset_server_network_config(app_handle: tauri::AppHandle) -> Result<NetworkConfig> {
-    let config_path = app_handle
-        .path()
-        .app_data_dir()
-        .map_err(|e| crate::AppError::Config(format!("Failed to get app data dir: {}", e)))?
-        .join("config.properties");
-
-    let mut config = AppConfig::load(&config_path)?;
-    let default_config = NetworkConfig::default();
-    let port = default_config.port;
-    let ws_port = default_config.ws_port;
-    config.network = default_config.clone();
-    config.save(&config_path)?;
-
-    // 只更新端口（启停由服务租约决定；network.auto_start 已退役、不再生效）
-    let supervisor = ServerSupervisor::global();
-    supervisor.update_ports(port, ws_port).await?;
-
-    tracing::info!("Server network config reset to defaults");
-    Ok(default_config)
 }
 
 // ==================== 测试 ====================

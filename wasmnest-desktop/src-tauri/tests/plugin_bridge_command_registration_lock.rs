@@ -2,9 +2,12 @@
 //!
 //! 命令桥已整面迁宿主 `src/plugin/api_bridge.rs`；本锁钉三件事：
 //!
-//! 1. **注册完备**：每个 `#[tauri::command]` 都必须出现在 `bootstrap/run.rs`
-//!    的 `generate_handler![…]`（经 `commands::` 重导出或显式路径）——漏注册
-//!    只在运行时回 "command not found"，编译器不校验；
+//! 1. **注册完备且归属显式**：每个 `#[tauri::command]` 都必须出现在
+//!    `bootstrap/run.rs` 的 `generate_handler![…]`，且以真实模块路径
+//!    `plugin::api_bridge::<name>` 注册。**不得经 `commands::<name>` 再导出**：
+//!    `pub use` 不会带出 `#[tauri::command]` 生成的 `__cmd__*` 辅助项（实测 2026-12-15
+//!    编译失败），且会让「定义在 api_bridge、注册在 commands」的归属不可见；
+//!    漏注册只在运行时回 "command not found"，编译器不校验；
 //! 2. **身份门先于副作用**：带 `credential` 的命令体必须调用核心唯一身份门
 //!    （`require_host_surface` / `authorize_plugin_call`）；授权管理命令还必须
 //!    经 `AuthPolicyStore::with_ledger` 读写（不持主库句柄）；
@@ -92,8 +95,8 @@ fn every_bridge_command_is_registered_in_the_invoke_handler() {
     );
     for (name, _, _) in &commands {
         assert!(
-            block.contains(&format!("::{name}")),
-            "命令 {name} 未注册到 generate_handler!（invoke 将返回 command not found）"
+            block.contains(&format!("plugin::api_bridge::{name}")),
+            "命令 {name} 必须在 generate_handler! 以真实模块路径 plugin::api_bridge::{name} 注册（不得经 commands 再导出）"
         );
     }
 }
@@ -145,11 +148,11 @@ fn auth_management_commands_use_core_ledger_not_raw_db() {
 }
 
 #[test]
-fn commands_rs_reexports_the_host_bridge() {
+fn commands_rs_does_not_reexport_the_host_bridge() {
     let commands = read("src/commands.rs");
     assert!(
-        commands.contains("pub use crate::plugin::api_bridge::*;"),
-        "commands.rs 必须重导出宿主 api_bridge（注册路径 commands::<name> 依赖它）"
+        !commands.contains("pub use crate::plugin::api_bridge::*;"),
+        "commands.rs 不得 glob 再导出 api_bridge：注册面必须直接写真实归属 plugin::api_bridge::<name>"
     );
 }
 

@@ -667,9 +667,11 @@ pub fn run() {
             bench_channel::bench_channel_stream_text,
             #[cfg(debug_assertions)]
             bench_channel::bench_channel_stream_raw,
-            // Plugin
-            commands::plugin_list_loaded,
-            commands::plugin_get_info,
+            // Plugin（命令定义在 plugin/api_bridge.rs；注册面直接写真实归属，
+            // 不经 commands 再导出——避免「注册在 commands、定义在 api_bridge」的
+            // 归属误导，也避免 glob 再导出的静默遮蔽）
+            plugin::api_bridge::plugin_list_loaded,
+            plugin::api_bridge::plugin_get_info,
             // 应用整包目录（壳装载独立构建的 app 前端，路径真源在宿主）
             plugin::assets::plugin_get_asset_dir,
             // 应用包内文本资源（SVG 图标内联，绕过 WebKitGTK 自定义协议不渲染 SVG 图片）
@@ -680,14 +682,14 @@ pub fn run() {
             // app 前端 env.invoke 白名单查询（真源 = commands.rs
             // APP_FRONTEND_INVOKE_WHITELIST，前端白名单代理启动时取用）
             commands::plugin_frontend_invoke_whitelist,
-            commands::plugin_preauthorize,
-            commands::plugin_activate,
-            commands::plugin_deactivate,
-            commands::plugin_approve,
-            commands::plugin_get_activated_state,
-            commands::plugin_frontend_loader_session,
-            commands::plugin_channel_token,
-            commands::plugin_install_from_file,
+            plugin::api_bridge::plugin_preauthorize,
+            plugin::api_bridge::plugin_activate,
+            plugin::api_bridge::plugin_deactivate,
+            plugin::api_bridge::plugin_approve,
+            plugin::api_bridge::plugin_get_activated_state,
+            plugin::api_bridge::plugin_frontend_loader_session,
+            plugin::api_bridge::plugin_channel_token,
+            plugin::api_bridge::plugin_install_from_file,
             // 卸载覆盖 api_bridge 裸臂：带 keepData 数据保留策略
             plugin::lifecycle::plugin_uninstall,
             // 应用更新链路（plugin_updates.rs：GitHub Release 检查 + 校验下载；
@@ -699,9 +701,9 @@ pub fn run() {
             // 按仓规「退役面收口 / 不留无消费者的 invoke 面」，命令实现与注册一并移除；
             // 选包能力仍由 `state.installApp()` 那条主链路提供（走原生对话框 + 安装命令）。
             // 插件自报面（#48）：身份门在命令体内（插件令牌只能标自己），
-            // 不用 api_bridge 的无凭证版本（后者仍被 glob 再导出，但不再注册）
+            // 不用 api_bridge 的无凭证版本
             plugin::lifecycle::plugin_mark_error,
-            commands::plugin_frontend_load_report,
+            plugin::api_bridge::plugin_frontend_load_report,
             // 生命周期偏好/状态（桌面补移动端同款缺失臂，语义逐字一致；编排层在
             // plugin/lifecycle.rs，与 api_bridge 的清单/启停/审批/卸载臂并存）
             // 壳主屏清单（注册表投影 + enabled/autostart 同位，一次 IPC 取齐）；
@@ -713,19 +715,19 @@ pub fn run() {
             plugin::lifecycle::plugin_set_autostart,
             plugin::lifecycle::plugin_is_running,
             plugin::lifecycle::plugin_is_activated,
-            commands::plugin_storage_get,
-            commands::plugin_storage_set,
-            commands::plugin_storage_delete,
+            plugin::api_bridge::plugin_storage_get,
+            plugin::api_bridge::plugin_storage_set,
+            plugin::api_bridge::plugin_storage_delete,
             // `plugin_terminal_send_input` 已注销：终端输入改走插件
             // 命令通道 `session.input`（宿主不再替插件导流输入）
-            commands::plugin_invoke,
-            commands::plugin_fs_auth_respond,
-            commands::plugin_network_auth_respond,
-            commands::plugin_network_auth_batch_respond,
-            commands::plugin_auth_overview,
-            commands::plugin_auth_set_strategy,
-            commands::plugin_auth_revoke,
-            commands::plugin_auth_remove_record,
+            plugin::api_bridge::plugin_invoke,
+            plugin::api_bridge::plugin_fs_auth_respond,
+            plugin::api_bridge::plugin_network_auth_respond,
+            plugin::api_bridge::plugin_network_auth_batch_respond,
+            plugin::api_bridge::plugin_auth_overview,
+            plugin::api_bridge::plugin_auth_set_strategy,
+            plugin::api_bridge::plugin_auth_revoke,
+            plugin::api_bridge::plugin_auth_remove_record,
             // Server（启停 / 重启 / 自启动命令已退役：服务由应用引用记账驱动，
             // 命令面不得创建无属主服务；保留只读与纯配置）
             commands::get_server_status,
@@ -969,6 +971,8 @@ fn assemble_plugin_host(assembly: HostAssembly) {
             // 初始化：钩子体直接取 `AppContext::global()`，装配前注册会在装配期退出时 panic。
             system::lifecycle::register_core_lifecycle_hooks();
             system::lifecycle::register_window_close_hooks();
+            // 浏览器 sidecar 回收钩子由插件域自注册（system 不反向依赖 plugin）
+            plugin::browser::register_shutdown_hook();
             register_main_window_close_guard(&app_handle);
 
             // 触发 Startup 钩子
