@@ -5,10 +5,10 @@
 //! `host_api/peer.rs`（原文件已删除；内核自此不点名本域、
 //! 端口装配只有本文件一条来源）。
 //!
-//! **与 pty / mdns 的差异（Cargo 边保留）**：内核仍消费该 crate 的**引擎面**——
-//! `host_api::context::PeerCtxProvider` 的 `PeerCtx` 类型。生命周期耦合已随
-//! 服务租约移除（内核不再调 `release_node_for`，改经通用服务租约释放），剩余
-//! 类型边摘除要先搬 `PeerCtxProvider`，属另一件事。
+//! **类型边已整面归宿主**：内核不再点名该 crate（`PeerCtx` 类型与 provider 槽
+//! 均已摘除），provider 由本宿主的 `plugin/peer_ctx.rs` 在启动装配时登记。
+//! 生命周期耦合已随服务租约移除（内核不再调 `release_node_for`，改经通用服务
+//! 租约释放）。
 //!
 //! 四件同处（与 pty / mdns 样板一致）：端口实现 / `install` 装配自报 / 白名单声明 +
 //! 强制引用行 / 装配器静态。
@@ -51,6 +51,7 @@ use wasmnest_wasm_core::host_api::context::WasmHostContext;
 // 该 crate 的 inventory 自报静态不进最终二进制（装载期 missing 方向点名）；漏白名单
 // ⇒ unlisted 方向点名。判据：白名单条目与强制引用行必须同处，漏一处即装载期点名。
 wasmnest_host_kit::expect_host_module!(wasmnest_server_peer_net::plugin_binding::MODULE_NAME);
+use crate::plugin::peer_ctx::CtxPeerCtx;
 use wasmnest_server_peer_net as _;
 
 /// 端口的宿主实现
@@ -85,11 +86,10 @@ impl PeerPorts for HostPeerPorts {
     fn peer_ctx(&self) -> Result<Arc<PeerCtx>, String> {
         // 引擎上下文的**装配动作**留宿主（宿主认识 AppHandle，能力域不认识），无头口径与文案由能力域定义
         let ctx = self.ctx();
-        let app = ctx.app_handle().ok_or_else(|| HEADLESS_UNAVAILABLE.to_string())?;
         let provider = ctx
             .peer_ctx_provider()
             .ok_or_else(|| HEADLESS_UNAVAILABLE.to_string())?;
-        Ok(provider(app))
+        Ok(provider())
     }
 
     fn block_on_any(&self, fut: BoxedBlocked) -> Box<dyn Any + Send> {
@@ -97,7 +97,7 @@ impl PeerPorts for HostPeerPorts {
         wasmnest_wasm_core::runtime_util::block_on_async(fut)
     }
 
-    fn service_registry(&self) -> Option<Arc<wasmnest_server_base::service::ServiceRegistry>> {
+    fn service_registry(&self) -> Option<Arc<wasmnest_base::service::ServiceRegistry>> {
         // 应用作用域服务租约：启动 / 停止节点按插件 id 记账。
         // 宿主上下文未注入（无头测试）或本 crate 未开 desktop 装配时为 None →
         // 能力域退化为直连引擎并落一次 warn。

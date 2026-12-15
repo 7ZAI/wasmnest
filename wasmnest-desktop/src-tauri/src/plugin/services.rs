@@ -23,8 +23,8 @@
 
 use std::sync::Arc;
 
-use wasmnest_server_base::service::ServiceRegistry;
-use wasmnest_server_base::service::TRANSPORT_SERVICE_KEY;
+use wasmnest_base::service::ServiceRegistry;
+use wasmnest_base::service::TRANSPORT_SERVICE_KEY;
 
 fn warn_no_lease_assembly(api: &str) {
     static WARNED: std::sync::Once = std::sync::Once::new();

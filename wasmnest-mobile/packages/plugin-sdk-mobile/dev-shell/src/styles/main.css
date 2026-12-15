@@ -1,6 +1,40 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+/* source(none)：v4 默认会从 cwd 自动探测源文件并扫描 src-tauri/target 等大目录（实测直接把
+   构建挂死），content 范围只认本目录的 @config。 */
+@import "tailwindcss" source(none);
+@config "../../tailwind.config.js";
+
+/* ==================== Tailwind v4 preflight 兼容层 ==================== */
+/*
+ * 下列 preflight 取值在 v4 变了（v3：默认边框 gray-200 / 占位符 gray-400 / 按钮
+ * cursor:pointer），升级后不显式恢复就会改观感：
+ * - 默认边框色：v4 不再给 `*` 设 gray-200，裸 `border` / `divide-*` 会取 currentColor；
+ * - 占位符色：v4 改为 currentColor 50% 混合；
+ * - 按钮指针：v4 移除了 `button { cursor: pointer }`。
+ *
+ * 放在 `@layer base` 并用 `html *` 提高特异性（0,0,1）：应用挂载包自带的 v4
+ * preflight 是同层、注入更晚的 `*`（0,0,0），本段稳压它；工具类（0,1,0）仍高于本段，
+ * 显式 `border-*` / `placeholder-*` / `cursor-*` 照常生效。
+ *
+ * 移动端不引这一层：移动应用不自带 Tailwind（由移动宿主统一编译），不存在外部 preflight。
+ */
+@layer base {
+  html *,
+  html *::before,
+  html *::after {
+    border-color: #e5e7eb; /* v3 borderColor.DEFAULT（gray-200） */
+  }
+  html ::placeholder {
+    color: #9ca3af; /* v3 colors.gray.400 */
+  }
+  html button,
+  html [role='button'] {
+    cursor: pointer;
+  }
+  html :disabled {
+    cursor: default;
+  }
+}
+
 
 :root {
   /* 手机框最大高度：844px 真机尺寸，视口矮时收窄保证整体可见（底部导航不被裁切） */

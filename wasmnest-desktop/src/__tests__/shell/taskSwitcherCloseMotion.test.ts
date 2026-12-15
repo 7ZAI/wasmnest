@@ -163,7 +163,7 @@ describe('CM-3 渐隐期间占位（布局不在卡还看得见时塌陷）', ()
   })
 })
 
-describe('CM-4 全部关闭：依次向上飞出', () => {
+describe('CM-4 全部关闭：整组错峰', () => {
   it('should_staggerEveryCard_when_closeAllTapped', async () => {
     const pending = deferred<void>()
     shellState.stopAllCards = vi.fn(() => pending.promise)
@@ -174,31 +174,10 @@ describe('CM-4 全部关闭：依次向上飞出', () => {
     expect(closingCards(), '整组一起进入关闭态').toHaveLength(2)
     expect(document.body.querySelector('.ts-cards')!.classList.contains('is-clearing')).toBe(true)
     expect(cards()[0]!.style.transitionDelay, '第一张不延迟').toBe('0ms')
-    expect(cards()[1]!.style.transitionDelay, '第二张按序 +45ms').toBe('45ms')
+    expect(cards()[1]!.style.transitionDelay, '第二张按序 +22ms').toBe('22ms')
 
     pending.resolve()
     await flushPromises()
-  })
-
-  it('should_keepClearingClass_untilLastGhostLeaves', async () => {
-    // 数据层完成（逐张摘卡）后动画仍在飞：is-clearing 提前撤销会让卡片飞出
-    // 一半又切回单关的向下渐隐规则（2026-12-06 实机动效中断的回归锁）。
-    shellState.stopAllCards = vi.fn(async () => {
-      shellState.cards.value = []
-    })
-
-    document.body.querySelector<HTMLButtonElement>('.shell-mini.danger')!.click()
-    await flushPromises()
-    await nextTick()
-
-    const band = document.body.querySelector<HTMLElement>('.ts-cards')!
-    expect(cards(), '数据层已离场，幽灵继续占位').toHaveLength(2)
-    expect(band.classList.contains('is-clearing'), '飞出动画窗口内保持整组规则').toBe(true)
-
-    await wait(400)
-    await nextTick()
-    expect(cards(), '最后一个幽灵离场后才落位').toHaveLength(0)
-    expect(band.classList.contains('is-clearing'), '动画结束后复位整组标记').toBe(false)
   })
 })
 
@@ -216,24 +195,9 @@ describe('CM-5/CM-6 动效边界', () => {
     expect(block, '只动合成层属性').not.toMatch(/\b(width|height|margin|padding|top|left):/)
   })
 
-  it('should_flyCardsUpward_withAcceleratingCurve_when_clearingAll', () => {
-    const start = source.indexOf('.ts-cards.is-clearing .ts-card.is-closing {')
-    expect(start, '全关必须有独立的飞出规则').toBeGreaterThan(-1)
-    const block = source.slice(start, source.indexOf('}', start))
-    expect(block, '向上飞出（负 Y）').toContain('translate3d(0, -120%, 0)')
-    expect(block, '飞出时轻微收束').toContain('scale(0.92)')
-    expect(block, '退出用强减速曲线，不用 ease-in').toContain('var(--motion-ease)')
-    expect(block, 'ease-in 会拖慢用户最该看到的前半段').not.toContain('var(--motion-ease-in)')
-    expect(block, '旧版「向下 12px」不得回来').not.toContain('translateY(12px)')
-    expect(block, '动画只走合成层属性').not.toMatch(/\b(width|height|margin|padding|top|left):/)
-  })
-
   it('should_shipReducedMotionBranch_when_motionAdded', () => {
     const reduce = source.slice(source.lastIndexOf('@media (prefers-reduced-motion: reduce)'))
     expect(reduce).toContain('.ts-card.is-closing')
-    expect(reduce, '全关飞出必须同样被 reduced-motion 压平').toContain(
-      '.ts-cards.is-clearing .ts-card.is-closing',
-    )
     expect(reduce, '减弱动态不等交错延迟').toContain('transition-delay: 0ms !important')
     expect(reduce).toContain('.ts-empty')
   })
@@ -245,14 +209,32 @@ describe('CM-5/CM-6 动效边界', () => {
     const cardBlock = source.slice(cardStart, source.indexOf('}', cardStart))
     expect(cardBlock, '卡片自身不做入场动画').not.toContain('animation:')
 
-    const leaveStart = source.indexOf('.ts-fade-leave-active {')
+    const leaveStart = source.indexOf('.ts-root.is-leaving .ts-inner {')
+    expect(leaveStart, '层的离场状态类必须在场（进出场由 entering / leaving 驱动）').toBeGreaterThan(-1)
     const leaveBlock = source.slice(leaveStart, source.indexOf('}', leaveStart))
     expect(leaveBlock, '离场不再驱动卡片 transform / opacity').not.toContain('.ts-card')
+    // 淡入淡出不得挂在根上：根的 opacity < 1 会让它变成 backdrop root，虚化底的模糊失效
+    const rootStart = source.indexOf('.ts-root {')
+    const rootBlock = source.slice(rootStart, source.indexOf('}', rootStart))
+    expect(rootBlock, '根不做 opacity 过渡（否则 backdrop-filter 在过渡期间拍不到背后内容）').not.toMatch(
+      /transition|will-change|opacity/,
+    )
     expect(source, '旧版离场卡片规则不得回来').not.toContain('.ts-fade-leave-active .ts-card')
 
     // 悬停不做平移：窗口失焦 / 回焦时 hover 重算会让卡片上下抖一次。
     const hoverStart = source.indexOf('.ts-card:hover {')
     const hoverBlock = source.slice(hoverStart, source.indexOf('}', hoverStart))
     expect(hoverBlock).not.toContain('transform')
+  })
+
+  it('should_driveLayerFadeFromScript_when_openingOrClosing', () => {
+    // 回归（2026-12-13 实机录屏）：WebKitGTK 在合成器驱动的 opacity 动画结束那一帧
+    // 会回放动画第一帧（淡入结束后闪一帧半透明、淡出结束后卡片又闪一帧）。层的淡入
+    // 淡出因此由 `layerFade` 逐帧写 opacity，CSS 里不得再挂 opacity 过渡。
+    const dimStart = source.indexOf('.ts-dim {')
+    const dimBlock = source.slice(dimStart, source.indexOf('}', dimStart))
+    expect(dimBlock, '压暗层不挂过渡').not.toContain('transition')
+    expect(source, '内容层不挂过渡').not.toMatch(/\.ts-inner\s*\{[^}]*transition/)
+    expect(source, '淡入淡出由 layerFade 逐帧写').toContain("from '../mount/layerFade'")
   })
 })

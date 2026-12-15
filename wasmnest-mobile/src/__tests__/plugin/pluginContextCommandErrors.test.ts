@@ -5,7 +5,7 @@
  * （内部 `pluginCommandError` + 落盘包装）。
  *
  * 背景（2026-11-12 真机缺陷）：宿主 AppError 经 Tauri IPC 以信封对象
- * `{code, request_id, params?}` reject（真源 `wasmnest-server-base::error::AppError::Serialize`，
+ * `{code, request_id, params?}` reject（真源 `wasmnest-base::error::AppError::Serialize`，
  * 不含 message / 错误原文）。此前桥把信封拼成
  * `Command not found: <cmd> (host.internal, request_id=…)` 抛出，插件侧再把它
  * 当前缀化 i18n key 查表 → toast 直接显示 `com.wasmnest.<plugin>.Command not found: …`。

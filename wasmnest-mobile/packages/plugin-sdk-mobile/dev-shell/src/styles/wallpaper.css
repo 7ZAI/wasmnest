@@ -1,5 +1,5 @@
 /* ============================================================================
-   主屏壁纸样式（唯一真源）
+   宿主壁纸样式（唯一真源）
    ----------------------------------------------------------------------------
    渐变全部由 color-mix() 从既有 --mobile-* 语义 token 派生（零新 hex），
    双主题与主色色板自动适配：default 色板下 accent 是象牙白/近黑，壁纸呈现
@@ -7,20 +7,30 @@
    遮罩强度 --wall-dim（0–70，%）由壳偏好提供，用页面底色压住壁纸护文字对比度。
 
    消费者（共用同一份档位与遮罩逻辑，禁止在别处另写一份渐变）：
-   · 壳主屏背景层：shell-wall + shell-wallpaper
+   · 壳根背景层：shell-wall + shell-wallpaper（ShellHost；宿主所有屏共用）
    · 壳设置页壁纸预览：shell-wall-swatch（2026-10-15 起已随背景区块迁往外观设置页）
    · 外观设置页壁纸选择器：wallpaper-picker / wallpaper-swatch（旧路由 /mobile/settings/appearance）
    ============================================================================ */
 
 .shell-wall {
   --wall-active: none;
+  --wall-glow: none;
 }
+/* 每档壁纸 = 一条纵向色阶（--wall-active）+ 一枚顶部柔光（--wall-glow）。
+   色阶刻意收在「比底色亮一档」而不落回纯底色：落回纯底色会让屏幕下半部变成
+   一整块死黑，空白读起来像没做完；有末档余韵，空白才读作留白。柔光给出一处
+   明确的光源方向，避免渐变均质发闷。 */
 .shell-wall.wall-aurora {
   --wall-active: linear-gradient(
     160deg,
     color-mix(in srgb, var(--mobile-accent) 26%, var(--mobile-bg-primary)) 0%,
     color-mix(in srgb, var(--mobile-success) 16%, var(--mobile-bg-primary)) 58%,
-    var(--mobile-bg-primary) 100%
+    color-mix(in srgb, var(--mobile-accent) 5%, var(--mobile-bg-primary)) 100%
+  );
+  --wall-glow: radial-gradient(
+    120% 62% at 18% 0%,
+    color-mix(in srgb, var(--mobile-accent) 13%, transparent) 0%,
+    transparent 72%
   );
 }
 .shell-wall.wall-dune {
@@ -28,7 +38,12 @@
     160deg,
     color-mix(in srgb, var(--mobile-warning) 24%, var(--mobile-bg-primary)) 0%,
     color-mix(in srgb, var(--mobile-accent) 12%, var(--mobile-bg-primary)) 55%,
-    var(--mobile-bg-primary) 100%
+    color-mix(in srgb, var(--mobile-warning) 7%, var(--mobile-bg-primary)) 100%
+  );
+  --wall-glow: radial-gradient(
+    115% 58% at 78% 4%,
+    color-mix(in srgb, var(--mobile-warning) 14%, transparent) 0%,
+    transparent 70%
   );
 }
 .shell-wall.wall-reef {
@@ -36,17 +51,27 @@
     160deg,
     color-mix(in srgb, var(--mobile-accent-secondary) 90%, var(--mobile-bg-primary)) 0%,
     color-mix(in srgb, var(--mobile-success) 10%, var(--mobile-bg-primary)) 62%,
-    var(--mobile-bg-primary) 100%
+    color-mix(in srgb, var(--mobile-success) 6%, var(--mobile-bg-primary)) 100%
+  );
+  --wall-glow: radial-gradient(
+    125% 66% at 50% -6%,
+    color-mix(in srgb, var(--mobile-accent-secondary) 16%, transparent) 0%,
+    transparent 74%
   );
 }
 
-/* 壁纸层：绝对定位铺满主屏根容器（不随内容滚动），遮罩由 ::after 叠加 */
+/* 壁纸层：绝对定位铺满壳根的 padding box（不随内容滚动），遮罩由 ::after 叠加。
+   两层叠放——柔光在上、色阶在下，均 cover 居中。
+   负层序（壳根 isolate）：落在壳根底色之上、状态条与屏幕内容之下，
+   所有宿主屏共享同一张壁纸；顶部安全区 padding 也在壳根上，
+   因此壁纸盖过 Android 状态栏带，而内容仍从安全区之下开始。 */
 .shell-wallpaper {
   position: absolute;
   inset: 0;
-  background-image: var(--wall-active, none);
-  background-size: cover;
-  background-position: center;
+  z-index: -1;
+  background-image: var(--wall-glow, none), var(--wall-active, none);
+  background-size: cover, cover;
+  background-position: center, center;
   pointer-events: none;
 }
 .shell-wallpaper::after {
@@ -63,9 +88,9 @@
    色块上——预览即所得。 */
 .shell-wall-swatch {
   position: relative;
-  background-image: var(--wall-active, none);
-  background-size: cover;
-  background-position: center;
+  background-image: var(--wall-glow, none), var(--wall-active, none);
+  background-size: cover, cover;
+  background-position: center, center;
   box-shadow: var(--mobile-card-shadow);
 }
 .shell-wall-swatch::after {
@@ -89,6 +114,7 @@
   padding: 0 16px 12px;
 }
 .wallpaper-picker-btn {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -99,14 +125,31 @@
   border: 1px solid var(--mobile-border);
   background: var(--mobile-bg-card);
   color: var(--mobile-text-primary);
-  transition: border-color 0.2s ease, background-color 0.2s ease, opacity 0.2s ease;
+  transition: border-color 0.2s ease, background-color 0.2s ease, opacity 0.2s ease, box-shadow 0.2s ease;
 }
 .wallpaper-picker-btn:active {
   opacity: 0.75;
 }
+/* 选中 = 色调洗染 + 投影浮起 + 右上角勾标：不用 accent 描边（默认浅色档
+   accent 近黑，描边选中即「黑边框」，2026-10-31 起全宿主禁用） */
 .wallpaper-picker-btn.active {
-  border-color: var(--mobile-accent);
+  border-color: transparent;
   background: var(--mobile-accent-muted);
+  box-shadow: var(--mobile-card-shadow);
+}
+.wallpaper-picker-check {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--mobile-accent);
+  color: var(--mobile-text-on-accent);
+  box-shadow: 0 0 0 2px var(--mobile-bg-card);
 }
 .wallpaper-swatch {
   flex-shrink: 0;

@@ -66,7 +66,7 @@ pub mod message_bus {
 pub use wasmnest_wasm_core::manager::validation;
 
 /// WASM 运行时与 16 域 host 原语（Engine/Store/组件绑定/host_impl）
-pub use wasmnest_wasm_core::manager::runtime as wasm_runtime;
+pub use wasmnest_wasm_core::runtime as wasm_runtime;
 
 // `wasm_host` 垫片已删除：它只 re-export 内核
 // `host_api::sql_guard`（单条 `column_to_json`），而该垫片两侧均无消费者——域实现

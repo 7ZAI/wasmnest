@@ -40,7 +40,7 @@ mod tests {
                 .filter(|i| i.starts_with("wasmnest:browser@"))
                 .copied()
                 .collect::<Vec<_>>(),
-            vec!["wasmnest:browser@0.0.1/host-browser"],
+            vec!["wasmnest:browser@0.0.2/host-browser"],
         );
         assert!(super::super::MODULE_PERMISSIONS.contains(&"network:browser"));
     }

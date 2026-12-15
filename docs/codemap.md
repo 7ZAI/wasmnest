@@ -83,7 +83,7 @@ wasmnest-mobile/src-tauri/resources/plugins/mobile/<id>/     { 同上 }
 | --- | --- |
 | `main.ts` | 宿主入口（壳装配 / 路由 / i18n / 权限配置） |
 | `router/index.ts` | 路由真源之一：`/` 主屏、`/sys/:pageId` 系统页（`:sub` 子路由 = 同卡二级页，如 `/sys/settings/appearance` 外观）、各 app 路由（指向 `AppMountSlot`）、未匹配显性 not-found |
-| `shell/` | 宿主壳：`ShellHost.vue` 根组件；`mount/`（`AppMountSlot.vue` + `useAppMount.ts` = 挂载槽 + 装载机制，`appSurfaceRegistry.ts` = 表面实例记账（attach / detach / dispose / 多任务卡 preview 态，表面保活），`AppSurfaceTile.vue` = 多任务卡内的真实实例容器（实例搬运 / 等比缩放 / 回退品牌卡））；`sys/`（系统页）；`settings/`；`auth/`；`extensions/`（壳扩展点注册表：状态栏项 / 设置项 / 主题，只注册排序、不解释业务语义） |
+| `shell/` | 宿主壳：`ShellHost.vue` 根组件；`mount/`（`AppMountSlot.vue` + `useAppMount.ts` = 挂载槽 + 装载机制，`appSurfaceRegistry.ts` = 表面实例记账（attach / detach / dispose / 多任务卡 preview 态 / 飞行态，表面保活），`appSurfaceFlight.ts` = 槽 ↔ 多任务卡的缩放飞行（逐帧写 `transform`、不挂 CSS 过渡 + 落地交接），`layerFade.ts` = 多任务层逐帧 `opacity` 淡入淡出（同样不挂 CSS 过渡），`motion.ts` = 壳动效 token / cubic-bezier 缓动 / 动效开关，`AppSurfaceTile.vue` = 多任务卡内的真实实例容器（实例搬运 / 等比缩放 / 回退品牌卡））；`sys/`（系统页）；`settings/`；`auth/`；`extensions/`（壳扩展点注册表：状态栏项 / 设置项 / 主题，只注册排序、不解释业务语义） |
 | `shell/composables/useShellApps.ts` | **应用路由真源**：`SURFACE_ROUTES`（新增桌面应用必须同步，见 §6） |
 | `shell/composables/shortcutsModel.ts` · `useShellShortcuts.ts` | 壳快捷键（ADR 0060）：纯模型（动作表 / `e.code` 组合键规范化 / 标准策略校验 / 应用卡轮换）+ capture 抢占装配与动作执行；配置页 `sys/SysShortcutsView.vue`（`/sys/settings/shortcuts`，存储 = `ShellUiPrefs.shortcuts` 壳偏好轨） |
 | `shell/types.ts` · `state.ts` / `useShellState.ts` | 壳状态面（宿主零业务状态：首次打开创建、切走只藏、停用 / 卸载才销毁） |
@@ -97,7 +97,9 @@ wasmnest-mobile/src-tauri/resources/plugins/mobile/<id>/     { 同上 }
 | 路径 | 职责（头注释为准） |
 | --- | --- |
 | `lib.rs` | crate 入口：模块声明、整核抽出垫片、bench_channel（`#[cfg(debug_assertions)]`）、PluginDevWatcher（emit `plugin:dev-reload`） |
-| `commands.rs` · `system.rs` · `server.rs` | 宿主命令面 / 系统面（配置 / 日志）/ 服务器（peer 网络命令） |
+| `browser_runtime.rs` + `browser_runtime/` | 桌面浏览器运行时（组件分发 / sidecar 生命周期 / CDP 渲染）；子模块 `component_store`（锁 / 下载 / 解包）、`sidecar`（进程生命周期）、`cdp`（协议客户端） |
+| `commands.rs` + `commands/` | 宿主命令面（按域分组；`config_path` / `image_picker` 公共件）；插件命令定义在 `plugin/api_bridge.rs`，注册面直接写真实路径 |
+| `system.rs` · `server.rs` | 系统面（配置 / 日志）/ 服务器（peer 网络命令）；`system/` 与 `server/` 不得反向依赖 `plugin/`（`crate_boundary_lock` 钉住方向） |
 | `plugin.rs` | 宿主侧插件能力面总入口（各域实现汇入 Linker，AbiPolicy 注入） |
 | `plugin/*.rs` | ★ **插件域接线解密入口**：每域一个文件（api_call / app / assets / auth / bindings / connection / crypto / fs / guest_events / host_facts / http / install_picker / lifecycle / mdns / notify / peer / platform / platform_picker / process / pty / task / timer / ws）。**端口 adapter + 白名单条目同处，先读文件头注释** |
 | `assets.rs` | `plugin_get_asset_dir`（启动装配解析的唯一 plugins_dir，含 dev 回退） |
@@ -178,7 +180,7 @@ wasmnest-mobile/src-tauri/resources/plugins/mobile/<id>/     { 同上 }
 
 - 能力仓是**全部内部依赖 crate 的唯一真源**：平台宿主 Cargo path 写死 `../../../wasmnest-lib/<crate>`，不复制、不镜像、不挂 submodule。
 - 能力仓改动一律去 `../wasmnest-lib` 提交、打 tag（`lib-vX.Y.Z`），平台只更新 `release-manifest.json` 的 `repos.lib.tag`（完整流程见 docs/git.md §1 与 docs/contracts.md §3）。
-- 常用真源落点：`wasmnest-wasm-core/wit/core.wit`、能力域 `wit/<domain>.wit`（pty / http / ws 等）、`wasmnest-contract/src/lib.rs`、`wasmnest-server-base/src/constants.rs`（`PLUGIN_DEV_RELOAD = "plugin:dev-reload"` 等事件名）、`wasmnest-server-base` 的 `error.rs`（ADR 0030 错误信封）。
+- 常用真源落点：`wasmnest-wasm-core/wit/core.wit`、能力域 `wit/<domain>.wit`（pty / http / ws 等）、`wasmnest-contract/src/lib.rs`、`wasmnest-base/src/constants.rs`（`PLUGIN_DEV_RELOAD = "plugin:dev-reload"` 等事件名）、`wasmnest-base` 的 `error.rs`（ADR 0030 错误信封）。
 - `WASMNEST_LIB_ROOT` 可覆盖默认兄弟目录；node 侧唯一 resolver = `scripts/lib-paths.mjs`，测试仓 = `tests/common/repo_paths.rs::lib_root()`。
 
 ## 6. 任务路由：改 X 先读 Y
@@ -191,7 +193,7 @@ wasmnest-mobile/src-tauri/resources/plugins/mobile/<id>/     { 同上 }
 | 改桌面快捷键 | `src/shell/composables/shortcutsModel.ts`（动作表 / 规范化 / 校验，纯函数）+ `useShellShortcuts.ts`（capture 抢占装配，ADR 0060）+ `sys/SysShortcutsView.vue`（配置页）+ `shell/ShellHost.vue`（装配点）；动键盘让位语义先读 ADR 0060 与 `useHomeSearch` 让位判据；跑桌面 `test:run`（含 `shortcutsModel` / `useShellShortcuts` / `i18nDriftLock`） |
 | 改桌面悬浮导航 | `src/shell/components/ShellFloatingNav.vue`（返回 / 回主屏 / 多任务胶囊，与移动端 ShellFloatingNav 同构；返回的可用判据与动作 = `useShellState` 的 `canGoBack` / `goBack`，与工具栏同一份）+ `ShellHost.vue`（装配点：bareWindow 不渲染、`floatNavBottomReserve` 让位状态栏）+ `src/shell/styles/shell.css` 的 `.shell-floatnav` 段（Liquid Glass 材质与三层降级）+ `useShellSettings` 的 `floatingNav` / `floatingNavPos` 偏好；改动后必须同步 dev-shell 的 `src/styles/shell.css` 副本（visualParity 锁）；跑桌面 `test:run`（含 `shellFloatingNav` / `useShellSettingsFloatingNav`） |
 | 改桌面设置页 / 状态栏 / 主题 | `src/shell/extensions/**`（注册表契约）+ `src/shell/components/ShellStatusBar.vue` + `src/shell/settings/Settings{Theme,Extensions}Section.vue` + `src/shell/sys/SysSettingsView.vue`（**关于固定最后**；样式调整项在外观二级页 `SysAppearanceView.vue`）+ `src/styles/theme-presets.css`（内置主题 token 与结构规则）；机制口径见 docs/frontend.md §6 与 ADR 0059；跑桌面 `test:run`（含 `settingsOrderLock` / `shellExtensions` / `themePresetCoverage` / `shellStatusBar`） |
-| 改多任务卡片（真实实例 / 卡片尺寸） | `wasmnest-desktop/src/shell/components/ShellTaskSwitcher.vue` + `src/shell/mount/{AppSurfaceTile.vue,appSurfaceRegistry.ts,useAppMount.ts}`（`attachPreview` / `fitPreview` / `detachPreview` = 实例搬运与缩放（contain 等比缩小到整幅可见；2026-11-04 取代 cover 裁切；2026-11-06 起 `attachPreview` / `fitPreview` 可传显式盒子尺寸 `PreviewBoxSize`，由 `recentsThumbSize` 解算、首帧即准）；`returnAppSurfaceToSlot` = 普通收起送回挂载槽）+ `src/shell/composables/recentsLayout.ts`（卡片尺寸 = 高度优先（行高 × 0.94 夹 `[300, 620]`）+ 卡宽 = 缩略区宽（由卡高按应用区比例反解）+ 描边；横向放不下按列宽等比收窄。2026-11-07 撤除外框收缩系数：它让缩略区比例变 `0.88 × aspect`、contain 必然留边，与「铺满」互斥；`RecentsCardMetrics` / `recentsThumbSize`）；卡片 = 保活实例本身（2026-10-30 起不再有应用自绘预览面）；应用侧内容裁决在 `../wasmnest-apps`；跑桌面 `test:run` + 真实 `tauri:dev` 目验（多实例实时渲染成本） |
+| 改多任务卡片（真实实例 / 卡片尺寸） | `wasmnest-desktop/src/shell/components/ShellTaskSwitcher.vue` + `src/shell/mount/{AppSurfaceTile.vue,appSurfaceRegistry.ts,appSurfaceFlight.ts,useAppMount.ts}`（`attachPreview` / `fitPreview` / `detachPreview` = 实例搬运与缩放（contain 等比缩小到整幅可见；2026-11-04 取代 cover 裁切；2026-11-06 起 `attachPreview` / `fitPreview` 可传显式盒子尺寸 `PreviewBoxSize`，由 `recentsThumbSize` 解算、首帧即准）；`returnAppSurfaceToSlot` = 普通收起送回挂载槽；**2026-12-13 槽 ↔ 卡改缩放飞行**（`flyAppSurfaceToPreview` / `flyAppSurfaceToSlot` / `whenAppSurfaceLanded`）：前台实例入场时飞进自己的卡、收起 / 切换时该回槽的实例飞回槽，层的进出场由 `entering` / `leaving` 驱动并在淡出期间保持卡片挂载（`<Transition>` 会在离场开始时就卸载卡片组件、实例被提前摘走）；**飞行与层淡入淡出逐帧写 `transform` / `opacity`、不挂 CSS 过渡 / 动画**（WebKitGTK 2.54 合成器动画结束帧回放：CSS transition / WAAPI / @keyframes 均复现，逐帧写 0/3），层淡入淡出见 `mount/layerFade.ts`、时长 / 曲线见 `mount/motion.ts`）+ `src/shell/composables/recentsLayout.ts`（卡片尺寸 = 高度优先（行高 × 0.94 夹 `[300, 620]`）+ 卡宽 = 缩略区宽（由卡高按应用区比例反解）+ 描边；横向放不下按列宽等比收窄。2026-11-07 撤除外框收缩系数：它让缩略区比例变 `0.88 × aspect`、contain 必然留边，与「铺满」互斥；`RecentsCardMetrics` / `recentsThumbSize`）；卡片 = 保活实例本身（2026-10-30 起不再有应用自绘预览面）；应用侧内容裁决在 `../wasmnest-apps`；跑桌面 `test:run` + 真实 `tauri:dev` 目验（多实例实时渲染成本） |
 | 改移动宿主壳 / 运行面 / 注册表 / 多任务卡 / 快捷卡片 | `wasmnest-mobile/src/shell/registry.ts`（职责边界：只注册不决策）+ `surfaceAppRegistry.ts`（每应用独立 Vue 应用；`attach` / `detach` / `attachPreview` / `fitPreview` / `detachPreview` / `dispose`）+ `surfaceRuntime.ts`（注册表单例 + 对账 + 卡片搬运包装）+ `surfaceIntent.ts`（快捷卡片 → 运行面的入口意图通道：按 appId 排队 / 订阅补投 / 停用清空）+ `components/screens/ShellSwitcherScreen.vue` / `components/ShellSurfaceTile.vue`（运行中卡展示真实实例，未运行卡回退图标 + 元信息）+ 快捷卡片面 `slotCards.ts`（展示上限）+ `composables/useSlotCarousel.ts`（自动轮播）+ SDK `src/ui/QuickCard.vue`（公共外观）+ 移动 SDK `src/types.ts`（`UIRegistry`）+ 悬浮导航（App 根装配，`components/ShellFloatingNav.vue`；返回键与系统返回同源：壳内 `composables/useShellSystemBack.ts` 的 `useShellBackAction`，壳外整页路由 `router/standaloneBack.ts`；壳内屏栈见 `composables/useShellNavigation.ts`）+ docs/architecture.md §2；优先移动 SDK dev-shell 预览，真机 `tauri:android:dev` 验证 |
 | 改前端动效 / 过渡 / 手势反馈 | `docs/frontend.md` §4.3（7 个动效 skill 的分工与本仓硬边界：无动效运行时依赖 / 单文件产物 / 禁止常驻动画 / 必须 reduced-motion / detach 不卸载）+ 现有取值真源与锁：桌面 `src/utils/pageTransition.ts` + `src/style.css` 的 `.page-*` / `.page-swap` 段 + `src/__tests__/style/pageTransition.test.ts`（时长 token 单一来源 + reduce 分支）；动效编排先例 `useSlotCarousel`（切后台 / reduced motion 停走）；含动效改动必须显式 `/skill:review-animations` 审；跑该端 `test:run` + 真实 webview 目验（桌面 `tauri:dev` / 移动真机） |
 | 改插件机制 / 生命周期 / 能力接线（Rust） | 该端 `src-tauri/src/plugin/**`（每域一个文件，端口 adapter + 白名单条目同处，**先读文件头注释**）+ 能力仓对应 crate；跑该端 `cargo test` |
@@ -207,7 +209,7 @@ wasmnest-mobile/src-tauri/resources/plugins/mobile/<id>/     { 同上 }
 | 改 Android 原生（Kotlin / manifest / gradle） | `wasmnest-mobile/src-tauri/gen/android/**`；改 Kotlin 必须 gradlew 验证；`tauri android init` 重建后手工恢复手写面 |
 | 清 target / 磁盘吃紧 | `docs/target-governance.md`（落点全景 + 三级阶梯 + 前置检查；清共享 target 前先查有无并行构建）；产物落点排查见本文末行 |
 | 排查「改了没生效」/ 产物路径 | 桌面 `scripts/{dev-run,plugin-build}.js` 与 `packages/plugin-sdk-desktop/bin/plugin-watch.js`、移动 `scripts/plugin-build.js`、根 `scripts/app-paths.mjs`；先确认产物是否真写进 `src-tauri/resources/plugins/<end>/<id>/`；再确认宿主扫描目录（桌面 dev 是 `target/debug/resources/…` 运行时副本——源目录删除不会自动同步，幽灵目录只在这里活着） |
-| 发布 / 版本 | docs/contracts.md §2.1（manifest 判据）+ `scripts/bump-version.mjs` + `scripts/package-sdks.mjs`；三仓 tag 规则见 docs/git.md §3 |
+| 发布 / 版本 | **端到端入口 docs/release-spec.md**（顺序 + 版本决策）+ docs/contracts.md §2.1（manifest 判据）+ `scripts/bump-version.mjs` + `scripts/package-sdks.mjs`；tag 规则见 docs/public/git.md §6 |
 | 定位代码 | 本文 §7（代码查找纪律） |
 
 ## 7. 代码查找纪律
@@ -225,6 +227,7 @@ wasmnest-mobile/src-tauri/resources/plugins/mobile/<id>/     { 同上 }
 | `tailwindContentCoverage.test.ts` | 同上 | 宿主 Tailwind content 不得残留 app 路径 |
 | `appBundlePathLock.test.ts` · `appChromeLock.test.ts` | `wasmnest-desktop/src/__tests__/shell/` | 挂载包路径单一来源（`resources/plugins/desktop` 层级）；壳标题栏常驻、应用不得自绘标题栏/窗口控制/拖拽区 |
 | `appSurfaceKeepAlive.test.ts` · `useAppMountKeepAlive.test.ts` | `wasmnest-desktop/src/__tests__/shell/mount/` | **表面保活**：挂载槽常驻（`v-show`，不得回 `v-if` 分支）、销毁点唯一在 `ShellHost` 运行态 disposer、挂载槽切走只 `detach`、界面租约跟实例生命周期（首次创建 acquire / dispose release）、`setActive?` 是可选契约；装载层行为（复用不重建、detach 不销毁、并发首次 mount 合并为一次） |
+| `appSurfaceFlight.test.ts` · `layerFade.test.ts` · `appSurfaceRegistry.test.ts` · `appSurfaceTile.test.ts` | `wasmnest-desktop/src/__tests__/shell/mount/` | **槽 ↔ 多任务卡缩放飞行**（2026-12-13）：从当前可见矩形起飞 / **逐帧写 `transform` / `opacity`、不挂 CSS 过渡**（WebKitGTK 合成器动画结束帧回放；CSS transition / WAAPI / @keyframes 均复现，逐帧写 0/3）/ 落地后待接手实例仍停在飞行层（**有停靠实例不拆层**）/ 兜底定时器（rAF 停摆也能落地，不依赖 `transitionend`）/ 改向不跳变 / 取消不触发旧落地意图 / 动效关闭与后台实例不飞；`layerFade` 逐帧 opacity 补间（中途改向续接、动效关闭直接到位）；注册表飞行态（`detachPreview` 无效、`attach` / `attachPreview` / `detach` / `dispose` 接手时清飞行样式）；卡片 `deferred`（飞行期间不自己搬实例、`canPresent()` 不抢飞行中实例）与缩略区不做淡入 |
 | `shellExtensions.test.ts` · `shellStatusBar.test.ts` · `shellExtensionWiring.test.ts` · `settings/settingsOrderLock.test.ts` | `wasmnest-desktop/src/__tests__/shell/` | 壳扩展点注册语义（排序 / 覆盖 / Disposable / 主题 token 与 glyph 校验）、状态栏分区与动作失败隔离、ShellHost 装配接线、设置页顺序（**关于固定最后**） |
 | `shell/composables/shortcutsModel.test.ts` · `useShellShortcuts.test.ts` | `wasmnest-desktop/src/__tests__/shell/composables/` | 快捷键（ADR 0060）：**出厂键位自洽**（九动作默认绑定必须全部通过标准策略——含 Ctrl/Alt、互不冲突、不踩保留键，改默认表即红）、`e.code` 组合键规范化 / sparse 合并 / 应用卡轮换；capture 抢占边界（命中才拦截、未注册组合放行、总闸与 IME 让位、teardown、覆盖生效与清空归还应用） |
 | `shell/shellFloatingNav.test.ts` · `shell/composables/useShellSettingsFloatingNav.test.ts` | `wasmnest-desktop/src/__tests__/shell/` | 悬浮导航：开关默认关不渲染、返回 / 回主屏 / 多任务动作接线（返回与工具栏同用 `canGoBack`，无可退时置灰）、拖拽阈值与归一化位置落盘、拖拽余波 click 吞没（断言 preventDefault——happy-dom 13.10.1 捕获期 stopPropagation 失效，升级后可恢复 spy 口径）、键盘替代路径（WCAG 2.2）、bottomReserve 状态栏让位、ShellHost 装配与 bareWindow 豁免、双语 key 在场；偏好读取默认值 / 单轴 clamp / 写穿 |
@@ -234,7 +237,8 @@ wasmnest-mobile/src-tauri/resources/plugins/mobile/<id>/     { 同上 }
 | `crate-structure-lock.test.mjs` | 根 `scripts/`（`pnpm run test:run`） | 契约 crate 常量保持 node 正则可解析的字面量形状；能力仓（`../wasmnest-lib`）无逃出 crate 目录的 `include!` / `include_str!` / `bindgen!` 路径；双端 `compose.json` 声明的 WIT 路径存在 |
 | `check-markdown-links.mjs` | 根 `scripts/`（`pnpm run check:links`；husky pre-commit 暂存含 .md 时自动跑，issue #14） | 仓内跟踪 markdown 的**相对链接**（含图片）目标必须存在；外链 URL 与纯锚点不探测（跳过即明说，不做假绿）。挪动 / 改名 .md 或其链接目标时同一提交内过此锁 |
 | `with-global-tauri-lock.test.mjs`（issue #22 / #16 / ADR 0058） | 根 `scripts/`（`pnpm run test:run`） | 双端 `tauri.conf.json` 的 `app.withGlobalTauri === false`（纯配置项无行为面，文本断言是唯一防回归手段；Seam 3 已跑红一次） |
-| Rust 测试锁：`capabilities_lock.rs`（CSP）、`capability_crates_no_product_ids.rs`（零业务类型）、`capability_crates_unit_tests_only.rs`、`hot_path_logging_lock.rs`、`domain_contract_structure_locks.rs`、`empty_dir_lock.rs`、`lifecycle_command_registration_lock`、`command_registration_completeness_lock`（移动） | 双端 `src-tauri/tests/` | 见各自头注释（含「迁移锁后跑红一次」纪律，docs/testing.md §4） |
+| 跨端机制锁：`dual_end_approval_hash_lock`、`dual_end_ws_port_discovery_lock`、`permission_vocabulary_lock`（扩展）、`egress_contract_parity_lock`、`sdk_host_surface_parity_lock` | `../wasmnest-test/cross-end-tests/tests/` | 双端审批哈希同源且根级 `plugin.db` 不参与；health/mDNS 暴露 `wsPort`、移动直连缺字段 fail-visible + 隧道回退；双端权限并集 == 核心真源且零 `bus`；egress 理由码/事件名共享 + 移动 `may_prompt=false` 不弹窗；双端 SDK host 面与 WIT 一致（端差异白名单） |
+| Rust 测试锁：`capabilities_lock.rs`（CSP）、`capability_crates_no_product_ids.rs`（零业务类型）、`capability_crates_unit_tests_only.rs`、`hot_path_logging_lock.rs`、`domain_contract_structure_locks.rs`、`empty_dir_lock.rs`、`lifecycle_command_registration_lock`、`command_registration_completeness_lock`（移动）、`crate_boundary_lock`（桌面 `tests/`：拆分产物清单全图 / 组合根唯一装配点 / **`system`·`server` 不反向依赖 `plugin` 域**） | 双端 `src-tauri/tests/` | 见各自头注释（含「迁移锁后跑红一次」纪律，docs/testing.md §4） |
 
 **锁是契约清单，不是障碍**：你的合法改动若使某把锁的清单 / 白名单过期，必须**同一提交内同步更新该清单**（并在交付说明里点名）；禁止删锁、缩窄 glob、把断言改恒真来「变绿」。
 
@@ -286,6 +290,7 @@ wasmnest-mobile/src-tauri/resources/plugins/mobile/<id>/     { 同上 }
 | `contractDrift.test.ts`（移动 dev-shell） | dev-shell mini 壳 ↔ 宿主壳 types / nav 同形 | 边界契约（同构漂移） | 保留 | npm 自包含同构实现无编译期约束（头注释已述） |
 | `visualParity.test.ts`（移动 dev-shell） | dev-shell ↔ 宿主视觉真源（token / Tailwind 主题）同源 | 边界契约（同构漂移） | 保留 | 同上；视觉漂移事故（墨纸体系）实证 |
 | `crate-structure-lock.test.mjs`（根） | 契约 crate 字面量形状 / 无 `include!` 逃逸 / compose.json WIT 路径存在 | 边界契约（结构） | 保留（已在上表登记） | 字面量形状是给 node 正则消费的构建契约，非运行时行为 |
+| `crate_boundary_lock.rs`（桌面 `src-tauri/tests/`） | 拆分产物清单全矩阵 / 组合根唯一装配点 / `system`·`server` 不反向依赖 `plugin` 域 | 边界契约（结构 + 模块方向） | 保留（Seam 3 已跑红一次：注入 `crate::plugin` 探针 ⇒ 红点名文件与行） | 拆 crate 清单跨目录、同 crate 模块可互引，均无编译期约束；全图只有宿主同时看得见六份清单 |
 
 **Phase 2 首批改造建议（误红风险最高，均桌面端——已随 issue #23 于 2026-10-24 全部落地，#12 样板推广执行）**：
 
@@ -303,6 +308,7 @@ wasmnest-mobile/src-tauri/resources/plugins/mobile/<id>/     { 同上 }
 | 架构硬约束（宿主薄壳六判据 / 桌面挂载形态 / 双端差异 / 权限闸门 / 数据库 / 跨端协议） | `docs/architecture.md` |
 | 内网穿透（中继原理 / 部署与防火墙 / 客户端配置真源 / 排障） | `docs/nat-traversal.md` |
 | 插件与 SDK 契约（plugin.json / 权限 / WIT 链 / 生成物 / 变更流程） | `docs/contracts.md` |
+| 发布规范（发布顺序 / 有变化才发决策 / 各阶段门禁 / 失败回滚） | `docs/release-spec.md` |
 | 前端规范（零资源访问三层封锁 / 挂载包形态 / 移动壳优先 / i18n） | `docs/frontend.md` |
 | 对外品牌文案（主标 / 副标句 / 技术意象句 / 备选池 / 落地位置） | `docs/brand.md` |
 | Rust 规范与注释命名 | `docs/backend.md` |

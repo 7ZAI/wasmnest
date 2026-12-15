@@ -15,7 +15,7 @@
     <div class="shell-wallpaper" aria-hidden="true" :style="wallImageStyle" />
 
     <!-- ==================== 头部 ==================== -->
-    <header class="relative z-10 flex items-center gap-3 px-4 pt-3 pb-2 flex-shrink-0">
+    <header class="relative z-10 flex items-center gap-3 px-4 pt-3 pb-2 shrink-0">
       <ShellBrandTile :size="38" />
       <div class="flex-1 min-w-0">
         <div class="text-[var(--font-size-lg)] font-semibold leading-tight text-[var(--mobile-text-primary)]">
@@ -73,7 +73,7 @@
           <article
             v-for="app in runningOrdered"
             :key="app.id"
-            class="flex-shrink-0 w-[150px] rounded-[14px] border border-[var(--mobile-border)] bg-[var(--mobile-bg-card)] p-3"
+            class="shrink-0 w-[150px] rounded-[14px] border border-[var(--mobile-border)] bg-[var(--mobile-bg-card)] p-3"
             :style="{ boxShadow: 'var(--mobile-card-shadow)' }"
             role="listitem"
           >
@@ -89,7 +89,7 @@
                   {{ app.name }}
                 </span>
                 <span class="flex items-center gap-1 text-[var(--font-size-xs)] text-[var(--mobile-text-secondary)] truncate min-w-0">
-                  <span class="w-1.5 h-1.5 rounded-full flex-shrink-0" style="background: var(--mobile-success)" aria-hidden="true" />
+                  <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background: var(--mobile-success)" aria-hidden="true" />
                   <span class="min-w-0 truncate">{{ t('shell.common.running') }}</span>
                 </span>
               </span>
@@ -190,7 +190,7 @@
             @click="entry.run()"
           >
             <span
-              class="flex items-center justify-center flex-shrink-0 rounded-[12px] w-11 h-11 border"
+              class="flex items-center justify-center shrink-0 rounded-[12px] w-11 h-11 border"
               :style="{ background: entry.tileBg, color: entry.tileColor, borderColor: entry.tileBorder }"
               aria-hidden="true"
             >

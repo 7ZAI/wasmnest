@@ -11,7 +11,7 @@
 
 use std::sync::Arc;
 
-use wasmnest_desktop_lib::wasm_core::manager::runtime::LoadedWasmPlugin;
+use wasmnest_desktop_lib::wasm_core::runtime::LoadedWasmPlugin;
 use wasmnest_desktop_lib::wasm_core::test_support::{hold_registry_desk, setup_wasm_runtime};
 
 /// 执行命令并解析 JSON（探针统一收口）

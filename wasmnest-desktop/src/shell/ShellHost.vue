@@ -1,5 +1,5 @@
 <template>
-  <!-- 启动画面：z-[100] 覆盖一切，壳初始化完成后淡出（启动链路唯一加载面，
+  <!-- 启动画面：z-[var(--z-loading)] 覆盖一切，壳初始化完成后淡出（启动链路唯一加载面，
        ShellBootScreen 已退役——启动语义并入 SplashLoading 绘画动画版） -->
   <SplashLoading :visible="showSplash" />
 
@@ -12,28 +12,21 @@
     :style="wallStyle"
   >
     <!-- ============ 壳态 / 应用态分流（路由为事实源） ============ -->
-    <!-- 主屏（'/'）：ShellToolbar + ShellHome + 覆层 -->
-    <ShellView v-if="isHome" />
-
-    <!-- 系统页（/sys/*）：壳标题栏 + 系统页卡（页头 + 页体，2026-10-19 起无互切 tab）。
+    <!-- 标题栏：壳的固定 chrome，三种面（主屏 / 系统页 / 应用态）共用**同一个实例**——
+         放在分流之前，切换面时它不重挂载（工具栏里的应用图标、铃铛状态不会每次
+         切换都重新解析 / 重画）。页体永远从标题栏**以下**开始。
          此前系统页用一颗 position:fixed 的悬浮返回胶囊当导航——胶囊压在页头左上角，
          正好盖住系统页图标与标题（用户反馈的「图标被入侵/显示不全」根因）。
-         现在三种面（主屏 / 系统页 / 应用态）共用同一行常驻标题栏，页体永远从
-         标题栏**以下**开始，不再有任何浮层叠在页面上。 -->
-    <template v-else-if="isSysPage">
-      <ShellToolbar v-if="!isBareWindow" />
-      <ShellCardScreen />
-    </template>
+         唯一例外是终端独立窗口（bareWindow：该路由由宿主另开窗口装载，窗口 chrome
+         由应用自持）。 -->
+    <ShellToolbar v-if="!isBareWindow" />
 
-    <!-- 应用界面（app 路由）：壳标题栏 + 应用挂载槽（机制 B：装载独立构建的 app 整包）。
-         标题栏是壳的固定 chrome——wasm-app 的每一页都只占标题栏**以下**的区域，
-         不得自绘标题栏 / 窗口控制（2026-10-17 用户裁决）。唯一例外是终端独立窗口
-         （bareWindow：该路由由宿主另开窗口装载，窗口 chrome 由应用自持）。 -->
-    <template v-else>
-      <ShellToolbar v-if="!isBareWindow" />
-    </template>
+    <!-- 主屏（'/'）：应用 / 系统网格；系统页（/sys/*）走下一个分支：系统页卡（页头 + 页体） -->
+    <ShellView v-if="isHome" />
+    <ShellCardScreen v-else-if="isSysPage" />
 
-    <!-- 常驻应用挂载槽（2026-10-23 表面保活）：切走只 `v-show` 隐藏（实例 / DOM 保留），
+    <!-- 应用界面（app 路由）：应用挂载槽（机制 B：装载独立构建的 app 整包）。
+         常驻（2026-10-23 表面保活）：切走只 `v-show` 隐藏（实例 / DOM 保留），
          不再随路由分支销毁；停用 / 卸载由下方运行态 disposer 调 disposeAppBundle。 -->
     <AppMountSlot v-show="isAppRoute" :app-id="currentAppId" :route="route.fullPath" />
 
@@ -134,7 +127,9 @@ import { disposeAppBundle, listAppSurfaces } from '@/shell/mount/useAppMount'
 import { useTheme } from '@/composables/useTheme'
 import { useFontSize } from '@/composables/useFontSize'
 import { usePlatform } from '@/composables/usePlatform'
-import { waitHostReady } from '@/utils/appCommands'
+import { waitHostReady, HOST_ASSEMBLY_SETTLED_EVENT } from '@/utils/appCommands'
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+import { logger } from '@/utils/frontendLogger'
 import { useSettingsStore } from '@/stores/settings'
 import { useShellState } from './composables/useShellState'
 import { useShellApps, pluginIdOfAppRoute } from './composables/useShellApps'
@@ -229,6 +224,8 @@ const SPLASH_MIN_MS = SPLASH_DRAW_TOTAL_MS + SPLASH_HOLD_AFTER_DRAW_MS
 const SPLASH_GUARD_MS = SPLASH_MIN_MS + 1500
 let splashTimer: ReturnType<typeof setTimeout> | null = null
 let splashGuard: ReturnType<typeof setTimeout> | null = null
+/** 装配结束事件的退订句柄（卸载时释放，避免壳重建后重复订阅） */
+let unlistenAssemblySettled: UnlistenFn | null = null
 
 // ==================== 路由分流 ====================
 
@@ -414,8 +411,28 @@ onMounted(async () => {
   // 画完即加载完成。清单加载更慢时（remain = 0）按就绪时刻收起，
   // 动画早已画完。
   const bootAt = Date.now()
-  // 先等宿主后台装配结束（PluginHost 在后台线程装配，命令面此刻可能尚未托管）
-  await waitHostReady()
+
+  // 装配结束广播（成功 / 失败都发）：`host_ready` 门只等**一次**，门若因上限放行、
+  // 或首拉清单以「state 未托管」失败落到空态，本条事件让壳补一次刷新——否则主屏会
+  // 一直显示「无应用」，直到用户自己装 / 停用一个应用触发刷新（Windows 首启冷编译
+  // 装配超过门上限的实测形态，2026-12-07）。
+  try {
+    unlistenAssemblySettled = await listen(HOST_ASSEMBLY_SETTLED_EVENT, () => {
+      if (appsStore.plugins.value.length === 0) void appsStore.load()
+    })
+  } catch (e) {
+    logger.warn('[Shell] failed to subscribe host assembly settled event', e)
+  }
+
+  // 先等宿主后台装配结束（PluginHost 在后台线程装配，命令面此刻可能尚未托管）。
+  // 门未确认（装配卡死 / 失败）也继续：壳照常渲染，清单加载自己重试，装配结束
+  // 事件再兜一次——比把开屏与壳永久挂起更可诊断。
+  const settled = await waitHostReady()
+  if (!settled) {
+    logger.error(
+      '[Shell] host assembly gate not settled: 壳按降级路径渲染，清单拉取重试 + 装配结束事件兜底',
+    )
+  }
   hostReady.value = true
   await appsStore.load()
   const remain = Math.max(0, SPLASH_MIN_MS - (Date.now() - bootAt))
@@ -432,6 +449,8 @@ onMounted(async () => {
 onUnmounted(() => {
   if (splashTimer) clearTimeout(splashTimer)
   if (splashGuard) clearTimeout(splashGuard)
+  unlistenAssemblySettled?.()
+  unlistenAssemblySettled = null
   cleanupTheme()
   window.removeEventListener('keydown', onKeydown)
   window.removeEventListener('click', onWindowClick)

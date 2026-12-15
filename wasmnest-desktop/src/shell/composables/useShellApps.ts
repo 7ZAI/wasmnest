@@ -162,7 +162,7 @@ export const NET_CONFIG_PLUGIN_ID = 'com.wasmnest.net-config'
 export const LANBITOU_PLUGIN_ID = 'com.wasmnest.lanbitou'
 /** 新闻聚合（今日 / 圈子 / 实时；应用仓 `apps/news`） */
 export const NEWS_PLUGIN_ID = 'com.wasmnest.news'
-/** 语音识别服务（服务型 wasm：L2 内部业务；应用仓 `servers/speech`，本地 host-stt 与远端供应商调度） */
+/** 语音识别服务（服务型 wasm：L2 内部业务；应用仓 `servers/speech`，识别全部走远端供应商） */
 export const SPEECH_PLUGIN_ID = 'com.wasmnest.speech'
 /** 图像识别服务（服务型 wasm：L2 内部业务；应用仓 `servers/vision`，本地 Ollama 与国内 VLM 供应商调度） */
 export const VISION_PLUGIN_ID = 'com.wasmnest.vision'
@@ -335,6 +335,16 @@ const loading = ref(false)
 const listReady = ref(false)
 /** 正在切换的应用 id（动作进行中禁用重复点击） */
 const busyId = ref<string | null>(null)
+/**
+ * 正在激活的应用 id（跨入口单飞的事实来源）。
+ *
+ * 首次激活可能仍在编译 WASM，而宿主对 `Activating` 状态的重复 `plugin_activate`
+ * 会幂等短路（立即返回 Ok）。若每次点击都发命令，调用方会误以为激活已完成并
+ * 进入挂载面；后台 transport 租约也会在端点尚未登记时打出误导性警告。
+ * 这里按 appId 合流在途请求：同一应用只发一轮 preauthorize → activate。
+ */
+const activatingIds = ref<string[]>([])
+const activationRuns = new Map<string, Promise<boolean>>()
 /** 外部应用包安装/升级进行中（安装无属主应用，不占 busyId；安装入口据此禁用） */
 const installing = ref(false)
 /**
@@ -350,9 +360,16 @@ function appOf(id: string): ShellAppEntry | undefined {
   return plugins.value.find((a) => a.id === id)
 }
 
-/** 拉取注册表 + 偏好（幂等；多入口调用合并为一次在途请求） */
-async function refresh(): Promise<void> {
-  if (loading.value) return
+/** 在途清单请求（single-flight；并发入口共享同一次往返，且调用方都拿到真实结果） */
+let inflight: Promise<boolean> | null = null
+
+/** 退避等待（首拉重试用；不做动画/渲染假设，纯定时器） */
+function sleep(ms: number): Promise<void> {
+  return new Promise<void>((resolve) => setTimeout(resolve, ms))
+}
+
+/** 拉一次清单（不重试；返回是否成功——重试策略只归 {@link load}，动作后的刷新不重放） */
+async function fetchOnce(): Promise<boolean> {
   loading.value = true
   try {
     // 清单与偏好一次取齐（宿主 `plugin_list_with_prefs`；偏好缺省取向仍归后端：
@@ -362,11 +379,13 @@ async function refresh(): Promise<void> {
     project()
     // 刷新不清 lastError：动作的成功路径在调用 refresh 之前已清空错误；
     // 若刷新本身失败（清单拉取断链），由下方 catch 写入——不互相覆盖
+    return true
   } catch (e) {
     // 清单拉取断链：只落错误码 + 日志（不 toast——主屏会停在「无应用」态，
     // 再弹一条提示只会重复暴露同一次失败）
     logger.error('[Shell] app registry projection failed', e)
     lastError.value = parseInvokeError(e).code
+    return false
   } finally {
     loading.value = false
     // 无论成败都算「已尝试过」：否则拉取持续失败时主屏永远停在加载态
@@ -374,10 +393,92 @@ async function refresh(): Promise<void> {
   }
 }
 
-/** 首拉（幂等；刷新用 refresh） */
-async function load(): Promise<void> {
+/**
+ * 拉取注册表 + 偏好（单飞）
+ *
+ * 旧实现是「`loading` 为真就静默 return」：并发入口（壳首屏 + 装配结束事件 + 动作
+ * 收尾）里后来者会拿到一个**已经 resolve 但没有数据**的 Promise，把「还没拉到」误当
+ * 「拉到了」。这里改为共享同一个在途 Promise，调用方一律等真实结果。
+ */
+async function refreshOnce(): Promise<boolean> {
+  if (inflight) return inflight
+  const pending = fetchOnce()
+  inflight = pending
+  try {
+    return await pending
+  } finally {
+    if (inflight === pending) inflight = null
+  }
+}
+
+/** 动作后的清单刷新（失败已由 {@link fetchOnce} 落 `lastError` + 日志，这里不重试） */
+async function refresh(): Promise<void> {
+  await refreshOnce()
+}
+
+/** 首拉重试窗口（毫秒）：覆盖「装配门上限放行后 state 才托管」这类竞态 */
+const LOAD_RETRY_WINDOW_MS = 30_000
+/** 首拉重试的起始退避（毫秒；指数增长到 {@link LOAD_RETRY_MAX_MS}） */
+const LOAD_RETRY_BASE_MS = 400
+/** 首拉重试的退避上限（毫秒） */
+const LOAD_RETRY_MAX_MS = 3_000
+/** 拉取成功但清单为空的额外复检次数（随包应用恒非空；空 = 异常，快速复检即可） */
+const LOAD_EMPTY_RECHECK = 3
+
+/**
+ * 首拉重试的时序参数（毫秒）。
+ *
+ * 默认值即生产口径；**只有单测**会传更小的值把时序压到毫秒级（不在业务代码里改，
+ * 也不做成模块级可变状态——避免测试之间互相污染）。
+ */
+export interface LoadRetryTiming {
+  /** 重试窗口：超时即停止重试并留痕 */
+  windowMs?: number
+  /** 起始退避 */
+  baseMs?: number
+  /** 退避上限 */
+  maxMs?: number
+}
+
+/**
+ * 首拉（幂等；刷新用 refresh）
+ *
+ * 为什么带重试：宿主装配在后台线程里，`host_ready` 门只是**一次性**等待点。门因上限
+ * 放行、或首拉恰好撞上「state 未托管」时，一次失败就把主屏钉在「无应用」——用户只有
+ * 再去安装 / 停用一个应用才会触发刷新（2026-12-07 Windows 实测：装完首启主屏空白，
+ * 再装一个应用后随包应用全部出现）。这里在有限窗口内重试，把这条路径变成自愈；
+ * 装配结束事件（`host://assembly-settled`）是窗口之外的兜底。
+ */
+async function load(timing: LoadRetryTiming = {}): Promise<void> {
   if (listReady.value && plugins.value.length > 0) return
-  await refresh()
+  const windowMs = timing.windowMs ?? LOAD_RETRY_WINDOW_MS
+  const maxMs = timing.maxMs ?? LOAD_RETRY_MAX_MS
+  const deadline = Date.now() + windowMs
+  let delay = timing.baseMs ?? LOAD_RETRY_BASE_MS
+  let emptyRechecks = 0
+
+  for (;;) {
+    const ok = await refreshOnce()
+    if (ok && plugins.value.length > 0) return
+    if (ok) {
+      // 成功但空清单：宿主扫描到 0 个应用（插件目录缺失 / 装配失败后 state 已托管）。
+      // 不无限重试，几次复检足够区分「瞬时竞态」与「真的没有」。
+      emptyRechecks += 1
+      if (emptyRechecks >= LOAD_EMPTY_RECHECK) {
+        logger.error(
+          `[Shell] app registry is empty after ${emptyRechecks} fetch(es) — 检查插件目录与宿主装配日志（runtime.log）`,
+        )
+        return
+      }
+    } else if (Date.now() >= deadline) {
+      logger.error(
+        `[Shell] app registry fetch kept failing for ${windowMs}ms — 主屏保持空态，等待 host://assembly-settled 事件兜底`,
+      )
+      return
+    }
+    await sleep(delay)
+    delay = Math.min(delay * 2, maxMs)
+  }
 }
 
 /** 展示态（id → 壳展示态；壳 chip / 徽标消费） */
@@ -432,8 +533,16 @@ async function runAction(
   }
 }
 
-/** 打开应用：preauthorize（预授权/高权限位提示）→ activate（真激活，仅当前会话） */
+/**
+ * 打开应用：preauthorize（预授权/高权限位提示）→ activate（真激活，仅当前会话）。
+ *
+ * 同一应用的在途激活只发一轮命令：重复点击共享同一个 Promise，既不会把宿主
+ * `Activating` 的幂等 Ok 当成「已启动」，也不会让主屏在长编译期反复触发动作。
+ */
 async function activate(appId: string): Promise<boolean> {
+  const inFlight = activationRuns.get(appId)
+  if (inFlight) return inFlight
+
   const app = appOf(appId)
   if (!app) {
     // 不可达分支（id 来自清单投影）：仍按信封码记，界面侧不会显示裸文案
@@ -441,13 +550,27 @@ async function activate(appId: string): Promise<boolean> {
     lastError.value = HOST_INTERNAL_CODE
     return false
   }
-  return runAction(appId, 'activate', true, async () => {
+
+  const run = runAction(appId, 'activate', true, async () => {
     // 管理命令宿主面凭证门（ADR 0058 方案 A）：一个动作内两条命令共用一次取用
     const credential = await ensureHostCredential()
     // 一个动作内串行两条命令：preauthorize 拒绝直接抛错，不进入 activate
     await invoke('plugin_preauthorize', { pluginId: appId, credential })
     await invoke('plugin_activate', { pluginId: appId, credential })
   })
+  activationRuns.set(appId, run)
+  activatingIds.value = [...activatingIds.value, appId]
+  try {
+    return await run
+  } finally {
+    activationRuns.delete(appId)
+    activatingIds.value = activatingIds.value.filter((id) => id !== appId)
+  }
+}
+
+/** 该应用当前是否在激活中（主屏图块据此显示启动态、拒绝重复点击） */
+function isActivating(appId: string): boolean {
+  return activatingIds.value.includes(appId)
 }
 
 /** 关闭应用：deactivate（**真停用**；持久化停用态，下次 boot 不复活） */
@@ -575,6 +698,8 @@ export function useShellApps() {
     loading,
     listReady,
     busyId,
+    activatingIds,
+    isActivating,
     installing,
     lastError,
     appOf,

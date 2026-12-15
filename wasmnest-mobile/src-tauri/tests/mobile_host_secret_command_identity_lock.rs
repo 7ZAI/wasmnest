@@ -33,7 +33,7 @@ const COMMAND_FILES: [&str; 5] = [
 ];
 
 /// 必须带 `credential` 且先过门禁的命令（宿主机密面全量）
-const CREDENTIAL_GATED: [&str; 17] = [
+const CREDENTIAL_GATED: [&str; 18] = [
     // auth.rs：JWT / 设备凭据 / 生物密钥（#42）
     "ws_authenticate",
     "ws_get_auth_credentials",
@@ -53,6 +53,7 @@ const CREDENTIAL_GATED: [&str; 17] = [
     // egress.rs：目标声明与授权回执（#42）
     "egress_declare_desktop_target",
     "egress_consent_resolve",
+    "egress_consent_resolve_batch",
     // system/commands.rs：整份 AppConfig 写入口（应用前端同 webview 可裸 invoke）
     "save_app_settings",
 ];
@@ -61,10 +62,9 @@ const CREDENTIAL_GATED: [&str; 17] = [
 const CALLER_RESOLVED: [&str; 2] = ["http_request", "http_cancel"];
 
 /// 无身份参数的合法命令：只读查询（不改变状态、不触达他人数据）
-const READ_ONLY: [&str; 5] = [
+const READ_ONLY: [&str; 4] = [
     "ws_get_status",
     "ws_is_connected",
-    "get_ws_url",
     // system/commands.rs：只读配置 / 无身份语义探活
     "get_app_settings",
     "ping",

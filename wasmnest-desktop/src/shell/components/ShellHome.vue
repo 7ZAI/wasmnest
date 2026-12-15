@@ -35,11 +35,17 @@
             v-for="app in apps"
             :key="app.id"
             class="appicon"
+            :class="{ 'is-activating': appsStore.isActivating(app.id) }"
             role="listitem"
             tabindex="0"
-            :aria-label="`${app.name}，${chipMeta(appsStore.displayStates.value[app.id]).text}`"
+            :aria-busy="appsStore.isActivating(app.id) ? 'true' : undefined"
+            :aria-label="
+              appsStore.isActivating(app.id)
+                ? `${app.name}，${t('shell.apps.loading')}`
+                : `${app.name}，${chipMeta(appsStore.displayStates.value[app.id]).text}`
+            "
             @click="onTileClick(app.id)"
-            @keydown.enter="state.openApp(app.id)"
+            @keydown.enter="onTileClick(app.id)"
             @pointerdown="lp.down($event, app.id)"
             @pointermove="lp.move"
             @pointerup="lp.up"
@@ -65,6 +71,11 @@
                 class="sdot"
                 :class="dotStateOf(app) ?? undefined"
               ></span>
+              <!-- 启动中：图块上叠一圈轻量进度环。激活可能包含 WASM 首次编译，
+                   不能让点击后长期没有任何界面反馈（视觉状态由 aria-busy 同步）。 -->
+              <span v-if="appsStore.isActivating(app.id)" class="tile-busy" aria-hidden="true">
+                <span class="tile-busy-ring"></span>
+              </span>
             </span>
             <span class="nm truncate">{{ app.name }}</span>
           </div>
@@ -216,8 +227,9 @@ const lp = useLongPress<string>((appId, x, y) => {
   state.ctxMenu.value = { appId, x, y }
 })
 
-/** 图标点击：长按触发后的那次 click 不打开应用 */
+/** 图标点击：启动中忽略重复点击；长按触发后的那次 click 不打开应用 */
 function onTileClick(appId: string) {
+  if (appsStore.isActivating(appId)) return
   if (lp.consumeClick()) return
   void state.openApp(appId)
 }
@@ -342,6 +354,40 @@ function onTileClick(appId: string) {
 }
 .appicon .glyph-wrap {
   position: relative;
+}
+/* 启动中：半透明底压暗图标，中心画进度环。环只动 transform（合成层），
+   不触发布局；reduce-motion 下保留慢速旋转——它是「仍在进行」的状态指示，
+   停掉会让用户以为界面卡死（全局降级规则只压一次性入场动效）。 */
+.appicon.is-activating {
+  cursor: progress;
+}
+.tile-busy {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--bg-card) 52%, transparent);
+}
+.tile-busy-ring {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--color-primary) 24%, transparent);
+  border-top-color: var(--color-primary);
+  animation: tile-busy-spin 0.8s linear infinite;
+}
+@keyframes tile-busy-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tile-busy-ring {
+    animation-duration: 3s !important;
+    animation-iteration-count: infinite !important;
+  }
 }
 /* 状态点 / 审批徽标压在图标右上角：外圈用半透明卡片色而不是页面色——
    主屏底下是壁纸，实色外圈会在彩色壁纸上留下一圈「贴纸」边。 */

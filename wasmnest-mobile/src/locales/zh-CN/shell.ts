@@ -59,6 +59,12 @@ export default {
       autostart: '自启',
       addTitle: '添加应用',
       installLocal: '安装本地包',
+      installRemote: '从 URL 安装',
+      installRemoteTitle: '从 URL 安装应用',
+      installRemoteHint: '粘贴应用包下载地址（.zip）；下载与安装都会经过出站授权。',
+      installRemotePlaceholder: 'https://example.com/app.zip',
+      installRemoteInvalid: '请输入有效的 http/https 地址',
+      installRemoteConfirm: '下载并安装',
       installing: '正在安装应用…',
       empty: '暂无应用',
       permissionCount: '{count} 项权限',
@@ -106,6 +112,11 @@ export default {
       storage: '存储',
       appData: '应用数据',
       disable: '停用应用',
+      /** 重新加载：前端运行面与后端实例一起重建（仅运行中可用） */
+      reload: '重新加载应用',
+      reloading: '正在重新加载…',
+      reloadSuccess: '已重新加载',
+      reloadFailed: '重新加载失败，请稍后重试',
       /** 停止动作按装配角色分词语：服务说「停止服务」（同一裁决） */
       stopService: '停止服务',
       /** 服务停止二次确认（服务是常驻能力，误停影响面广） */

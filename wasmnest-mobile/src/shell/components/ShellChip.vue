@@ -9,7 +9,7 @@
       // 早前固定 min-h-32px，被用在「停止实例 / 批准 / 待审批处理」这类需要用户
       // 动手的按钮上，低于平台 44px 门槛。
       clickable
-        ? 'min-h-[var(--mobile-touch-target-min)] hover:bg-[var(--mobile-accent-muted)] active:opacity-80'
+        ? 'min-h-[var(--mobile-touch-target-min)] active:bg-[var(--mobile-accent-muted)] active:opacity-80'
         : 'py-1',
     ]"
     @click="clickable && $emit('click', $event)"

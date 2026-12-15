@@ -29,7 +29,7 @@
           {{ selectedLabel || placeholder || '' }}
         </span>
         <svg
-          class="w-4 h-4 flex-shrink-0 text-mobile-muted transition-transform duration-200"
+          class="w-4 h-4 shrink-0 text-mobile-muted transition-transform duration-200"
           :class="{ 'rotate-180': isOpen }"
           fill="none"
           stroke="currentColor"
@@ -39,12 +39,12 @@
         </svg>
       </button>
 
-      <!-- 下拉面板：Teleport 到 body 规避 overflow 裁剪，safe-stack overlay 层 z-50 -->
+      <!-- 下拉面板：Teleport 到 body 规避 overflow 裁剪，应用弹层段 z-[41]（弹层上的浮层） -->
       <Teleport to="body">
         <div
           v-show="isOpen"
           ref="panelRef"
-          class="select-panel fixed z-50"
+          class="select-panel fixed z-[41]"
           :style="panelStyle"
         >
           <ul class="py-1 max-h-[45vh] overflow-y-auto">

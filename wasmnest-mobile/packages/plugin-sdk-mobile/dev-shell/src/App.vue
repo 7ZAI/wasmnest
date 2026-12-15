@@ -55,7 +55,7 @@ function onVisibilityChange(): void {
     <div class="flex-1 min-h-0 w-full flex overflow-auto p-3">
       <div
         v-if="frame"
-        class="phone-frame m-auto flex-shrink-0 rounded-[42px] border-[10px] border-[#2a2a33] shadow-2xl overflow-hidden"
+        class="phone-frame m-auto shrink-0 rounded-[42px] border-[10px] border-[#2a2a33] shadow-2xl overflow-hidden"
         :style="{ height: 'var(--dev-shell-frame-h)' }"
       >
         <div class="phone-screen h-full w-[390px] mobile-app mobile-ui">

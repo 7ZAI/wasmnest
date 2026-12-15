@@ -18,7 +18,7 @@ use wasmnest_mobile_lib::connection::event_ws::run_supervisor;
 use wasmnest_mobile_lib::connection::manager::ConnectionManager;
 use wasmnest_mobile_lib::connection::request::AuthRequest;
 use wasmnest_mobile_lib::connection::ConnectionStatus;
-use wasmnest_mobile_lib::enums::control::SessionControlAction;
+
 use wasmnest_mobile_lib::model::message::Message;
 use wasmnest_mobile_lib::router::MobileEvent;
 use wasmnest_mobile_lib::state::{clear_global_token, get_auth_manager, get_global_token, set_global_token};
@@ -27,9 +27,7 @@ use wasmnest_mobile_lib::state::{clear_global_token, get_auth_manager, get_globa
 mod mock_plugin_ws;
 
 use common::{MockDesktopServer, MOCK_SESSION_TOKEN, TEST_DEVICE_ID, TEST_DEVICE_NAME};
-use mock_plugin_ws::{
-    MockPluginWsServer, ENDPOINT_SESSION_CONTROL, EVENT_SESSION_MODE_CHANGED, EVENT_TASK_SCHEDULED_CHANGED,
-};
+use mock_plugin_ws::{MockPluginWsServer, ENDPOINT_SESSION_CONTROL, EVENT_SESSION_MODE_CHANGED};
 
 const EVENT_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -127,12 +125,10 @@ async fn scenario_auth_full_flow() {
 
     // 后续发送的消息自动注入 token（mock 端断言）
     manager
-        .send(&Message::session_control(SessionControlAction::ListSessions, None))
+        .send(&Message::error("E1", "probe"))
         .await
         .expect("send should succeed");
-    let msgs = server
-        .wait_for_received(|v| v["type"] == "session_control", EVENT_TIMEOUT)
-        .await;
+    let msgs = server.wait_for_received(|v| v["type"] == "error", EVENT_TIMEOUT).await;
     let token = msgs.last().unwrap()["payload"]["token"].as_str().expect("token field");
     assert_eq!(token, MOCK_SESSION_TOKEN, "认证后消息应自动携带 token");
 
@@ -149,18 +145,13 @@ async fn scenario_send_and_wait_ack_matching() {
     let (manager, _events) = connect_and_pair(&server).await;
 
     // send_and_wait 注册 pending 后发送；mock 收到后手动回 Ack（状态机不处理
-    // session_control，保持自动应答最小）
+    // Error，保持自动应答最小）
     let send_task = tokio::spawn({
         let manager = manager.clone();
         async move {
             manager
                 .send_and_wait(
-                    &Message::session_control_with_response(
-                        SessionControlAction::StartSession {
-                            config_id: "cfg-1".to_string(),
-                        },
-                        None,
-                    ),
+                    &Message::error_with_id("req-cfg-1", "E1", "probe"),
                     Duration::from_secs(5),
                 )
                 .await
@@ -168,9 +159,7 @@ async fn scenario_send_and_wait_ack_matching() {
     });
 
     // mock 端提取请求 message_id 并回 Ack
-    let msgs = server
-        .wait_for_received(|v| v["type"] == "session_control", EVENT_TIMEOUT)
-        .await;
+    let msgs = server.wait_for_received(|v| v["type"] == "error", EVENT_TIMEOUT).await;
     let req_id = msgs.last().unwrap()["payload"]["message_id"]
         .as_str()
         .unwrap()
@@ -263,7 +252,7 @@ async fn scenario_send_when_disconnected_rejected() {
     let manager = ConnectionManager::new();
 
     let err = manager
-        .send(&Message::session_control(SessionControlAction::ListSessions, None))
+        .send(&Message::error("E1", "probe"))
         .await
         .expect_err("未连接时 send 必须失败");
     let msg = err.to_string();
@@ -280,7 +269,8 @@ async fn scenario_event_ws_first_message_is_jwt_auth() {
     clear_global_token();
     set_global_token(MOCK_SESSION_TOKEN);
     let manager = ConnectionManager::new();
-    let mut events = manager.subscribe();
+
+    let mut plugin_events = manager.subscribe_plugin_events();
 
     manager
         .set_target("127.0.0.1".to_string(), server.addr().port(), None)
@@ -304,27 +294,20 @@ async fn scenario_event_ws_first_message_is_jwt_auth() {
         "极简认证帧不得携带信封 payload（票 03 结构锁）"
     );
 
-    // 认证后事件帧可路由：插件端点广播 session:mode-changed → MobileEvent
+    // 认证后事件帧零解析透传：事件名与原始 payload 原样交给前端事件桥
     server
         .send_event(
             EVENT_SESSION_MODE_CHANGED,
             serde_json::json!({ "session_id": "s1", "auto_approve": true }),
         )
         .await;
-    let ev = wait_event(&mut events, |ev| {
-        matches!(ev, MobileEvent::SyncSessionModeChanged { .. })
-    })
-    .await;
-    match ev {
-        MobileEvent::SyncSessionModeChanged {
-            session_id,
-            auto_approve,
-        } => {
-            assert_eq!(session_id, "s1");
-            assert!(auto_approve);
-        }
-        other => panic!("expected SyncSessionModeChanged event, got {:?}", other),
-    }
+    let ev = tokio::time::timeout(EVENT_TIMEOUT, plugin_events.recv())
+        .await
+        .expect("timed out waiting for raw plugin event")
+        .expect("plugin event channel closed");
+    assert_eq!(ev.event, "session:mode-changed");
+    assert_eq!(ev.payload["session_id"], "s1");
+    assert_eq!(ev.payload["auto_approve"], true);
 
     manager.disconnect().await;
     clear_global_token();
@@ -374,56 +357,6 @@ async fn scenario_ws_frames_never_encrypted() {
         )
         .await;
     // 无需等待具体事件：establish_event_ws 完成后连接即活，广播不缺省丢弃
-
-    manager.disconnect().await;
-    clear_global_token();
-    server.shutdown().await;
-}
-
-/// 事件 WS 是事件帧收信道：桌面插件向 session-control 广播（票 03 新链路，
-///  帧形状与桌面 wire 逐字一致；`SyncData` 信封已退役）
-async fn scenario_event_ws_forwards_sync_data() {
-    let server = MockPluginWsServer::start().await;
-    clear_global_token();
-    set_global_token(MOCK_SESSION_TOKEN);
-    let manager = ConnectionManager::new();
-    let mut events = manager.subscribe();
-
-    manager
-        .set_target("127.0.0.1".to_string(), server.addr().port(), None)
-        .await;
-    manager
-        .establish_event_ws(None)
-        .await
-        .expect("establish event ws should succeed");
-    server
-        .wait_for_text(ENDPOINT_SESSION_CONTROL, |v| v["type"] == "auth", EVENT_TIMEOUT)
-        .await;
-
-    // 桌面插件广播定时自动任务变更（事件帧，非 Message::SyncData 信封）
-    server
-        .send_event(
-            EVENT_TASK_SCHEDULED_CHANGED,
-            serde_json::json!({
-                "job_id": "job-1",
-                "status": "executed",
-                "action": "trigger",
-            }),
-        )
-        .await;
-
-    let ev = wait_event(&mut events, |ev| {
-        matches!(ev, MobileEvent::SyncTaskScheduledChanged { .. })
-    })
-    .await;
-    match ev {
-        MobileEvent::SyncTaskScheduledChanged { job_id, status, action } => {
-            assert_eq!(job_id, "job-1");
-            assert_eq!(status, "executed");
-            assert_eq!(action, "trigger");
-        }
-        other => panic!("expected SyncTaskScheduledChanged event, got {:?}", other),
-    }
 
     manager.disconnect().await;
     clear_global_token();
@@ -635,7 +568,7 @@ async fn ws_protocol_full_suite() {
     scenario_send_when_disconnected_rejected().await;
     scenario_event_ws_first_message_is_jwt_auth().await;
     scenario_ws_frames_never_encrypted().await;
-    scenario_event_ws_forwards_sync_data().await;
+
     scenario_supervisor_establishes_on_auth_success().await;
     scenario_supervisor_no_dup_connection_on_auth_echo().await;
     scenario_supervisor_recovers_after_disconnect().await;

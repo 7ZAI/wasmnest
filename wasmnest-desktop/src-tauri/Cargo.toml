@@ -9,7 +9,7 @@
 # 安装通道 = crates.io：平台仓刻意无根 workspace，`cargo install --git` 无法定位本 crate。
 # 宿主不再依赖桌面 SDK，发布无 SDK 前置。
 name = "wasmnest-desktop-runtime"
-version = "0.0.3"
+version = "0.0.4"
 license = "MIT"
 description = "WasmNest Desktop runtime - Tauri shell + plugin host for wasm apps (generic, full WIT)"
 authors = ["binblink"]
@@ -20,6 +20,9 @@ repository = "https://github.com/7ZAI/wasmnest"
 # （shell-dist/**）必须进包，否则 cargo install 后启动白屏或权限面缺失。
 # 构建期资源目录 `resources/plugins/` 是 gitignore 的运行期产物，不在发布包内
 # （宿主以 WASMNEST_PLUGINS_DIR 指定外部插件目录）。
+# `resources/vcredist/**` 是 Windows VC++ 运行库随带目录（CI 预置 vc_redist.x64.exe，
+# 由 `nsis/installer-hooks.nsh` 在安装期静默装上——缺它 Windows 干净机器首启报
+# 「找不到 MSVCP140.dll」）；本地无该 exe 时目录里只有 README / .gitkeep。
 include = [
   "src/**",
   "build.rs",
@@ -29,6 +32,7 @@ include = [
   "icons/**",
   "resources/config.properties",
   "resources/plugins/.gitkeep",
+  "resources/vcredist/**",
   "resources/deb/**",
   "nsis/**",
   "shell-dist/**",
@@ -160,10 +164,8 @@ sysinfo = "0.33"
 # 两种形态成对保留，切换只动注释，不改内容；tag 与逐 crate 版本对齐由
 #   `scripts/check-runtime-crate.mjs`（发布门禁）按 repos.lib.tag 与能力仓真值对账。
 
-# 链路报文加密协议核心，与移动端 event WS 共同消费。
+# 链路加密协议与宿主域统一由 wasmnest-server-link-crypto 提供。
 # 节点身份与自签证书底座已并入 wasmnest-server-peer-net，不再单独声明依赖。
-# wasmnest-link-crypto = { version = "0.1.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.2.1" }
-wasmnest-link-crypto = { path = "../../../wasmnest-lib/wasmnest-link-crypto" }
 
 # 桌面 server 基础层（错误/常量/错误边界/系统信息/网络配置/连接身份/端口 traits）
 # 与加密引擎（算法实现 + 注册表）。
@@ -172,70 +174,85 @@ wasmnest-link-crypto = { path = "../../../wasmnest-lib/wasmnest-link-crypto" }
 #   tauri-compat → From<tauri::Error> for AppError
 #   mdns         → MdnsPort / MdnsTypeSubscription / ServerPorts.mdns
 #   system-info  → SystemInfo::collect() / local_ipv4_addresses()
-# wasmnest-server-base = { version = "0.2.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.2.1", features = ["tauri-compat", "mdns", "system-info"] }
-wasmnest-server-base = { path = "../../../wasmnest-lib/wasmnest-server-base", features = ["tauri-compat", "mdns", "system-info"] }
+# wasmnest-base = { version = "0.1.1", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1", features = ["tauri-compat", "mdns", "system-info"] }
+wasmnest-base = { path = "../../../wasmnest-lib/wasmnest-base", features = ["tauri-compat", "mdns", "system-info"] }
 
 # 插件宿主机制内核（能力仓 `../wasmnest-lib`，双端共享锚点）：插件实例状态
 # `WasmPluginState` + 能力模块契约 + 自动注册表 + Store 上限与指标值对象。
 # 它必须独立于宿主 bin crate —— 否则能力 crate 无法命名 `WasmPluginState`
 # （`add_to_linker::<S,D>` 是单态）⇒ 与宿主构成 Cargo 环。
 # StoreLimits / PluginMetrics / WasmPluginState 由 wasm_core 迁入，宿主留转发。
-# wasmnest-host-kit = { version = "0.2.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.2.1" }
+# wasmnest-host-kit = { version = "0.1.1", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1" }
 wasmnest-host-kit = { path = "../../../wasmnest-lib/wasmnest-host-kit" }
 
 # 插件机制整核：wasm_core 整目录 + 引擎面（db/pty/enums/system 部分）+ 宿主胶水。
 # lib.rs 经 `pub use wasmnest_wasm_core as wasm_core` 垫片保持既有
 # `crate::wasm_core::*` 路径零改动；整核本体与能力域同落能力仓，经 git tag 消费。
-# wasmnest-wasm-core = { version = "0.2.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.2.1" }
+# wasmnest-wasm-core = { version = "0.1.2", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1" }
 wasmnest-wasm-core = { path = "../../../wasmnest-lib/wasmnest-wasm-core" }
+
+# 应用更新判定的共享纯逻辑（自 wasm-core `app_update.rs` 下沉；零内部依赖，错误类型
+# 归该 crate，宿主在边界映射回本端信封）。发布形态的 git tag 行随下一次 lib tag 补上。
+wasmnest-app-update = { path = "../../../wasmnest-lib/wasmnest-app-update" }
+
+# 主库 / 插件私有库的唯一 SQLite 实现（能力仓 T04 / wasmnest-lib#24）：
+# 连接加固 + schema.sql 单一真源 + 幂等迁移。桌面宿主在组合根直接开库
+# （`bootstrap/run.rs`），不再经 wasm-core 的 `db` 垫片间接取实现。
+wasmnest-host-sqlite = { path = "../../../wasmnest-lib/wasmnest-host-sqlite" }
+
+# 插件安装包读取/展开唯一共享实现（T14）：zip 格式安全（路径穿越 / 符号链接 /
+# 条目与体积上限 / 损坏包）只在能力仓一份，桌面宿主不再自持解压逻辑
+# wasmnest-plugin-archive = { version = "0.0.1", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1" }
+wasmnest-plugin-archive = { path = "../../../wasmnest-lib/wasmnest-plugin-archive" }
 
 # PTY 能力域：引擎面 + host-pty WIT 接线整面迁入能力 crate，宿主直接消费，
 # 端口 adapter + 强制引用行 + 白名单条目同落 `src/plugin/pty.rs`（wasm_core 已不再
 # 依赖本 crate，也不再出现它的任何路径）。
 # lib 声明使宿主清单覆盖全部拆分产物（pty-engine 已登记在 SPLIT_CRATES）。
-# wasmnest-pty-engine = { version = "0.1.2", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.2.1", features = ["common-host"] }
+# wasmnest-pty-engine = { version = "0.1.1", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1", features = ["common-host"] }
 wasmnest-pty-engine = { path = "../../../wasmnest-lib/wasmnest-pty-engine", features = ["common-host"] }
 
 # 组播发现能力域（mDNS）：引擎 + 宿主绑定层 + 自动注册，宿主直接消费，
 # 端口 adapter 在 `src/plugin/mdns.rs`；wasm_core 已不再依赖本 crate，
 # `host_context_registry` 随其退役。
-# wasmnest-discovery-engine = { version = "0.1.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.2.1", features = ["common-host"] }
+# wasmnest-discovery-engine = { version = "0.1.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1", features = ["common-host"] }
 wasmnest-discovery-engine = { path = "../../../wasmnest-lib/wasmnest-discovery-engine", features = ["common-host"] }
 
-# wasmnest-crypto-engine = { version = "0.1.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.2.1" }
+# wasmnest-crypto-engine = { version = "0.1.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1" }
 wasmnest-crypto-engine = { path = "../../../wasmnest-lib/wasmnest-crypto-engine" }
 
-# 传输无关内核（supervisor/filter/link_crypto/metrics + TransportFace 组合）
-# wasmnest-server-core = { version = "0.2.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.2.1" }
-wasmnest-server-core = { path = "../../../wasmnest-lib/wasmnest-server-core" }
+# 传输面组合契约已并入 wasmnest-base 的 `transport` feature（上面已显式开启），
+# 不再有独立的 transport-api / server-core 薄壳 crate。
+
+# 链路加密宿主域（应用策略 / 身份 / 会话密码 / 过滤执行）：http 与 websocket
+# 直接依赖。宿主清单显式声明，满足拆分产物全图断言。
+wasmnest-server-link-crypto = { path = "../../../wasmnest-lib/wasmnest-server-link-crypto" }
 
 # 浏览器渲染能力域（host-browser：协议闸门 / 固定提取脚本 / 上限与稳定错误码）
-# wasmnest-server-browser = { version = "0.1.1", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.2.1", features = ["common-host"] }
+# wasmnest-server-browser = { version = "0.1.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1", features = ["common-host"] }
 wasmnest-server-browser = { path = "../../../wasmnest-lib/wasmnest-server-browser", features = ["common-host"] }
 
 # HTTP 传输面（registry/gateway/controllers/middleware/dtos + HttpTransportFace）
-# wasmnest-server-http = { version = "0.3.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.2.1", features = ["common-host"] }
+# wasmnest-server-http = { version = "0.2.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1", features = ["common-host"] }
 wasmnest-server-http = { path = "../../../wasmnest-lib/wasmnest-server-http", features = ["common-host"] }
 
-# WebSocket 传输面（conn/channel/registry/endpoint/routes/manager）
-# client-wss 为桌面出站连接启用 TLS（系统根证书）；移动端不跟演。
-# wasmnest-server-websocket = { version = "0.2.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.2.1", features = ["common-host", "client-wss"] }
-wasmnest-server-websocket = { path = "../../../wasmnest-lib/wasmnest-server-websocket", features = ["common-host", "client-wss"] }
+# WebSocket 传输面（conn/channel/registry/endpoint/routes/manager + 服务端域引擎 API）
+# wasmnest-server-websocket = { version = "0.1.1", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1", features = ["common-host"] }
+wasmnest-server-websocket = { path = "../../../wasmnest-lib/wasmnest-server-websocket", features = ["common-host"] }
+
+# WS 出站客户端能力域（host-websocket 客户端 5 原语 + 心跳 / 重连 / 帧信封）。
+# client-wss 为桌面出站连接启用 TLS（系统根证书，与旧 server-websocket 客户端段语义一致）。
+# wasmnest-ws-client-engine = { version = "0.0.1", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1", features = ["client-wss"] }
+wasmnest-ws-client-engine = { path = "../../../wasmnest-lib/wasmnest-ws-client-engine", features = ["client-wss"] }
 
 # 对等网络引擎域（节点身份/节点与发现守护生命周期/host-peer 引擎转发）
-# wasmnest-server-peer-net = { version = "0.1.2", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.2.1", features = ["common-host", "relay"] }
+# wasmnest-server-peer-net = { version = "0.1.1", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1", features = ["common-host", "relay"] }
 wasmnest-server-peer-net = { path = "../../../wasmnest-lib/wasmnest-server-peer-net", features = ["common-host", "relay"] }
 
 # 音频采集能力域（host-audio）：设备枚举 / 会话 / PCM 归一 / 帧环 / 电平。
 # backend-cpal 是 native 后端（Linux 需 libasound2-dev），由宿主显式开启。
-# wasmnest-audio-engine = { version = "0.1.1", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.2.1", features = ["common-host", "backend-cpal"] }
+# wasmnest-audio-engine = { version = "0.1.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1", features = ["common-host", "backend-cpal"] }
 wasmnest-audio-engine = { path = "../../../wasmnest-lib/wasmnest-audio-engine", features = ["common-host", "backend-cpal"] }
-
-# 本地语音识别能力域（host-stt）：模型目录 / PCM 会话 / 异步任务。
-# backend-whisper 是 native 后端（whisper.cpp，构建需 cmake + C++ 工具链）；
-# model-download 装配 HTTP 模型下载与 SHA-256 校验。
-# wasmnest-stt-engine = { version = "0.1.1", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.2.1", features = ["common-host", "backend-whisper", "model-download"] }
-wasmnest-stt-engine = { path = "../../../wasmnest-lib/wasmnest-stt-engine", features = ["common-host", "backend-whisper", "model-download"] }
 
 inventory = "0.3"
 
@@ -246,8 +263,8 @@ nosleep = "0.2"
 async-trait = "0.1"
 
 # WebSocket
-# 出站 TLS 由上面的 wasmnest-server-websocket 的 client-wss feature 经 feature
-# unification 提升为带 TLS 的同一构建；此处不重复声明 feature，避免两处分叉。
+# 出站 TLS 由 wasmnest-ws-client-engine 的 client-wss feature 引入；本行仅供
+# 测试与工具面直接使用（生产客户端机制在能力域 crate）。
 tokio-tungstenite = "0.24"
 futures-util = "0.3"
 dirs = "6.0.0"
@@ -285,28 +302,73 @@ serde_json = "1"
 # 集成测试直连插件私有库（认证记录下沉后 pairing/历史真源在私有库，白盒断言用）
 rusqlite = { version = "0.32", features = ["bundled"] }
 
+
+# wasm-core 测试基建（`test_support` / `host_api::grant_permissions` / 认证中心测试闸门）
+# 只在测试构建带入：内核已把它们从 `desktop-assembly` 的生产编译面摘除（收窄到
+# `test-support`），宿主 `src/` 内的 `#[cfg(test)]` 单测与 `tests/` 集成测试经本 dev
+# 依赖的 feature 拿到——cargo 在测试构建里合并 dev 依赖的 feature，生产构建不受影响。
+wasmnest-wasm-core = { path = "../../../wasmnest-lib/wasmnest-wasm-core", features = ["test-support"] }
+
 [profile.release]
 # unwind：panic 可被 catch_unwind（错误边界/插件宿主）捕获，插件业务 panic
 # 不再拖垮整个应用（abort 会让一切 panic 处理机制失效，任何 panic 直接闪退）
 panic = "unwind"
 
-# fat LTO + 单 codegen unit 会在最终链接阶段合并全部 bitcode，峰值内存 8GB+（含 wasmtime/cranelift 时更甚），
-# 在 16GB 内存机器上触发 OOM；改用 thin LTO + 并行 codegen，性能损失 ~2-5%，峰值内存大幅下降
+# 发布产物按「当前 16GB 构建机可稳定完成」优化：
+# - thin LTO：fat LTO + 单 codegen unit 历史实测峰值内存 8GB+，在 16GB 机器上 OOM
+#   （见根 .cargo/config.toml）；thin 与 fat 的性能差距约 2-5%；
+# - **codegen-units = 16（勿改 1）**：cargo 的 profile 级 CU 对**整条依赖图**生效，
+#   不只是本 crate——写 1 会让 ~700 个依赖（wasmtime / cranelift / actix …）也退化成
+#   单 CGU 串行 codegen，发布构建时长成倍上升，而跨函数优化的收益只在本 crate 一侧；
+#   且「单 CGU + LTO」正是历史上 8GB+ 峰值 / OOM 的形态。0.0.4 发布线即本值（实测可用）。
+#   若确要为本 crate 买这部分优化，用 `[profile.release.package.wasmnest-desktop-runtime]`
+#   定点开 CU=1，并先量峰值内存（`/usr/bin/time -v` 或轮询 /proc/*/status VmHWM）。
+# - opt-level = 3：运行性能优先（原 "s" 是体积优先；CU 数不变，仅优化级别提高）。
 codegen-units = 16
 lto = "thin"
-opt-level = "s"
+opt-level = 3
 strip = true
 
-# ==================== 开发模式优化 ====================
+# ==================== 开发模式优化（快速编译优先） ====================
+# 日常开发不做断点调试；控制台日志由 tracing / 平台 logger 输出，不依赖 DWARF 调试信息。
+# debug = false：不生成调试信息与 .dwp（不关闭 debug_assertions），编译最快；
+# 如需 panic 回溯行号，临时改回 "line-tables-only"。
 [profile.dev]
-# debug = 1 全量调试信息使 rustc 编译巨型 crate（含 wasmtime）时内存峰值过高，
-# 在 collect_and_partition_mono_items 阶段 OOM（0xc0000409，页面文件被禁用的机器上必现）。
-# line-tables-only 保留行号回溯（debugger 变量查看不可用），编译内存与 target 体积大幅下降
-debug = "line-tables-only"
+debug = false
 incremental = true
-split-debuginfo = "packed"
 
 [profile.dev.package."*"]
+# 依赖统一 O0（原为 O2）：wasmtime / cranelift 等巨型依赖的 O2 优化是 dev 首次构建的最大耗时项。
+# 实测（2026-12-09，本机 16 核 / 13GiB）：`cargo test --no-fail-fast` 全量 227s，
+# 其中性能敏感用例 `ws_output_perf`（10 条，含帧吞吐断言）35.5s 全绿——O0 未把
+# dev/test 的 wasm 执行压到超时级别。
+opt-level = 0
+
+# 例外：wasmtime / cranelift 是「编译插件 WASM」的编译器本体。dev 宿主里它们
+# 以 O0 运行时，首次点击业务应用会把 8MB 级组件编译拖到分钟级（2026-12-14
+# bedcode 首次激活实测 68s），此时前端表现为「点击后长时间无反应」。只给这条
+# 编译链单独 O2（不要整体回退 O2）：一次性重建成本换日常激活速度。
+[profile.dev.package.wasmtime]
+opt-level = 2
+[profile.dev.package.wasmtime-environ]
+opt-level = 2
+[profile.dev.package.wasmtime-internal-cranelift]
+opt-level = 2
+[profile.dev.package.cranelift-codegen]
+opt-level = 2
+[profile.dev.package.cranelift-frontend]
+opt-level = 2
+[profile.dev.package.cranelift-entity]
+opt-level = 2
+[profile.dev.package.cranelift-bforest]
+opt-level = 2
+[profile.dev.package.cranelift-control]
+opt-level = 2
+[profile.dev.package.cranelift-bitset]
+opt-level = 2
+[profile.dev.package.regalloc2]
+opt-level = 2
+[profile.dev.package.gimli]
 opt-level = 2
 
 [profile.test.package.wasmtime]
@@ -316,7 +378,7 @@ debug-assertions = false
 # dev 形态已在上方依赖段直接引用本地兄弟目录，[patch] 不参与本 crate 的依赖解析；
 # 切换到发布形态（取消注释 git tag 行）后，patch 会重新把 git 源指回同场目录。
 # patch 分布：双端共享 10 条住平台仓根 `.cargo/config.toml`，桌面独有的
-# pty / audio / stt 3 条住 `wasmnest-desktop/.cargo/config.toml`（端级拆分理由见根
+# pty / audio 2 条住 `wasmnest-desktop/.cargo/config.toml`（端级拆分理由见根
 # config「端级拆分」段）。manifest 本身始终不放 `[patch]`：`cargo package` 会拒绝带
 # `[patch]` 的 manifest（发布包不得内嵌本地重定向）。
 #   （原 `[patch.crates-io]` → 桌面 SDK 已摘除，2026-11-29：宿主与 wasm-core 均不再

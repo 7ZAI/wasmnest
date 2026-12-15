@@ -17,7 +17,7 @@ use crate::host::{
     ConfigKey, HostAuth, HostBus, HostConfig, HostConnection, HostError, HostEvents, HostFs,
     HostHttp, HostLog, HostMdns, HostMetrics, HostNotify, HostNotifyMobile, HostPeer, HostPlatform,
     HostPluginDatabase, HostStorage, HostTerminalStream, HostTunnel, HostWs, NotifyOptions,
-    PeerNodeConfig, TunnelConfig, TunnelExposeConfig,
+    PeerNodeConfig, PeerNodeInfo, TunnelConfig, TunnelExposeConfig,
 };
 use crate::wasm::wasmnest::auth_client::host_auth_client;
 use crate::wasm::wasmnest::connection_target::host_connection_target;
@@ -563,6 +563,33 @@ impl HostPeer for WasmHost {
             host_peer::collect_outgoing(&paths_json)
                 .map_err(|e| host_err("peer_collect_outgoing", e))?,
         )
+    }
+
+    fn peer_node_info(&self) -> Result<PeerNodeInfo, HostError> {
+        let info = host_peer::node_info().map_err(|e| host_err("peer_node_info", e))?;
+        Ok(PeerNodeInfo {
+            node_id: info.node_id,
+            device_name: info.device_name,
+            addrs: info.addrs,
+            relay_state: info.relay_state,
+        })
+    }
+
+    fn peer_configure_relay(
+        &self,
+        relay_addrs: &[String],
+        enable: bool,
+    ) -> Result<PeerNodeInfo, HostError> {
+        let relay_addrs_json = serde_json::to_string(relay_addrs)
+            .map_err(|e| HostError::custom(-1, format!("peer_configure_relay: serialize failed: {e}")))?;
+        let info = host_peer::configure_relay(&relay_addrs_json, enable)
+            .map_err(|e| host_err("peer_configure_relay", e))?;
+        Ok(PeerNodeInfo {
+            node_id: info.node_id,
+            device_name: info.device_name,
+            addrs: info.addrs,
+            relay_state: info.relay_state,
+        })
     }
 }
 

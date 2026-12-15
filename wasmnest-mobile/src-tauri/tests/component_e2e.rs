@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use wasmnest_host_kit::WasmPluginState;
 use wasmnest_mobile_lib::plugin::bindings::wasmnest;
-use wasmnest_wasm_core::manager::runtime::{LoadedWasmPlugin, WasmRuntime};
+use wasmnest_wasm_core::runtime::{LoadedWasmPlugin, WasmRuntime};
 // 夹具构建器（票 08 批次三：住宿主测试 support，不再经内核 test_support）
 #[path = "support/fixtures.rs"]
 mod fixtures;
@@ -57,7 +57,7 @@ fn mobile_runtime(aot_cache_dir: Option<std::path::PathBuf>) -> WasmRuntime {
     // 产物版本由 linker 的 import 名逐字匹配裁决，不再有"上限"可注入。
     let runtime = wasmnest_wasm_core::test_support::setup_headless_runtime_with_abi(
         aot_cache_dir,
-        wasmnest_wasm_core::manager::runtime::AbiPolicy { form: None },
+        wasmnest_wasm_core::runtime::AbiPolicy { form: None },
     )
     .expect("create wasm runtime");
     runtime.set_guest_events(std::sync::Arc::new(
@@ -419,7 +419,7 @@ fn test_sdk_macro_component_loads_and_activates() {
         // 生产 manifest 权限集（activate 期 ws 属主 topic 订阅 + 认证状态探测按声明放行）
         let granted: HashSet<String> = [
             wasmnest_plugin_api_mobile::permission::PERMISSION_AUTH,
-            wasmnest_plugin_api_mobile::permission::PERMISSION_BUS,
+            wasmnest_plugin_api_mobile::permission::PERMISSION_BROADCAST,
             wasmnest_plugin_api_mobile::permission::PERMISSION_SESSION_READ,
             wasmnest_plugin_api_mobile::permission::PERMISSION_STORAGE,
             wasmnest_plugin_api_mobile::permission::PERMISSION_TERMINAL_OUTPUT,

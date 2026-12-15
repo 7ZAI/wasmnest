@@ -55,6 +55,7 @@ vi.mock('@/shell/composables/appIcons', () => ({
     mocks.appIconUrl(appId, iconFile)
     return Promise.resolve(`asset://localhost/plugins/${appId}/${iconFile ?? 'icon.svg'}`)
   },
+  cachedAppIconUrl: () => undefined,
   clearAppIconCache: vi.fn(),
 }))
 

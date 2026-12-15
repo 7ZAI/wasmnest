@@ -75,7 +75,13 @@ vi.mock('@/i18n', async () => {
   }
 })
 
-vi.mock('@/router', () => ({ default: { push: vi.fn() } }))
+vi.mock('@/router', () => ({
+  default: {
+    push: vi.fn(),
+    // openApp 在慢激活完成后读当前路径判断用户是否已离开（真实 Router 恒有该字段）
+    currentRoute: { value: { path: '/' } },
+  },
+}))
 // useShellState 经 `@/router/instance` 的 getRouter() 延迟取 router（打断 AppMountSlot
 // 的 ESM 环）。测试里让 getRouter 返回同一个 mock router，保持下方 push 断言不变。
 vi.mock('@/router/instance', async () => {
@@ -208,6 +214,28 @@ describe('useShellState（主屏 + 全屏面 + 卡片 MRU + 覆层 + 通知 + �
       expect(s.cards.value).toEqual([])
       expect(router.push).not.toHaveBeenCalled()
       expect(apps.activate).not.toHaveBeenCalled()
+    })
+
+    it('慢激活完成时只让最后一次打开意图导航（不把用户从后打开的应用抢回）', async () => {
+      const s = useShellState()
+      apps.plugins.value = [
+        { id: TERMINAL_PLUGIN_ID, name: 'BedCode', route: '/sessions', state: 'dormant' },
+        { id: 'com.wasmnest.news', name: 'News', route: '/news', state: 'dormant' },
+      ]
+      let releaseSlow!: () => void
+      const slow = new Promise<boolean>((resolve) => {
+        releaseSlow = () => resolve(true)
+      })
+      vi.mocked(apps.activate).mockImplementationOnce(() => slow)
+
+      const slowOpen = s.openApp(TERMINAL_PLUGIN_ID)
+      await s.openApp('com.wasmnest.news')
+      expect(router.push).toHaveBeenLastCalledWith('/news')
+
+      releaseSlow()
+      await slowOpen
+      expect(router.push).not.toHaveBeenCalledWith('/sessions')
+      expect(router.push).toHaveBeenLastCalledWith('/news')
     })
   })
 

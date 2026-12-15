@@ -26,7 +26,7 @@ vi.mock('@/utils/frontendLogger', () => ({
 }))
 
 import { invoke } from '@/utils/invoke'
-import { appIconUrl, clearAppIconCache } from '@/shell/composables/appIcons'
+import { appIconUrl, cachedAppIconUrl, clearAppIconCache } from '@/shell/composables/appIcons'
 
 const mockedInvoke = vi.mocked(invoke)
 
@@ -122,5 +122,14 @@ describe('应用图标 URL 解析', () => {
     await expect(appIconUrl('com.x')).resolves.toBe(
       'asset:///res/plugins/desktop/com.x/icon.svg',
     )
+  })
+
+  it('已解析过的图标同步可取（图块重挂载首帧就带真实图标，不先画回退 glyph）', async () => {
+    expect(cachedAppIconUrl('com.x'), '没解析过 → undefined').toBeUndefined()
+
+    const url = await appIconUrl('com.x')
+    expect(cachedAppIconUrl('com.x')).toBe(url)
+    expect(cachedAppIconUrl('com.x', '   '), '同一约定文件名命中同一条缓存').toBe(url)
+    expect(cachedAppIconUrl('')).toBeUndefined()
   })
 })

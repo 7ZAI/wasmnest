@@ -66,7 +66,7 @@ pub struct MobilePluginInfo {
     pub source: String,
     /// manifest `update` 段（缺省 = 不参与更新检查）
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub update: Option<wasmnest_wasm_core::app_update::PluginUpdateDecl>,
+    pub update: Option<wasmnest_app_update::PluginUpdateDecl>,
     /// 插件目录路径（含 plugin.json 的目录），前端经 asset protocol 加载前端模块
     pub extension_path: String,
     /// 插件图标：emoji 或相对插件目录的图片路径，缺省时前端生成字母头像回退

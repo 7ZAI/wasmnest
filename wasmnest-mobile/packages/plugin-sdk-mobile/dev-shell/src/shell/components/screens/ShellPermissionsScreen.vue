@@ -1,7 +1,7 @@
 <template>
   <div class="flex flex-col h-full min-h-0">
     <!-- ==================== 页头 ==================== -->
-    <header class="flex items-center gap-2 px-2 pt-2 pb-1 flex-shrink-0">
+    <header class="flex items-center gap-2 px-2 pt-2 pb-1 shrink-0">
       <button
         type="button"
         class="flex items-center justify-center rounded-[10px] min-w-[var(--mobile-touch-target-min)] min-h-[var(--mobile-touch-target-min)] transition-colors duration-200 active:bg-[var(--mobile-accent-muted)]"
@@ -80,7 +80,7 @@
                 {{ permissionSummary(app) }}
               </span>
             </span>
-            <svg class="flex-shrink-0" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" :style="{ color: 'var(--mobile-text-secondary)' }">
+            <svg class="shrink-0" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" :style="{ color: 'var(--mobile-text-secondary)' }">
               <path d="M9 6l6 6-6 6" />
             </svg>
           </button>

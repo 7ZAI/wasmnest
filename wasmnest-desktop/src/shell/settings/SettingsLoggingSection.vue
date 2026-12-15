@@ -12,7 +12,7 @@
         <b>{{ t('settings.log.level') }}</b>
       </div>
       <ShellSeg
-        class="flex-shrink-0"
+        class="shrink-0"
         :options="logLevelOptions"
         :model-value="logFileLevel"
         @update:model-value="onLogLevelClick"
@@ -25,7 +25,7 @@
         <b>{{ t('settings.log.format') }}</b>
       </div>
       <ShellSeg
-        class="flex-shrink-0"
+        class="shrink-0"
         :options="logFormatOptions"
         :model-value="logFormat"
         @update:model-value="logFormat = $event"
@@ -67,7 +67,7 @@
       <div class="lb">
         <b>{{ t('settings.log.persist') }}</b>
       </div>
-      <div class="flex items-center gap-2 flex-shrink-0">
+      <div class="flex items-center gap-2 shrink-0">
         <button class="shell-btn ghost" @click="onOpenLogDir">
           {{ t('settings.log.openDir') }}
         </button>

@@ -3,7 +3,7 @@
     <Transition name="overlay">
       <div
         v-if="visible"
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm"
+        class="fixed inset-0 z-[var(--z-dialog)] flex items-center justify-center bg-black/50 backdrop-blur-xs"
       >
         <div
           class="bg-[var(--bg-card)] border border-[var(--border)] rounded-xl px-10 py-8 shadow-xl flex flex-col items-center gap-5 min-w-[260px]"

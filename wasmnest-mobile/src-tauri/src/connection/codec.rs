@@ -64,7 +64,7 @@ impl MessageCodec for JsonCodec {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::enums::control::SessionControlAction;
+
     use std::borrow::Cow;
     use tokio_tungstenite::tungstenite::protocol::frame::coding::{CloseCode, Data, OpCode};
     use tokio_tungstenite::tungstenite::protocol::frame::Frame;
@@ -82,11 +82,11 @@ mod tests {
     #[test]
     fn test_encode_returns_text_frame() {
         // 编码结果必须是 Text 帧，且 JSON 含类型与关键字段
-        let msg = Message::session_control(SessionControlAction::ListSessions, None);
+        let msg = Message::error("E1", "boom");
         match codec().encode(&msg).unwrap() {
             WsMsg::Text(json) => {
                 let text = json.to_string();
-                assert!(text.contains(r#""type":"session_control""#), "实际: {}", text);
+                assert!(text.contains(r#""type":"error""#), "实际: {}", text);
             }
             other => panic!("期望 Text 帧，实际: {:?}", other),
         }
@@ -95,8 +95,7 @@ mod tests {
     #[test]
     fn test_text_roundtrip_preserves_message() {
         // Text 帧 round-trip：序列化结果应逐字节一致（时间戳在构造时固定）
-        let msg =
-            Message::session_control_with_response(SessionControlAction::ListSessions, None).with_request_id("req-77");
+        let msg = Message::error_with_id("req-77", "E1", "boom");
         let ws = codec().encode(&msg).unwrap();
         match codec().decode(ws).unwrap() {
             Some(back) => {
@@ -124,7 +123,7 @@ mod tests {
     #[test]
     fn test_decode_binary_json_message() {
         // Binary 帧按 UTF-8 文本解析，合法 JSON 可解码为业务消息
-        let msg = Message::session_control(SessionControlAction::ListSessions, None);
+        let msg = Message::ack("req-1");
         let json = msg.to_json().unwrap();
         let ws = WsMsg::Binary(json.into_bytes().into());
         match codec().decode(ws).unwrap() {

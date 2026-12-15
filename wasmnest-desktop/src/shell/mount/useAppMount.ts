@@ -43,7 +43,13 @@ import type { AppUpdateCheckResult, AppControlAPI } from '@binblink/wasmnest-plu
 import { logger } from '@/utils/frontendLogger'
 import { ensureHostCredential } from '@/utils/appCommands'
 import { invoke } from '@/utils/invoke'
-import { appSurfaces, type AppSurfaceHandle, type PreviewBoxSize } from './appSurfaceRegistry'
+import {
+  appSurfaces,
+  APP_SURFACE_STAGED_CLASS,
+  type AppSurfaceHandle,
+  type PreviewBoxSize,
+} from './appSurfaceRegistry'
+import { createAppSurfaceFlight, type SurfaceBox } from './appSurfaceFlight'
 
 // ==================== 挂载契约（宿主面声明；各 app entry.ts 同形重复——drift 锁钉住） ====================
 
@@ -208,10 +214,7 @@ export interface MountOverlayHandle {
 }
 
 /** 应用 bundle 的浮层导出 */
-export type MountOverlay = (
-  root: HTMLElement,
-  env: MountOverlayEnv,
-) => Promise<MountOverlayHandle>
+export type MountOverlay = (root: HTMLElement, env: MountOverlayEnv) => Promise<MountOverlayHandle>
 
 // ==================== 应用设置面板（宿主设置页 ↔ 应用整包） ====================
 
@@ -307,6 +310,9 @@ const MOUNT_TIMEOUT_MS = 8000
  * 首次打开创建、切走 detach（保留）、停用 / 卸载 dispose（销毁）。
  */
 
+/** 槽 ↔ 多任务卡的缩放飞行（`appSurfaceFlight.ts`），与注册表共用同一份记账 */
+const surfaceFlight = createAppSurfaceFlight(appSurfaces)
+
 /**
  * app 挂载包模块面：`mountApp` 必有（否则契约不匹配）。
  * `mountContract` 由各 app `entry.ts` 导出（与宿主 {@link MOUNT_CONTRACT} 比对）。
@@ -394,9 +400,9 @@ async function notifySurfaceClose(appId: string): Promise<void> {
 }
 
 /** 应用实例容器：跨挂载槽移动（应用包自己的 Vue 实例挂在它里面） */
-function createInstanceHost(): HTMLElement {
+function createInstanceHost(staged = false): HTMLElement {
   const host = document.createElement('div')
-  host.className = 'app-instance-host'
+  host.className = staged ? `app-instance-host ${APP_SURFACE_STAGED_CLASS}` : 'app-instance-host'
   return host
 }
 
@@ -460,7 +466,11 @@ function forgetSlot(): void {
 
 /** 把保活实例放回挂载槽（切回来）；返回 false = 没有实例（应走 mountAppBundle） */
 export function attachAppSurface(slotEl: HTMLElement, appId: string): boolean {
+  // 正在飞行的实例由飞行层代管：槽要接手就立刻结束飞行（不触发旧落地意图）
+  surfaceFlight.cancel(appId)
   if (!appSurfaces.attach(appId, slotEl)) return false
+  // 接手完成再结束停靠：容器放回原层序；飞行层里没有实例了才回收
+  surfaceFlight.unpark(appId)
   lastSlotEl = slotEl
   observeSlot(slotEl)
   rememberViewport(slotEl)
@@ -482,7 +492,11 @@ export function presentAppSurfaceInPreview(
   boxEl: HTMLElement,
   boxSize?: PreviewBoxSize,
 ): boolean {
-  return appSurfaces.attachPreview(appId, boxEl, boxSize, appViewportSize() ?? undefined)
+  surfaceFlight.cancel(appId)
+  const ok = appSurfaces.attachPreview(appId, boxEl, boxSize, appViewportSize() ?? undefined)
+  // 接手完成再结束停靠（见 attachAppSurface）
+  surfaceFlight.unpark(appId)
+  return ok
 }
 
 /** 卡片尺寸 / 应用区几何变化（窗口缩放 / 卡片数变化）：重算布局尺寸与等比缩放 */
@@ -492,13 +506,126 @@ export function fitAppSurfacePreview(appId: string, boxSize?: PreviewBoxSize): b
 
 /** 卡片卸载：把实例从卡片摘下（保留实例，回后台不渲染） */
 export function leaveAppSurfacePreview(appId: string): boolean {
+  // 飞行中的实例不在卡片里（落地由飞行回调接手）：卡片卸载不得把它摘走
+  if (surfaceFlight.isFlying(appId)) return false
   return appSurfaces.detachPreview(appId)
+}
+
+/**
+ * 缩放飞行：实例从挂载槽飞进多任务卡的缩略区（`box` = 缩略区盒子的视口矩形）。
+ *
+ * 多任务层入场时前台页不「原地消失再出现在卡片里」，而是缩小飞进自己的卡——
+ * 没有品牌占位卡闪现，也没有槽里空成壁纸的那一帧。落地后调用方让卡片接手
+ * （`AppSurfaceTile` 的 `deferred` 解除）。
+ *
+ * @returns false = 没有实例 / 量不到应用区几何（调用方保持瞬时路径）
+ */
+export function flyAppSurfaceToPreview(
+  appId: string,
+  box: SurfaceBox,
+  onArrive?: () => void,
+): boolean {
+  const surface = appSurfaces.get(appId)
+  const layout = appViewportSize() ?? surface?.size ?? null
+  if (!layout) return false
+  // 前台页还在挂载槽里：**原地**缩放飞进卡片（不重新挂载 → 整页不会空白几帧）；
+  // 落地后继续停在槽里（卡片位置），直到层收起或它被搬走
+  const stayIn =
+    lastSlotEl &&
+    (surface?.location === 'slot' || surface?.host.parentElement === lastSlotEl)
+      ? lastSlotEl
+      : undefined
+  return surfaceFlight.fly(appId, layout, {
+    to: box,
+    durationMs: flightDurationMs(),
+    onArrive,
+    stayIn,
+  })
+}
+
+/**
+ * 缩放飞行：实例从多任务卡飞回挂载槽（多任务层收起 / 点卡切换）。
+ *
+ * 目标应用首次装载（还没有实例）时，调用方让**原前台页**飞回槽顶位，新实例暂存
+ * 就绪后同帧换位——装载期不露壁纸。
+ *
+ * @returns false = 没有实例 / 槽不可见（调用方保持瞬时路径）
+ */
+export function flyAppSurfaceToSlot(appId: string, onArrive?: () => void): boolean {
+  const surface = appSurfaces.get(appId)
+  const layout = appViewportSize() ?? surface?.size ?? null
+  const box = slotBox()
+  if (!layout || !box) return false
+  // 已经停在槽里（原地停靠在卡片位置的前台页）：原地放大回槽，不重新挂载
+  const stayIn =
+    lastSlotEl && surface?.host.parentElement === lastSlotEl ? lastSlotEl : undefined
+  return surfaceFlight.fly(appId, layout, {
+    to: box,
+    durationMs: flightDurationMs(),
+    onArrive,
+    stayIn,
+  })
+}
+
+/** 实例是否正在槽 ↔ 卡之间飞行 */
+export function isAppSurfaceFlying(appId: string): boolean {
+  return surfaceFlight.isFlying(appId)
+}
+
+/** 飞行结束（落地或取消）后兑现；没有飞行时立即兑现（挂载槽换位前等它） */
+export function whenAppSurfaceLanded(appId: string): Promise<void> {
+  return surfaceFlight.landed(appId)
+}
+
+/** 挂载槽当前的视口矩形（槽隐藏 / 已拆除时为 null） */
+function slotBox(): SurfaceBox | null {
+  if (!lastSlotEl) return null
+  if (!lastSlotEl.isConnected) {
+    forgetSlot()
+    return null
+  }
+  const rect = lastSlotEl.getBoundingClientRect()
+  if (!(rect.width > 0) || !(rect.height > 0)) return null
+  return { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
+}
+
+/**
+ * 飞行时长（ms）——真源是壳的 `--motion-duration-base`（与层淡入淡出同一套 token），
+ * 量不到（无布局的测试环境）回 200ms；过渡由 `appSurfaceFlight` 逐帧写 transform。
+ */
+function flightDurationMs(): number {
+  if (typeof document === 'undefined') return 200
+  const raw = getComputedStyle(document.documentElement)
+    .getPropertyValue('--motion-duration-base')
+    .trim()
+  const value = Number.parseFloat(raw)
+  if (!Number.isFinite(value) || value <= 0) return 200
+  return raw.endsWith('ms') ? value : value * 1000
 }
 
 /** 多任务普通收起（没有切换应用）：把前台实例送回最近一次的挂载槽 */
 export function returnAppSurfaceToSlot(appId: string): boolean {
   if (!lastSlotEl) return false
   return attachAppSurface(lastSlotEl, appId)
+}
+
+/**
+ * 多任务层打开期间把挂载槽里的实例整体淡出（关闭时恢复）。
+ *
+ * 只给**没有多任务卡的实例**用（服务型应用）：它留在槽里，层的淡入要 130ms，
+ * 这段窗口里整页会从「应用页面」变成「模糊底下的壁纸」，让它与层同节奏淡出，
+ * 视觉连续。有卡片的前台应用不走这里——它在层入场时缩放飞进自己的卡
+ * （见 {@link flyAppSurfaceToPreview}），槽里不留东西。
+ *
+ * 只加一个类、不做 DOM 搬运；实例是否在槽里由注册表决定，这里是纯视觉层。
+ */
+export function veilAppSurfaceSlot(veiled: boolean): void {
+  if (!lastSlotEl) return
+  if (!lastSlotEl.isConnected) {
+    forgetSlot()
+    return
+  }
+  lastSlotEl.classList.toggle('is-shell-veiled', veiled)
 }
 
 /**
@@ -547,17 +674,23 @@ export function appViewportAspect(): number {
  * [`disposeAppBundle`]（停用 / 卸载）。后台不渲染（容器脱离文档），JS 定时器继续。
  */
 export function detachAppBundle(appId: string): boolean {
-  return appSurfaces.detach(appId)
+  surfaceFlight.cancel(appId)
+  const ok = appSurfaces.detach(appId)
+  // 接手完成再结束停靠（见 attachAppSurface）
+  surfaceFlight.unpark(appId)
+  return ok
 }
 
 /** 停用 / 卸载：真正销毁实例并释放界面租约（幂等） */
 export async function disposeAppBundle(appId: string): Promise<void> {
   if (!appSurfaces.has(appId)) return
+  surfaceFlight.cancel(appId)
   try {
     await appSurfaces.dispose(appId)
   } catch (e) {
     logger.error(`[AppMount] dispose failed: ${appId}`, e)
   }
+  surfaceFlight.unpark(appId)
   await notifySurfaceClose(appId)
 }
 
@@ -577,25 +710,37 @@ const mounting = new Map<string, Promise<AppMountHandle>>()
  * 并发首次打开（用户快速切走再切回同一应用）合并为一次 mount：后到者等前一个
  * 装载完成后直接 attach。否则两个 Vue 实例会争同一 appId 的记账（一个变孤儿、
  * 界面租约被重复 acquire），这正是保活形态下最容易泄漏的路径。
+ *
+ * `staged = true`（换应用装载期）：实例按暂存类落进槽里（绝对定位 + 不可见），
+ * **不 attach**——调用方保留旧实例继续占位，等新实例装载完成后再
+ * `attachAppSurface` 一次性换位。这样首次装载的几百毫秒里界面不会空成壁纸。
  */
-export function mountAppBundle(slotEl: HTMLElement, env: AppMountEnv): Promise<AppMountHandle> {
+export function mountAppBundle(
+  slotEl: HTMLElement,
+  env: AppMountEnv,
+  options?: { staged?: boolean },
+): Promise<AppMountHandle> {
   const appId = env.appId
+  const staged = options?.staged === true
   const existing = appSurfaces.get(appId)
   if (existing) {
-    attachAppSurface(slotEl, appId)
+    // 暂存语义下不抢槽：调用方自己决定何时 attach（与旧实例换位）
+    if (!staged) attachAppSurface(slotEl, appId)
     return Promise.resolve(existing.handle as AppMountHandle)
   }
 
   const pending = mounting.get(appId)
   if (pending) {
     return pending.then((handle) => {
-      // 先到的装载已把实例登记进注册表：本槽只做 attach，绝不再 mount 一份
-      attachAppSurface(slotEl, appId)
+      // 先到的装载已把实例登记进注册表：本槽只做 attach，绝不再 mount 一份。
+      // 暂存语义下先摘回后台，等调用方换位后再 attach（不提前进布局）。
+      if (staged) detachAppBundle(appId)
+      else attachAppSurface(slotEl, appId)
       return handle
     })
   }
 
-  const started = mountAppSurface(slotEl, env).finally(() => {
+  const started = mountAppSurface(slotEl, env, staged).finally(() => {
     if (mounting.get(appId) === started) mounting.delete(appId)
   })
   mounting.set(appId, started)
@@ -603,7 +748,11 @@ export function mountAppBundle(slotEl: HTMLElement, env: AppMountEnv): Promise<A
 }
 
 /** 首次装载实体（`mountAppBundle` 已处理复用 / 合并，这里只管建实例） */
-async function mountAppSurface(slotEl: HTMLElement, env: AppMountEnv): Promise<AppMountHandle> {
+async function mountAppSurface(
+  slotEl: HTMLElement,
+  env: AppMountEnv,
+  staged: boolean,
+): Promise<AppMountHandle> {
   const appId = env.appId
   const module = await loadAppModule(appId)
   assertMountContract(appId, module.mountContract)
@@ -614,7 +763,7 @@ async function mountAppSurface(slotEl: HTMLElement, env: AppMountEnv): Promise<A
   // 界面首次打开即租用传输面：先于 mount，让应用首屏的网络路径在服务就绪后运行；
   // mount 失败释放，避免失败挂载留下租约。切走 / 切回不再 acquire / release。
   await notifySurfaceOpen(appId)
-  const host = createInstanceHost()
+  const host = createInstanceHost(staged)
   slotEl.appendChild(host)
   let handle: AppMountHandle
   try {
@@ -625,8 +774,8 @@ async function mountAppSurface(slotEl: HTMLElement, env: AppMountEnv): Promise<A
     throw e
   }
   appSurfaces.register(appId, host, handle as AppSurfaceHandle)
-  attachAppSurface(slotEl, appId)
-  logger.log(`[AppMount] mounted: ${appId}`)
+  if (!staged) attachAppSurface(slotEl, appId)
+  logger.log(`[AppMount] mounted: ${appId}${staged ? ' (staged)' : ''}`)
   return handle
 }
 
@@ -731,7 +880,11 @@ export async function notifyAppRoute(appId: string, route: string): Promise<void
  */
 export function notifyAppOverlayState(
   appId: string,
-  state: { supported: boolean; enabled: boolean; reason?: 'unsupported' | 'disabled' | 'load-failed' },
+  state: {
+    supported: boolean
+    enabled: boolean
+    reason?: 'unsupported' | 'disabled' | 'load-failed'
+  },
 ): void {
   const surface = appSurfaces.get(appId)
   if (!surface) return
@@ -811,7 +964,12 @@ export function useAppMount() {
     presentAppSurfaceInPreview,
     fitAppSurfacePreview,
     leaveAppSurfacePreview,
+    flyAppSurfaceToPreview,
+    flyAppSurfaceToSlot,
+    isAppSurfaceFlying,
+    whenAppSurfaceLanded,
     returnAppSurfaceToSlot,
+    veilAppSurfaceSlot,
     appViewportAspect,
   }
 }

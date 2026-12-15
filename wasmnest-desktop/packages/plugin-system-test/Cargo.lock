@@ -826,6 +826,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[patch.unused]]
+name = "wasmnest-audio-engine"
+version = "0.0.1"
+
+[[patch.unused]]
+name = "wasmnest-base"
+version = "0.0.1"
+
+[[patch.unused]]
 name = "wasmnest-crypto-engine"
 version = "0.0.1"
 
@@ -835,22 +843,10 @@ version = "0.0.1"
 
 [[patch.unused]]
 name = "wasmnest-host-kit"
-version = "0.0.1"
-
-[[patch.unused]]
-name = "wasmnest-link-crypto"
-version = "0.0.1"
+version = "0.1.0"
 
 [[patch.unused]]
 name = "wasmnest-pty-engine"
-version = "0.0.1"
-
-[[patch.unused]]
-name = "wasmnest-server-base"
-version = "0.0.1"
-
-[[patch.unused]]
-name = "wasmnest-server-core"
 version = "0.0.1"
 
 [[patch.unused]]
@@ -868,11 +864,3 @@ version = "0.0.1"
 [[patch.unused]]
 name = "wasmnest-wasm-core"
 version = "0.0.1"
-
-[[patch.unused]]
-name = "wasmnest-plugin-api"
-version = "0.0.2"
-
-[[patch.unused]]
-name = "wasmnest-plugin-api-macros"
-version = "0.0.2"

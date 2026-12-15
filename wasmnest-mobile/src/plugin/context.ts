@@ -64,7 +64,7 @@ import { openShellApp } from '@/shell/composables/useShellOpen'
  *
  * Tauri invoke 的 reject 值形态：
  * 1. 宿主 Rust 命令 Err(AppError)：经 ADR 0030 信封序列化，reject 值 = `{ code, request_id, params? }`
- *    （真源 `wasmnest-server-base::error::AppError::Serialize`；信封**永不携带**错误原文 / 堆栈）；
+ *    （真源 `wasmnest-base::error::AppError::Serialize`；信封**永不携带**错误原文 / 堆栈）；
  * 2. dev-shell / 单测环境：Error 实例；
  * 3. 兼容纯字符串形态（整核前移动端本地 error.rs `serialize_str` 行为，已退役）。
  *

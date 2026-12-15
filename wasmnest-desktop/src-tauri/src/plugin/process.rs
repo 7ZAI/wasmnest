@@ -30,7 +30,7 @@ use wasmnest_wasm_core::host_api::context::{PermissionScope, ProcessScope, Servi
 use wasmnest_wasm_core::host_api::unit_executor::UnitExecutor;
 use wasmnest_wasm_core::permission::PERMISSION_PROCESS;
 use wasmnest_wasm_core::runtime_util::block_on_async;
-use wasmnest_wasm_core::system::error_boundary::spawn_with_error_boundary;
+use wasmnest_base::error_boundary::spawn_with_error_boundary;
 
 use crate::plugin::bindings::wasmnest;
 
@@ -433,8 +433,8 @@ impl wasmnest::process::host_process::Host for WasmPluginState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::plugin::test_ctx::build_host_ctx_at;
     use wasmnest_wasm_core::host_api::grant_permissions;
-    use wasmnest_wasm_core::test_support::build_host_ctx_at;
 
     const PLUGIN: &str = "test-plugin";
 

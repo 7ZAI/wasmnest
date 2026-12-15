@@ -2,7 +2,7 @@
   <section class="acc rounded-xl border overflow-hidden bg-[var(--mobile-bg-secondary)] border-[var(--mobile-border)]" :class="{ collapsed: !open }">
     <!-- 头部：点击切换折叠 -->
     <button class="w-full flex items-center gap-3 px-4 py-3 text-left active:opacity-80 transition-opacity" @click="open = !open">
-      <span v-if="emoji" class="w-5 h-5 flex items-center justify-center text-xs flex-shrink-0">{{ emoji }}</span>
+      <span v-if="emoji" class="w-5 h-5 flex items-center justify-center text-xs shrink-0">{{ emoji }}</span>
       <span class="flex-1 text-sm font-medium text-[var(--mobile-text-primary)]">{{ title }}</span>
       <span
         v-if="badge !== undefined"
@@ -10,7 +10,7 @@
       >
         {{ badge }}
       </span>
-      <svg class="chevron w-4 h-4 text-[var(--mobile-text-muted)] flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <svg class="chevron w-4 h-4 text-[var(--mobile-text-muted)] shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
       </svg>
     </button>

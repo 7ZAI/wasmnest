@@ -9,11 +9,11 @@
          不补安全区就会把标题栏顶到系统状态栏上（2026-10-14 用户反馈）。
          间距与权限总览页头取齐：页头自身留 10px。 -->
     <header
-      class="settings-subpage-header flex-shrink-0 bg-[color:color-mix(in_srgb,var(--mobile-bg-secondary)_90%,transparent)] backdrop-blur-xl border-b border-[var(--mobile-border)] px-4 pb-3 flex items-center gap-3"
+      class="settings-subpage-header shrink-0 bg-[color:color-mix(in_srgb,var(--mobile-bg-secondary)_90%,transparent)] backdrop-blur-xl border-b border-[var(--mobile-border)] px-4 pb-3 flex items-center gap-3"
       :style="{ paddingTop: `calc(10px + ${topInset}px)` }"
     >
       <button
-        class="flex-shrink-0 p-1 -ml-1 text-[var(--mobile-text-secondary)] hover:text-[var(--mobile-accent)] active:opacity-80 transition-colors"
+        class="shrink-0 p-1 -ml-1 text-[var(--mobile-text-secondary)] active:text-[var(--mobile-accent)] active:opacity-80 transition-colors"
         @click="router.back()"
       >
         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">

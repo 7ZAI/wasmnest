@@ -103,12 +103,12 @@ describe('SplashLoading Component', () => {
     expect(document.querySelector('.splash-root')).toBeNull()
   })
 
-  it('should render fullscreen overlay with z-[100] when visible', () => {
+  it('should render fullscreen overlay with z-[var(--z-loading)] when visible', () => {
     const wrapper = mountSplash({ visible: true })
 
     const overlay = document.querySelector('.splash-root')
     expect(overlay).toBeTruthy()
-    expect(overlay?.classList.contains('z-[100]')).toBe(true)
+    expect(overlay?.classList.contains('z-[var(--z-loading)]')).toBe(true)
     wrapper.unmount()
   })
 

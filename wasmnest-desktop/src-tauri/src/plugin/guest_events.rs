@@ -12,8 +12,8 @@
 //! 派发即 fail-visible；宿主集成测试经 `tests/support/mod.rs::setup_wasm_runtime`
 //! 注入本实现（与生产同一份）。
 
-use wasmnest_wasm_core::manager::runtime::guest_events::GuestEventDispatcher;
-use wasmnest_wasm_core::manager::runtime::WasmPluginState;
+use wasmnest_wasm_core::runtime::guest_events::GuestEventDispatcher;
+use wasmnest_wasm_core::runtime::WasmPluginState;
 use wasmtime::Store;
 
 use super::bindings;

@@ -48,7 +48,7 @@
 | `pnpm run test:e2e` | WDIO E2E（需 debug 二进制 + 已构建前端；`e2e/specs/{smoke,bench}.spec.ts`） |
 | `pnpm run bench:zip` | 基准数据打包（宿主侧基准驱动已迁至 `../wasmnest-test/perf-tests`） |
 | `cd src-tauri && cargo test` | 宿主 Rust 全量（含能力层 / CSP 锁、生命周期注册锁、e2e；**部分用例要求先构建随包插件产物** `resources/plugins/desktop`，见各测试头注释） |
-| `pnpm run target:size` | target 治理（§6；`prebuild` 钩子自动跑） |
+| `pnpm run target:size` | target 治理（§6；显式运行，不挂 `prebuild`） |
 
 ### 3.1 通用宿主 runtime crate（L2，可选增强）
 
@@ -92,7 +92,25 @@ crates.io 精确版本；同场开发由平台仓根 `.cargo/config.toml` 的
 
 - **桌面随包应用不本地构建**：`vendor` job 跑 `node scripts/vendor-apps.mjs`，下载应用仓成品包并按清单 sha256 / libRef / plugin.json 三道校验后铺进 `resources/plugins/desktop/`（`resources/plugins/**` 只入库 `.gitkeep`，漏了就发空壳安装包）。
 - **移动端随包应用必须现场构建**：应用仓只发布 desktop zip（`apps.<id>.ends.mobile` 无 `package`），`android` job 按清单 `repos.apps.tag` 检出应用仓源码，由 APK 的 `beforeBuildCommand`（`pnpm run build:all` → `plugins:build`）构建移动插件（wasm32-unknown-unknown + componentize）后打进 APK assets；空壳判据 = APK 内至少一个 `assets/resources/plugins/**/plugin.json`。
+- **Windows 安装包随带 VC++ 运行库**：宿主 release 走 `x86_64-pc-windows-msvc`（Rust 对 MSVC target 默认**动态链接** CRT），`stt` 的 whisper.cpp 是 C++（cmake 默认 `/MD`）再叠 `msvcp140.dll`。Windows 10/11 只自带 `ucrtbase.dll`，干净机器装完启动即报「找不到 MSVCP140.dll」。故 `build` job 在 Windows runner 上先把 `vc_redist.x64.exe` 下载到 `wasmnest-desktop/src-tauri/resources/vcredist/`（不入库，`.gitignore` 按 `*.exe` 排除；缺目录 Tauri 构建会直接失败，故 `.gitkeep` 必须留着），由 `src-tauri/nsis/installer-hooks.nsh` 的 `NSIS_HOOK_POSTINSTALL` 检测后静默安装。本机 Windows 构建同理：手动放一份 `vc_redist.x64.exe` 进该目录，否则安装器只在安装详情 / 弹窗里给出下载地址（不静默产出起不来的包）。
 - 缺签名密钥（`TAURI_SIGNING_PRIVATE_KEY` / `WINDOWS_CERTIFICATE_*` / `ANDROID_KEYSTORE_*`）时构建**显性失败**，不产出未签名安装包；验证流水线用 `workflow_dispatch` 的 `unsigned=true`（Android 用一次性临时 keystore）。契约与密钥清单见 docs/contracts.md §7。
+
+### 3.3 dev 专用 Windows exe（手动触发，非发布）
+
+| 项 | 值 |
+| --- | --- |
+| workflow | `.github/workflows/dev-windows-exe.yml`（单 job `windows-exe`，`windows-latest`） |
+| 触发 | **仅** `workflow_dispatch`；默认只允许在 `dev` 分支跑（`allow_non_dev=true` 才放行其他分支） |
+| 产物 | Actions artifact `wasmnest-windows-dev-exe`：NSIS 安装包 `*.exe` + `.sha256`（保留 14 天） |
+| 输入 | `lib_ref`（能力仓检出 ref；**默认留空** = 仓库变量 `WASMNEST_LIB_REF`，再兜底 `dev`）、`allow_non_dev` |
+
+**只做 exe，不做发布**：不建 Release、不生成 `latest.json`、不校验 tag / 版本一致性、只读 `contents` 权限。
+**不签名**：不注入 `TAURI_SIGNING_PRIVATE_KEY` ⇒ `wasmnest-desktop/scripts/tauri-build.js` 自动 `createUpdaterArtifacts=false`，产物无升级包（无 Windows 代码签名，SmartScreen 会提示未知发布者）。
+**随包应用取清单钉版成品包**（`scripts/vendor-apps.mjs`），因此不检出应用仓、不装 wasip3 nightly；应用版本与应用仓 dev **不同步**，需要新应用时先重发应用仓并更新清单。
+
+Windows 三个坑与发布链同口径，勿在本 workflow 里简化：短 `CARGO_TARGET_DIR=C:\tw`（CreateProcess 32767 上限）→ 现场构建 rustc 响应文件包装器并 `RUSTC_WRAPPER_INNER=none`（包装器必须在导出 `CARGO_TARGET_DIR` **之前**构建）→ 预置 `vcredist/vc_redist.x64.exe`。故产物落在 `C:/tw/.../bundle/nsis/`，`tauri-build.js` 的 `-release-` 重命名（只扫仓内 `src-tauri/target`）按设计不生效，文件名保持 Tauri 原生 `WasmNest_<ver>_x64-setup.exe`。
+**unzip 依赖**：`vendor-apps.mjs` 用系统 `unzip` 解成品包；Windows 不自带，workflow 先探 MSYS2 / Git for Windows，缺失时用预装 Chocolatey 安装（不静默跳过解包）。
+**首次启用**：`workflow_dispatch` 的「Run workflow」按钮要求该文件已存在于**默认分支**（`main`）；文件合到 `main` 后即可在界面选 `dev` 分支运行（或 `gh workflow run dev-windows-exe.yml --ref dev`）。
 
 ## 4. 移动端（`wasmnest-mobile/`）
 | 命令 | 说明 |
@@ -107,7 +125,7 @@ crates.io 精确版本；同场开发由平台仓根 `.cargo/config.toml` 的
 | `cd packages/plugin-sdk-mobile && pnpm run test:run` | 移动 SDK 契约测试（独立 vitest 配置） |
 | `cd src-tauri && cargo test` | 移动宿主 Rust 全量（含纯净性 / 退役面 / 注册完整性等锁） |
 | `pnpm run tauri:android:dev:log` | Android 日志流（`scripts/android-dev-log.js`） |
-| `pnpm run target:size` | target 治理（§6；`prebuild` 钩子自动跑） |
+| `pnpm run target:size` | target 治理（§6；显式运行，不挂 `prebuild`） |
 
 ### 4.1 Android 真机无线调试（adb，联调 / 手工验收）
 
@@ -187,14 +205,14 @@ crates.io 精确版本；同场开发由平台仓根 `.cargo/config.toml` 的
 
 - 产物目录：`<end>/src-tauri/resources/plugins/<end>/<id>/`（`resources/plugins/**` **不入库**，只由构建 / watch 脚本写入，勿手工拷）。
 - **dev 产物保新闭环（默认内容指纹增量，2026-12-01）**：每次 dev 启动按应用工程的前端 / 后端构建输入指纹与 `.wasmnest-build-cache.json` 比对，只重建有变化的应用 / 半面；产物缺失或无缓存基线时保守重建一次。前端指纹覆盖应用工程根与应用级 `shared/`（如 assistant 的共享会话核）；桌面 `skipWatch` 只关闭运行期 watch，不跳过启动前预检（bedcode 前端有变化同样按需重建）。后端需构建且 `dist/` 缺失时回退一次全量（与旧 WASM 补建一致）。桌面 `scripts/plugin-precheck.mjs` → `ensurePluginBuilds`（按需 `--frontend-only` / `--rust-only` / 全量），移动 `scripts/plugin-build.js`（共用根 `scripts/build-fingerprint.mjs`）。`--fresh` 强制删旧产物 + 全量重建；`--reuse` / env `WASMNEST_PLUGIN_PRECHECK_REUSE=1` 退回旧的 mtime 陈旧补齐。重建一律 `--out` **直写 resources**：apps 仓 `build.js` 默认只写仓内 `.build/plugins`（G2 设计），不经 `--out` 时 resources 不更新。
-- 桌面 dev 运行时的资源副本在 `target/debug/resources/plugins/desktop/`——源目录删除后副本**不会**自动同步（幽灵目录只在那里活着）；增量构建会删除被重建插件的旧运行时副本（`tauri dev` 启动时重新复制），`--fresh` 清场会连它一起删。排查「改了没生效」先查这条，再看 `scripts/{dev-run,plugin-build,plugin-precheck}.js`、根 `scripts/build-fingerprint.mjs`、`packages/plugin-sdk-desktop/bin/plugin-watch.js` 与根 `scripts/app-paths.mjs`。
+- 桌面 dev 运行时的资源副本在 `target/debug/resources/plugins/desktop/`——源目录删除后副本**不会**自动同步（幽灵目录只在那里活着）；增量构建会删除被重建插件的旧运行时副本（`tauri dev` 启动时重新复制），预检收尾的 `ensureRuntimeCopies` 还会逐文件比对并整目录补齐缺失或陈旧的副本（Cargo 的资源复制在目录为空时不会留下变更判据，副本可能长期为空且不再自愈），`--fresh` 清场会连它一起删。排查「改了没生效」或「应用注册表为空」先查这条，再看 `scripts/{dev-run,plugin-build,plugin-precheck}.js`、根 `scripts/build-fingerprint.mjs`、`packages/plugin-sdk-desktop/bin/plugin-watch.js` 与根 `scripts/app-paths.mjs`。
 - 会话内热加载（显式 `--watch`）闭环：改 app 源码 → vite rebuild → 复制进 resources → 宿主 `PluginDevWatcher` emit `plugin:dev-reload` → 前端 reloadPlugin 重载。默认关闭的理由见 `scripts/dev-run.js` 头注释「热加载开关」。
 
 ## 6. 构建资源与 target 治理
 
-> **手工精确清理（磁盘吃紧时）→ `docs/target-governance.md`**：四仓落点全景（可清 / 禁清）、三级阶梯（测试产物 → `cargo clean -p` → incremental）、前置检查与完成验证。本节只保留自动治理与落点归属口径。
+> **手工精确清理（磁盘吃紧时）→ `docs/target-governance.md`**：四仓落点全景（可清 / 禁清）、三级阶梯（测试产物 → `cargo clean -p` → incremental）、前置检查与完成验证。本节只保留显式治理与落点归属口径。
 
-- 宿主 `src-tauri/target` 阈值 **15GB**：`prebuild` 自动 `cargo clean`（`scripts/check-target-size.js`）；历史值与理由见脚本头注释，改阈值前先读它。
+- 宿主 `src-tauri/target` 阈值 **15GB**：`pnpm run target:size` 显式触发 `cargo clean`（`scripts/check-target-size.js`）。**不再挂 `prebuild`**——普通前端构建不得顺手清掉 Rust 增量缓存；历史值与理由见脚本头注释，改阈值前先读它。
 - **共享 target 目录只报告不自动删**：宿主 `target/fixtures`、`target/wasm-apps`（应用共享）等——删掉等于丢共享编译缓存；`cargo clean` 只对宿主自己的 target 目录用。
 - 仓库根级历史共享落点 `target/server-libs`（server-lib 拆出后 6 crate 的共享落点）/ `target/host-kits`（wasm-core-lib-split 后机制内核 + 能力域同族）由桌面端治理脚本**报告**（不删）；跨端测试迁出后 `wasmnest-test` 的 target 不在本仓统计内。
 - sccache 是编译缓存主力：`cargo clean` 后依赖不重编（命中缓存）。

@@ -59,6 +59,7 @@
     "resources": [
       "resources/config.properties",
       "resources/plugins/",
+      "resources/vcredist/",
       "../browser-runtime.lock.json"
     ],
     "icon": [
@@ -78,7 +79,7 @@
         "installerIcon": "icons/icon.ico",
         "installMode": "perMachine",
         "languages": ["SimpChinese", "English"],
-        "installerHooks": "nsis/icon-cache-refresh.nsh"
+        "installerHooks": "nsis/installer-hooks.nsh"
       }
     },
     "linux": {

@@ -3,7 +3,7 @@
 //! 数据源由应用 manifest 的 `update` 段声明（缺省 = 官方应用仓
 //! `7ZAI/wasmnest-apps`，tag `<slug>-v<X.Y.Z>`，资产 `<slug>-desktop-v<X.Y.Z>.zip`
 //! + 同名 `.json` 元数据）。纯判定（来源自证 / Release 挑选 / 元数据校验 /
-//! 下载参数自证）住在能力仓 `wasmnest_wasm_core::app_update`，与移动宿主共用；
+//! 下载参数自证）住在能力仓 `wasmnest-app-update` crate，与移动宿主共用；
 //! 本模块只做「取 manifest → 发 HTTP → 落盘校验」，不再复制一份判定逻辑。
 //!
 //! 职责边界：
@@ -31,15 +31,61 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tauri::State;
-use wasmnest_wasm_core::app_update::{
+use wasmnest_app_update::{
     asset_named, pick_latest_release, resolve_update_source, validate_download_args, validate_release_metadata,
     AppUpdateSource, CompatInfo,
 };
 use wasmnest_wasm_core::manager::host::PluginHost;
+use wasmnest_wasm_core::security::network_auth::NetworkAuthChecker;
 
 /// 本端标识（Release 资产名 / 元数据 `end` 段的判据）
 const END: &str = "desktop";
 const USER_AGENT: &str = concat!("wasmnest-desktop/", env!("CARGO_PKG_VERSION"));
+
+/// 宿主内置更新链路的授权主体（系统空间，不占插件账本）
+const SYSTEM_PLUGIN_ID: &str = "__system__";
+
+/// 官方更新源允许的跳转主机
+///
+/// 与 `wasmnest-app-update` 的来源形态一致：API 在 `api.github.com`，资产经
+/// `github.com` 302 到 GitHub 内容 CDN（`objects.github*.com` / `codeload...` /
+/// `release-assets...`）。这些域名是更新链路**预置声明**的合法目标；其它主机
+/// 一律 Stop（不跟随未知跳转）。
+const OFFICIAL_UPDATE_HOSTS: &[&str] = &[
+    "api.github.com",
+    "github.com",
+    "objects.githubusercontent.com",
+    "codeload.github.com",
+    "release-assets.githubusercontent.com",
+    "github-releases.githubusercontent.com",
+];
+
+/// 是否 GitHub 控制的内容 CDN（`*.githubusercontent.com`）
+///
+/// GitHub Release 资产的 302 目标会随其 CDN 调整而变化；按后缀判定只放行
+/// GitHub 自控域，既不写死易变的单个主机名，也不放宽到任意公网域。
+fn is_githubusercontent_host(host: &str) -> bool {
+    host == "githubusercontent.com" || host.ends_with(".githubusercontent.com")
+}
+
+/// 是否官方更新链路主机（首跳精确集合 + GitHub 内容 CDN 后缀）
+fn is_official_update_host(host: &str) -> bool {
+    OFFICIAL_UPDATE_HOSTS.contains(&host) || is_githubusercontent_host(host)
+}
+
+/// 是否官方更新链路的预置声明 URL
+///
+/// 只接受 HTTPS 默认端口：官方更新源是编译期固定的 GitHub 地址；非默认端口
+/// 不属于预置面，回落逐次授权。预置声明与移动宿主的 L2 内置声明同源，
+/// 避免同一更新链路在两端出现「一端免询问、一端弹系统主体」的分叉。
+fn is_official_update_url(url: &str) -> bool {
+    let Ok(parsed) = reqwest::Url::parse(url) else {
+        return false;
+    };
+    parsed.scheme() == "https"
+        && parsed.port_or_known_default() == Some(443)
+        && parsed.host_str().is_some_and(is_official_update_host)
+}
 
 /// `plugin_check_app_update` 的返回
 #[derive(Debug, Clone, Serialize)]
@@ -58,24 +104,80 @@ pub struct AppUpdateInfo {
     pub compat: Option<CompatInfo>,
 }
 
+/// 把应用更新判定的错误映射回宿主错误信封（分类与文案不变）
+///
+/// 判定 crate 零内部依赖、不背宿主信封，映射是消费方边界的责任。
+fn app_update_error(err: wasmnest_app_update::AppUpdateError) -> AppError {
+    match err {
+        wasmnest_app_update::AppUpdateError::Plugin(msg) => AppError::Plugin(msg),
+        wasmnest_app_update::AppUpdateError::Internal(msg) => AppError::Internal(msg),
+        wasmnest_app_update::AppUpdateError::InvalidInput(msg) => AppError::InvalidInput(msg),
+    }
+}
+
 /// 取应用 manifest 声明的更新源（缺声明 = 不参与更新检查）
 fn update_source_of(plugin: &wasmnest_wasm_core::manager::types::HostPluginInfo) -> Result<AppUpdateSource> {
-    resolve_update_source(plugin.update.as_ref(), &plugin.id)?.ok_or_else(|| {
-        AppError::InvalidInput(format!(
-            "Plugin '{}' does not declare an update source (manifest `update`); cannot check for updates",
-            plugin.id
-        ))
-    })
+    resolve_update_source(plugin.update.as_ref(), &plugin.id)
+        .map_err(app_update_error)?
+        .ok_or_else(|| {
+            AppError::InvalidInput(format!(
+                "Plugin '{}' does not declare an update source (manifest `update`); cannot check for updates",
+                plugin.id
+            ))
+        })
 }
 
 fn github_client() -> Result<reqwest::Client> {
     reqwest::Client::builder()
         .user_agent(USER_AGENT)
+        .redirect(official_redirect_policy())
         .build()
         .map_err(|e| AppError::Internal(format!("HTTP client build failed: {e}")))
 }
 
-async fn fetch_text(client: &reqwest::Client, url: &str, what: &str) -> Result<String> {
+/// 官方更新源的逐跳跳转裁决
+///
+/// 首跳授权由 [`gate_update_url`] 完成；本策略只放行官方主机之间的 302，并对
+/// 每一跳复用能力仓 `server-http` 的私网 / 协议静态裁决（不复制第二份 SSRF 规则）。
+fn official_redirect_policy() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        let previous: Vec<&str> = attempt.previous().iter().map(|u| u.as_str()).collect();
+        let host_ok = attempt.url().host_str().map(is_official_update_host).unwrap_or(false);
+        if host_ok && wasmnest_server_http::plugin_binding::egress::redirect_decision(attempt.url().as_str(), &previous)
+        {
+            attempt.follow()
+        } else {
+            attempt.stop()
+        }
+    })
+}
+
+/// 更新链路出站授权（宿主内置链路；非官方目标可弹窗，拒绝即 fail-visible）
+///
+/// 官方四域 / GitHub 内容 CDN 是更新链路的预置声明（与移动宿主 L2 内置声明
+/// 同源），直接放行；其余目标以系统空间 `__system__` 逐次授权，拒绝不会降级
+/// 为「照常发请求」。
+async fn gate_update_url(net_auth: &NetworkAuthChecker, url: &str) -> Result<()> {
+    if is_official_update_url(url) {
+        return Ok(());
+    }
+    let verdict = net_auth
+        .authorize_outbound(SYSTEM_PLUGIN_ID, url)
+        .await
+        .map_err(|e| AppError::Egress(format!("update egress check failed: {e}")))?;
+    if verdict.is_allowed() {
+        Ok(())
+    } else {
+        Err(AppError::Egress(format!(
+            "update target {} denied ({}); approve the official update source and retry",
+            verdict.origin(),
+            verdict.reason()
+        )))
+    }
+}
+
+async fn fetch_text(client: &reqwest::Client, net_auth: &NetworkAuthChecker, url: &str, what: &str) -> Result<String> {
+    gate_update_url(net_auth, url).await?;
     let resp = client
         .get(url)
         .header("Accept", "application/vnd.github+json")
@@ -99,10 +201,12 @@ async fn fetch_text(client: &reqwest::Client, url: &str, what: &str) -> Result<S
 /// 下载 zip 到临时文件并复算 sha256（不符即删文件报错；返回落盘路径）
 async fn download_zip_verified(
     client: &reqwest::Client,
+    net_auth: &NetworkAuthChecker,
     url: &str,
     dest: PathBuf,
     expected_sha256: &str,
 ) -> Result<PathBuf> {
+    gate_update_url(net_auth, url).await?;
     let resp = client
         .get(url)
         .send()
@@ -192,16 +296,25 @@ pub async fn plugin_check_app_update(
     let source = update_source_of(&plugin)?;
 
     let client = github_client()?;
-    let body = fetch_text(&client, &source.releases_api_url(), "check app update").await?;
+    let net_auth = plugin_host.wasm_host_ctx().net_auth().clone();
+    let body = fetch_text(
+        &client,
+        net_auth.as_ref(),
+        &source.releases_api_url(),
+        "check app update",
+    )
+    .await?;
     let releases: serde_json::Value =
         serde_json::from_str(&body).map_err(|e| AppError::Internal(format!("check app update: bad JSON: {e}")))?;
-    let picked = pick_latest_release(&releases, &source)?;
+    let picked = pick_latest_release(&releases, &source).map_err(app_update_error)?;
     let version = picked.version.to_string();
-    let meta_asset = asset_named(&picked.assets, &source.metadata_asset_name(END, &version))?;
-    let meta_body = fetch_text(&client, &meta_asset.url, "check app update").await?;
+    let meta_asset =
+        asset_named(&picked.assets, &source.metadata_asset_name(END, &version)).map_err(app_update_error)?;
+    let meta_body = fetch_text(&client, net_auth.as_ref(), &meta_asset.url, "check app update").await?;
     let meta: serde_json::Value = serde_json::from_str(&meta_body)
         .map_err(|e| AppError::Internal(format!("check app update: bad metadata JSON: {e}")))?;
-    let (zip_asset, sha256, bytes, compat) = validate_release_metadata(&meta, &plugin.id, END, &version, &source)?;
+    let (zip_asset, sha256, bytes, compat) =
+        validate_release_metadata(&meta, &plugin.id, END, &version, &source).map_err(app_update_error)?;
 
     Ok(AppUpdateInfo {
         plugin_id: plugin.id,
@@ -238,14 +351,15 @@ pub async fn plugin_download_update(
         .find(|p| p.id == plugin_id)
         .ok_or_else(|| AppError::Plugin(format!("Plugin not found: {plugin_id}")))?;
     let source = update_source_of(&plugin)?;
-    let (_tag, version) = validate_download_args(&source, END, &tag, &zip_asset, &sha256)?;
+    let (_tag, version) = validate_download_args(&source, END, &tag, &zip_asset, &sha256).map_err(app_update_error)?;
     let url = source.release_download_url(&tag, &zip_asset);
     let dest = std::env::temp_dir()
         .join("wasmnest-plugin-updates")
         .join(&plugin_id)
         .join(&zip_asset);
     let client = github_client()?;
-    let path = download_zip_verified(&client, &url, dest, &sha256).await?;
+    let net_auth = plugin_host.wasm_host_ctx().net_auth().clone();
+    let path = download_zip_verified(&client, net_auth.as_ref(), &url, dest, &sha256).await?;
     tracing::info!(
         plugin_id = %plugin_id,
         tag = %tag,
@@ -261,7 +375,7 @@ pub async fn plugin_download_update(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wasmnest_wasm_core::app_update::PluginUpdateDecl;
+    use wasmnest_app_update::PluginUpdateDecl;
     // `PluginState` / `PluginType` 只在 `manifest` 公开；`manager::types` 是私有
     // `use` 转发（不可经该路径导入）——测试模块按真源路径取
     use wasmnest_wasm_core::manager::types::HostPluginInfo;
@@ -324,5 +438,28 @@ mod tests {
         assert_eq!(source.repo, "acme/widgets");
         assert_eq!(source.slug, "widgets");
         assert_eq!(source.tag_prefix, "release-");
+    }
+
+    /// 官方更新预置声明覆盖 GitHub 现行 / 历史内容 CDN，且不放宽任意域
+    #[test]
+    fn official_update_hosts_cover_github_content_cdn() {
+        for url in [
+            "https://api.github.com/repos/x/y/releases?per_page=100",
+            "https://github.com/x/y/releases/download/t/a.zip",
+            "https://objects.githubusercontent.com/x",
+            "https://release-assets.githubusercontent.com/x",
+            "https://github-releases.githubusercontent.com/x",
+        ] {
+            assert!(is_official_update_url(url), "应命中官方预置声明: {url}");
+        }
+        for url in [
+            "https://api.github.com.evil.example/x",
+            "http://api.github.com/x",
+            "https://api.github.com:8443/x",
+        ] {
+            assert!(!is_official_update_url(url), "不得放宽预置声明: {url}");
+        }
+        assert!(is_official_update_host("foo.githubusercontent.com"));
+        assert!(!is_official_update_host("evil.example"));
     }
 }

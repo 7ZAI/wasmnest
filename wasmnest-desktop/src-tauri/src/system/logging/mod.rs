@@ -196,21 +196,21 @@ const NON_BLOCKING_BUFFER_LINES: usize = 20_000;
 /// 只兜 `info` 会让「点开应用后没有日志滚动」的老症状残留一半。
 const DEV_CONSOLE_FALLBACK_LEVEL: &str = "debug";
 
-/// dev 控制台附加的库噪音降噪指令（`EnvFilter` target 语法，仅 dev 生效）
+/// dev 日志附加的库噪音降噪指令（`EnvFilter` target 语法，仅 dev 生效，
+/// 控制台与运行时文件层共用）
 ///
-/// `yamux::connection::rtt`：yamux 的 keep-alive RTT 探活（`sending ping` /
-/// `received pong … estimated round-trip-time`）走 `log::debug!`，经 `LogTracer` 桥成
-/// tracing 事件后**每秒每条连接至少打一条**，开发者看到的就是无信息量的心跳刷屏。
-/// 该模块只产出探活记录；yamux 的连接 / 流生命周期 debug（`yamux::connection` 等
-/// 其它 target）照常放行。
+/// - `yamux::connection::rtt`：keep-alive RTT 探活（`sending ping` /
+///   `received pong … estimated round-trip-time`），每个连接每秒至少一条。
+/// - `libp2p_ping::handler`：逐连接 ping 成功心跳（默认 15s 一次）；失败诊断由
+///   对等网络引擎自己的日志承载。
+/// - `libp2p_stream::control` / `libp2p_stream::shared`：每次开流的控制面流水账
+///   （`Requesting new stream` / `Returning sender …`），正常传输期间按操作频率刷屏。
+/// - `mdns_sd`：共享守护内部 tick / 缓存流水账。
 ///
-/// 为什么不需要 `libp2p_swarm`：libp2p-swarm 的 `Swarm::poll` / `Connection::poll` /
-/// `Pool::poll` 是 `#[instrument]` **span**，桌面有真订阅器时 fmt 层不打印 span 事件
-/// （移动端经 tracing→log 桥接成行，故在那里按 span 名单独抑制）。
-///
-/// 指令不覆盖已有配置（target 指令优先级高于全局级别）；若要临时看全量库 debug，
-/// 用 `RUST_LOG`（优先级最高，整串覆盖）。
-const DEV_CONSOLE_NOISE_DIRECTIVES: &str = "yamux::connection::rtt=info";
+/// 以上模块只产出心跳与内部流水账；同 crate 的连接 / 协议协商 / 失败 debug 住在
+/// 其它 target，照常放行。该指令不覆盖已有配置（target 指令优先级高于全局级别）；
+/// 若要临时看全量库 debug，用 `RUST_LOG`（优先级最高，整串覆盖）。
+const DEV_LOG_NOISE_DIRECTIVES: &str = "yamux::connection::rtt=info,libp2p_ping::handler=info,libp2p_stream::control=info,libp2p_stream::shared=info,mdns_sd=info";
 
 /// 判断过滤器表达式里是否已有「全局指令」（不带 `=` 的裸级别段，如 `info` / `debug`）
 fn has_global_directive(raw: &str) -> bool {
@@ -236,7 +236,7 @@ fn has_global_directive(raw: &str) -> bool {
 /// 控制台默认关闭，显式开启者应拿到自己写的过滤器。需要换级别时用 `RUST_LOG`
 /// （优先级最高，由 `console_env_filter` 处理，不经过本函数）。
 ///
-/// dev 另统一追加 `DEV_CONSOLE_NOISE_DIRECTIVES`（不受持久化配置影响）：设备侧
+/// dev 另统一追加 `DEV_LOG_NOISE_DIRECTIVES`（不受持久化配置影响）：设备侧
 /// logcat 的同类库心跳由 `wasmnest-mobile/src-tauri/src/system/logging.rs` 抑制，
 /// 两端同一口径。
 fn console_filter_string(dev: bool, configured: &str) -> String {
@@ -251,7 +251,7 @@ fn console_filter_string(dev: bool, configured: &str) -> String {
     } else {
         format!("{configured},{DEV_CONSOLE_FALLBACK_LEVEL}")
     };
-    format!("{widened},{DEV_CONSOLE_NOISE_DIRECTIVES}")
+    format!("{widened},{DEV_LOG_NOISE_DIRECTIVES}")
 }
 
 /// 控制台层过滤器：`RUST_LOG` 优先，其次按 `console_filter_string` 展开配置
@@ -293,8 +293,16 @@ pub fn build_logging(
     // 注意：fmt::layer 的 S 泛型必须在嵌套链中自由推断（悬挂），故逐层内联、不封装帮助函数
 
     // runtime 层 filter：级别可热调（reload handle 存入 setup，02 使用）
+    // dev 构建强制 debug 时会放行所有库内部 debug，第三方传输栈的心跳 / 开流流水账
+    // 按连接与操作频率持续落盘（实测单日数千行）；因此 dev 的文件层与控制台共用同一
+    // 组降噪指令。release 保持配置原值：显式配置 debug 的开发者应拿到全量日志。
     let file_level = if dev { "debug" } else { log_config.file_level.as_str() };
-    let (runtime_filter, file_level_reload) = reload::Layer::new(EnvFilter::new(file_level));
+    let runtime_filter_expr = if dev {
+        format!("{file_level},{DEV_LOG_NOISE_DIRECTIVES}")
+    } else {
+        file_level.to_string()
+    };
+    let (runtime_filter, file_level_reload) = reload::Layer::new(EnvFilter::new(&runtime_filter_expr));
     // json 模式事件行带完整 span 链（`with_span_list`，json() 默认已开）：
     // error.json 行可凭 `spans[].fields.request_id/session_id` 按 key 检索（与
     // text 模式对称）。span 字段必须由 json 层自己的 `JsonFields` 格式化（默认

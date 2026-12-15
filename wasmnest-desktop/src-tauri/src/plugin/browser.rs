@@ -4,7 +4,7 @@
 //! `wasmnest-server-browser`；本文件补宿主才有的那一半：权限门、出站授权复用、
 //! 审计事件与 sidecar 装配。
 //!
-//! 四件同处（与 http / stt / pty 样板一致）：端口实现 / `install` 装配自报 /
+//! 四件同处（与 http / pty 样板一致）：端口实现 / `install` 装配自报 /
 //! 白名单声明 + 强制引用行 / 装配器静态。
 //!
 //! `render` 的授权复用既有站点授权记录库（与 `network:http` 同库）：同一 origin
@@ -24,6 +24,7 @@ use crate::browser_runtime::{BrowserRenderService, BrowserRuntime};
 static BROWSER_RUNTIME: std::sync::OnceLock<Arc<BrowserRuntime>> = std::sync::OnceLock::new();
 
 wasmnest_host_kit::expect_host_module!(wasmnest_server_browser::MODULE_NAME);
+use crate::plugin::host_app::CtxAppHandle;
 use wasmnest_server_browser as _;
 
 /// 宿主闸门：权限判定与出站授权。
@@ -119,7 +120,8 @@ impl BrowserPorts for HostBrowserPorts {
                 wait_until = request.wait_until.as_str(),
                 timeout_ms = request.timeout_ms,
                 status = page.status,
-                content_bytes = page.payload.len(),
+                content_bytes = page.payload.as_ref().map_or(0, String::len),
+                captured = page.captured.is_some(),
                 duration_ms,
                 outcome = "ok",
                 "browser render finished"
@@ -150,7 +152,7 @@ fn normalized_origin(raw: &str) -> String {
 /// 装配回调：端口（实例级 + 进程级）与浏览器运行时。
 fn install(host: Arc<dyn HostPorts>) {
     let ctx = downcast_host::<WasmHostContext>(host.as_ref());
-    let runtime = BrowserRuntime::from_app(ctx.app_handle());
+    let runtime = BrowserRuntime::from_app(ctx.app_handle().map(|a| a.as_ref()));
     let _ = BROWSER_RUNTIME.set(Arc::clone(&runtime));
     let backend: Arc<dyn BrowserRenderService> = runtime;
     let ports: Arc<dyn BrowserPorts> = Arc::new(HostBrowserPorts {
@@ -174,6 +176,17 @@ pub async fn shutdown_browser_runtime() {
     if let Some(runtime) = BROWSER_RUNTIME.get() {
         runtime.shutdown().await;
     }
+}
+
+/// 注册宿主退出时的浏览器 sidecar 回收钩子（装配层调用）。
+///
+/// 注册点住本域：`system::lifecycle` 只提供钩子注册 API，不反向依赖插件域；
+/// `bootstrap/run.rs` 是唯一装配者（依赖方向 bootstrap → {system, plugin}）。
+/// 优先级 12 = 早于插件停用，避免停用流程等待一个已失效的进程。
+pub fn register_shutdown_hook() {
+    crate::system::lifecycle::lifecycle_registry().on_shutdown("browser-runtime-reclaim", 12, || async {
+        shutdown_browser_runtime().await;
+    });
 }
 
 #[cfg(test)]
@@ -230,7 +243,8 @@ mod tests {
             url,
             wait_until: WaitUntil::DomContentLoaded,
             timeout_ms: 30_000,
-            script: "() => null",
+            script: Some("() => null"),
+            capture: None,
         }
     }
 
@@ -244,7 +258,7 @@ mod tests {
         assert_eq!(wasmnest_server_browser::MODULE_NAME, "browser");
         assert_eq!(
             wasmnest_server_browser::MODULE_INTERFACES,
-            &["wasmnest:browser@0.0.1/host-browser"],
+            &["wasmnest:browser@0.0.2/host-browser"],
             "接口路径必须与 WIT 契约逐字一致"
         );
         assert_eq!(
@@ -262,7 +276,8 @@ mod tests {
             result: Ok(RenderedPage {
                 status: 200,
                 final_url: "https://example.com/".to_string(),
-                payload: "{}".to_string(),
+                payload: Some("{}".to_string()),
+                captured: None,
             }),
         });
         let ports = ports(
@@ -288,7 +303,8 @@ mod tests {
             result: Ok(RenderedPage {
                 status: 200,
                 final_url: "https://example.com/".to_string(),
-                payload: "{\"title\":\"x\"}".to_string(),
+                payload: Some("{\"title\":\"x\"}".to_string()),
+                captured: None,
             }),
         });
         let ports = ports(

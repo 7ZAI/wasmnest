@@ -2,7 +2,7 @@
 //!
 //! 本模块**留在宿主内**（不随 lib 走）：server 各 lib 反向需要的宿主能力
 //! （AppContext / AppHandle / MessageBus / power / mdns / auth_center / config）
-//! 全部在这里包装成 [`wasmnest_server_base::ports`] 的 trait 实现；bootstrap
+//! 全部在这里包装成 [`wasmnest_base::ports`] 的 trait 实现；bootstrap
 //! （`lib.rs` setup）构造 [`ServerPorts`] 并 [`init`]。
 //!
 //! 语义约定：所有「无头 / 单测上下文」分支与既有 `AppContext::try_global()` /
@@ -16,11 +16,12 @@ use async_trait::async_trait;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tauri::{Emitter, Manager};
-use wasmnest_server_base::config::NetworkConfig;
-use wasmnest_server_base::identity::AuthenticatedIdentity;
-use wasmnest_server_base::ports::{
-    AuthCenter, ConfigPort, EventSink, MdnsAdvertiserPort, MdnsPort, MdnsTypeSubscription, PathsPort, PluginInvoker,
-    PowerPort, RuntimePort, ServerLifecycleEvent, ServerLifecyclePort, ServerPorts, ServerStatusPort, SystemInfoPort,
+use wasmnest_base::config::NetworkConfig;
+use wasmnest_base::identity::AuthenticatedIdentity;
+use wasmnest_base::ports::{
+    AuthCenter, ConfigPort, EndpointFrameSink, EventSink, MdnsAdvertiserPort, MdnsPort, MdnsTypeSubscription,
+    PathsPort, PluginInvoker, PowerPort, RuntimePort, ServerLifecycleEvent, ServerLifecyclePort, ServerPorts,
+    ServerStatusPort, SystemInfoPort,
 };
 
 // ==================== PluginInvoker ====================
@@ -283,9 +284,12 @@ pub struct HostServerLifecyclePort;
 
 #[async_trait]
 impl ServerLifecyclePort for HostServerLifecyclePort {
-    async fn start_server(&self, port: u16) -> Result<()> {
-        // faces 由组合根装配（ws 面不认识 http 面，零横向靠注入而非引用）
-        crate::server::runner::ServerRunner::global().start(port).await
+    async fn start_server(&self, http_port: u16, ws_port: u16) -> Result<()> {
+        // faces 由组合根各自装配（ws 面不认识 http 面，零横向靠注入而非引用）；
+        // 两面各监听自己的端口
+        crate::server::runner::ServerRunner::global()
+            .start(http_port, ws_port)
+            .await
     }
 
     async fn stop_server(&self) -> Result<()> {
@@ -310,7 +314,7 @@ pub struct HostServerStatusPort;
 
 #[async_trait]
 impl ServerStatusPort for HostServerStatusPort {
-    async fn status_info(&self) -> wasmnest_server_base::status::ServerStatusInfo {
+    async fn status_info(&self) -> wasmnest_base::status::ServerStatusInfo {
         crate::server::supervisor::ServerSupervisor::global()
             .get_status_info()
             .await
@@ -380,26 +384,67 @@ impl MdnsPort for HostMdnsPort {
 
 // ==================== 装配便捷面 ====================
 
+/// 端点帧出口工厂（端宿主 ws 域装配时注入）
+///
+/// server 只消费中立 trait [`EndpointFrameSink`]，不认识 `WsPorts` 等能力域类型；
+/// 出口必须绑定到**当下的**总线（late-bound 总线要求出口与总线同源）。
+pub type FrameSinkFactory =
+    Arc<dyn Fn(&Arc<crate::wasm_core::bus::MessageBus>) -> Arc<dyn EndpointFrameSink> + Send + Sync>;
+
+/// 进程级工厂注册表：ws 域的 `install` 在插件激活前登记（早于任何端点帧投递）。
+static FRAME_SINK_FACTORY: std::sync::OnceLock<FrameSinkFactory> = std::sync::OnceLock::new();
+
+/// 登记端点帧出口工厂（ws 域装配自报；幂等，多实例装配保留第一份等价工厂）
+pub fn set_frame_sink_factory(factory: FrameSinkFactory) {
+    if FRAME_SINK_FACTORY.set(factory).is_err() {
+        tracing::debug!("endpoint frame sink factory already installed; keeping the first one");
+    }
+}
+
+/// 延迟解析出口工厂：端口装配可能早于 ws 域自报，故每次投帧时再取。
+///
+/// 未登记时显式报错并按 `Unavailable` 结算（fail-visible，不静默丢帧）——
+/// 生产装配链里 ws 域 `install` 一定先于插件激活，走到这里意味着装配面分裂。
+fn frame_sink_for(bus: &Arc<crate::wasm_core::bus::MessageBus>) -> Arc<dyn EndpointFrameSink> {
+    match FRAME_SINK_FACTORY.get() {
+        Some(factory) => factory(bus),
+        None => {
+            tracing::error!(
+                "endpoint frame sink factory not installed; dropping endpoint frame (ws ports not assembled)"
+            );
+            Arc::new(UnavailableFrameSink)
+        }
+    }
+}
+
+/// 未装配时的显性拒绝出口（只做失败结算与错误留痕）
+struct UnavailableFrameSink;
+
+impl EndpointFrameSink for UnavailableFrameSink {
+    fn deliver_endpoint_frame(&self, owner: &str, endpoint_id: &str, client_id: &str, kind: &str, payload: Vec<u8>) {
+        let label = format!("{endpoint_id}/{client_id}");
+        tracing::error!(
+            owner,
+            endpoint = %label,
+            kind,
+            payload_len = payload.len(),
+            "endpoint frame sink unavailable; frame dropped"
+        );
+        wasmnest_base::ws_frame::settle(owner, &label, wasmnest_base::ws_frame::FrameDispatch::Unavailable);
+    }
+}
+
 /// 宿主壳标准装配（bootstrap 调用；全部实现均为上述 Host* 单态包装）
 ///
 /// `app_handle` 随装配传入供 [`HostPathsPort`] 直取（注册前的窗口也能解析路径）；
 /// `None` = 无头 / 单测装配面（无句柄，路径面回退全局）。
 pub fn assemble(app_handle: Option<Arc<tauri::AppHandle>>) -> ServerPorts {
+    let frame_sink_for: FrameSinkFactory = Arc::new(frame_sink_for);
+
     ServerPorts {
         plugin_invoker: Arc::new(HostPluginInvoker),
         auth_center: Arc::new(HostAuthCenter),
-        bus: Arc::new(HostBusPort::late_bound(
-            current_bus,
-            // 端点帧出口工厂：晚绑形态下按**当下的总线**现造——
-            // 出口与总线必须同源（多上下文下错绑会把帧投进别的实例）。
-            // 内核只认中立 trait `EndpointFrameSink`（issue #17：内核不再依赖
-            // ws 能力域的端口类型），故此处把本域端口包成它。
-            Arc::new(|bus| {
-                wasmnest_server_websocket::plugin_binding::endpoint_frame_sink(Arc::new(
-                    crate::plugin::ws::HostWsPorts::from_bus(Arc::clone(bus)),
-                ))
-            }),
-        )),
+        bus: Arc::new(HostBusPort::late_bound(current_bus, frame_sink_for)),
         event_sink: Arc::new(HostEventSink),
         paths: Arc::new(HostPathsPort::new(app_handle.clone())),
         system_info: Arc::new(HostSystemInfoPort),

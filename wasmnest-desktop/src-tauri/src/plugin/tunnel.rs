@@ -28,11 +28,11 @@ use std::any::Any;
 use std::sync::{Arc, OnceLock};
 
 use async_trait::async_trait;
+use wasmnest_base::config::NetworkConfig;
+use wasmnest_base::face::PeerFaceResolver;
+use wasmnest_base::service::ServiceRegistry;
+use wasmnest_base::transport::TransportFace;
 use wasmnest_host_kit::ports::{downcast_host, HostPorts};
-use wasmnest_server_base::config::NetworkConfig;
-use wasmnest_server_base::face::PeerFaceResolver;
-use wasmnest_server_base::service::ServiceRegistry;
-use wasmnest_server_core::TransportFace;
 use wasmnest_server_peer_net::tunnel::plugin_binding::{BoxedBlocked, TunnelPorts};
 use wasmnest_server_peer_net::tunnel::{
     PeerFaceListener, PeerFaceStarter, TunnelError, TunnelManager, CODE_PROXY_BIND_FAILED, CODE_TUNNEL_UNAVAILABLE,
@@ -129,7 +129,7 @@ impl PeerFaceStarter for DesktopPeerFaceStarter {
                     let _ = tx.send(Err(e));
                     return;
                 }
-                match wasmnest_server_core::app::serve_peer_face_on(listener, &config, faces, Some(resolver)).await {
+                match wasmnest_base::transport::serve_peer_face_on(listener, &config, faces, Some(resolver)).await {
                     Ok((addr, handle, server)) => {
                         let _ = tx.send(Ok((addr, handle)));
                         if let Err(e) = server.await {

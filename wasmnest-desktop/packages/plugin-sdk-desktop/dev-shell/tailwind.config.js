@@ -66,14 +66,17 @@ export default {
           light: 'var(--color-primary-light)',
         },
       },
+      /* 字号必须显式带行高：v3 下这里只设字号，行高由 :root 的 1.5 继承下来；
+         v4 会给覆盖过的字号补默认相对行高（text-xs ≈ 1.333），不钉住就会改变行距。
+         行高写成无单位数值，与原来的继承口径一致（随字号等比）。 */
       fontSize: {
-        xs: 'calc(12px * var(--ui-scale))',
-        sm: 'calc(14px * var(--ui-scale))',
-        base: 'calc(16px * var(--ui-scale))',
-        lg: 'calc(18px * var(--ui-scale))',
-        xl: 'calc(20px * var(--ui-scale))',
-        '2xl': 'calc(24px * var(--ui-scale))',
-        '3xl': 'calc(30px * var(--ui-scale))',
+        xs: ['calc(12px * var(--ui-scale))', { lineHeight: '1.5' }],
+        sm: ['calc(14px * var(--ui-scale))', { lineHeight: '1.5' }],
+        base: ['calc(16px * var(--ui-scale))', { lineHeight: '1.5' }],
+        lg: ['calc(18px * var(--ui-scale))', { lineHeight: '1.5' }],
+        xl: ['calc(20px * var(--ui-scale))', { lineHeight: '1.5' }],
+        '2xl': ['calc(24px * var(--ui-scale))', { lineHeight: '1.5' }],
+        '3xl': ['calc(30px * var(--ui-scale))', { lineHeight: '1.5' }],
       },
       fontFamily: {
         sans: ['Inter', 'system-ui', 'sans-serif'],

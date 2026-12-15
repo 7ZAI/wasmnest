@@ -23,6 +23,22 @@ pub struct PeerNodeConfig {
     pub listen_port: u16,
 }
 
+/// 本机 peer 节点只读投影（WIT `peer-node-info`，T21）
+///
+/// 不含任何票据 / 长期密钥；`addrs` 是给对端拨号用的多地址候选（LAN 在前，
+/// 仅 relay 预留生效时追加 circuit）。
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct PeerNodeInfo {
+    /// 本机节点 id（64 位小写 hex；宿主身份指纹）
+    pub node_id: String,
+    /// 生效的设备名（空 = 宿主未命名）
+    pub device_name: String,
+    /// 可拨 multiaddr
+    pub addrs: Vec<String>,
+    /// relay 控制面状态词（relay-idle / relay-connecting / relay-reserved / relay-lost）
+    pub relay_state: String,
+}
+
 /// 对等网络能力 trait —— 函数签名与 WIT `host-peer` 一一对应，
 /// JSON 载荷在绑定层完成字符串 ↔ Value 转换
 pub trait HostPeer {
@@ -113,4 +129,19 @@ pub trait HostPeer {
         &self,
         paths: &[serde_json::Value],
     ) -> Result<serde_json::Value, HostError>;
+    /// 本机身份 + 当前可拨地址 + relay 控制面状态（T21）。
+    ///
+    /// 节点未启动时报错（fail-visible，不返回空身份冒充「未命名设备」）；
+    /// 不返回任何票据 / 长期密钥。
+    fn peer_node_info(&self) -> Result<PeerNodeInfo, HostError>;
+    /// 建立 / 释放本插件在本机共享节点上的 relay 预留（幂等，按插件引用计数）。
+    ///
+    /// `enable = true` + 空地址列表 → 显性错误；同一插件重复调用 = 全量替换；
+    /// `enable = false` 释放本插件份额（其他插件 / 隧道的预留不受影响）。
+    /// 返回当前 node-info。
+    fn peer_configure_relay(
+        &self,
+        relay_addrs: &[String],
+        enable: bool,
+    ) -> Result<PeerNodeInfo, HostError>;
 }

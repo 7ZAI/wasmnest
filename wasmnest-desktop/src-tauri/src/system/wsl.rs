@@ -12,7 +12,7 @@
 
 use crate::Result;
 use encoding_rs::UTF_16LE;
-use wasmnest_server_base::process::create_command;
+use wasmnest_base::process::create_command;
 
 /// WSL 发行版信息
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]

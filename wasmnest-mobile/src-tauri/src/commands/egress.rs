@@ -85,3 +85,34 @@ fn require_egress_host(
         "egress policy decisions (desktop-target declaration / consent resolution) must be made by the host frontend",
     )
 }
+/// 前端批量授权弹窗回执（EgressConsentDialog 批量模式确认时调用）
+///
+/// `decision`：`allow` | `deny` | `deny_always`（未知值显性报错，不猜）；
+/// 与单条回执同一宿主门——回执即替用户裁决外网授权，应用前端不得代答。
+#[tauri::command]
+pub async fn egress_consent_resolve_batch(
+    app_handle: tauri::AppHandle,
+    webview: tauri::Webview,
+    request_id: String,
+    decision: String,
+    credential: String,
+) -> Result<()> {
+    require_egress_host(
+        &app_handle,
+        webview.label(),
+        "egress_consent_resolve_batch",
+        &credential,
+    )?;
+    let Some(decision) = crate::egress::BatchConsentDecision::parse(&decision) else {
+        return Err(crate::AppError::InvalidInput(format!(
+            "unknown batch consent decision: {decision}"
+        )));
+    };
+    let handled = crate::egress::policy()
+        .resolve_batch_consent(&request_id, decision)
+        .await;
+    if !handled {
+        tracing::warn!(request_id = %request_id, "egress: batch consent resolve for unknown request_id");
+    }
+    Ok(())
+}

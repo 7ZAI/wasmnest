@@ -124,8 +124,6 @@ pub fn run() {
             // 初始化移动端设置管理器 (JSON 文件存储)
             let app_data_dir = app_handle.path().app_data_dir().expect("Failed to get app data dir");
 
-            // 初始化 Egress Policy（授权记忆持久层加载）
-            crate::egress::init(app_data_dir.clone());
             let settings_manager = Arc::new(SettingsManager::new(&app_data_dir)?);
             app.manage(settings_manager.clone());
 
@@ -146,18 +144,16 @@ pub fn run() {
             // 创建插件数据库连接（WASM Host Function 使用；
             // std Mutex：SQL 为同步操作，host fn 同步取锁，避免 block_on 绕行）
             let db_path = app_data_dir.join("wasmnest_plugins.db");
-            // 连接所有权交 wasm-core `Database`；**建表与迁移的真源也在 crate 内**
-            // （`init_schema` → `../wasmnest-lib/wasmnest-wasm-core/src/db/schema.sql`，单一
-            // 事实源）：宿主不自持 DDL 副本——曾自持的那份与内核
-            // 真源漂移出旧形状 `plugin_auth_records`（缺 id），使 fs 授权记录读写
-            // 全失败（2026-10-14 设备实证 `no such column: id`）。已装设备的旧形状
-            // 库由内核侧对账迁移（`Database::init_schema` 内），宿主不再知表形状。
-            let plugin_db = Arc::new(std::sync::Mutex::new(
-                wasmnest_wasm_core::db::Database::from_connection(
-                    rusqlite::Connection::open(&db_path)
-                        .map_err(|e| anyhow::anyhow!("Failed to open plugin DB: {}", e))?,
-                ),
-            ));
+            // 连接所有权交 `wasmnest-host-sqlite::Database`（双端共用一份实现）；
+            // **建表与迁移的真源也在该 crate**（`init_schema` →
+            // `../wasmnest-lib/wasmnest-host-sqlite/src/schema.sql`，单一事实源）：
+            // 宿主不自持 DDL 副本——曾自持的那份与内核真源漂移出旧形状
+            // `plugin_auth_records`（缺 id），使 fs 授权记录读写全失败
+            // （2026-10-14 设备实证 `no such column: id`）。已装设备的旧形状库由
+            // 实现侧对账迁移（`Database::init_schema` 内），宿主不再知表形状。
+            let plugin_db = Arc::new(std::sync::Mutex::new(wasmnest_host_sqlite::Database::from_connection(
+                rusqlite::Connection::open(&db_path).map_err(|e| anyhow::anyhow!("Failed to open plugin DB: {}", e))?,
+            )));
             // 主库 schema 幂等初始化（settings / plugin_storage / plugin_secrets /
             // plugin_auth_policies / plugin_auth_records + 版本迁移，全部由内核真源定义）
             plugin_db
@@ -166,10 +162,18 @@ pub fn run() {
                 .init_schema()
                 .map_err(|e| anyhow::anyhow!("Failed to init plugin DB schema: {}", e))?;
 
+            // 初始化 Egress Policy：授权记忆 / 策略真源 = 主库授权账本
+            // （与桌面同一 plugin_auth_records / plugin_auth_policies 形状；
+            // 旧 egress_grants.json / egress_policy.json 在此一次性迁移）。
+            crate::egress::init(plugin_db.clone(), app_data_dir.clone());
+
             // 旧文件落盘 KV（plugins/*.json）→ 主库 plugin_storage 表一次性迁移；
             // 随后旧版对等网络数据迁移（写入 DB-backed 插件存储；幂等，失败均不阻断启动）
             {
-                let storage = crate::plugin::storage::PluginStorage::new(plugin_db.clone());
+                let storage = crate::plugin::storage::PluginStorage::from_ports(
+                    std::sync::Arc::new(wasmnest_host_sqlite::SqliteKvRepository::new(plugin_db.clone())),
+                    std::sync::Arc::new(wasmnest_host_sqlite::SqliteAuthLedger::new(plugin_db.clone())),
+                );
                 if let Err(e) = storage.migrate_file_store_to_db(&app_data_dir) {
                     tracing::warn!(error = %e, "legacy plugin storage file migration failed");
                 }
@@ -335,6 +339,7 @@ pub fn run() {
             commands::connection::set_link_crypto_context,
             // Egress Policy（外网授权弹窗回执 + 桌面端目标声明；设置页管理面已随死路由退役）
             commands::egress::egress_consent_resolve,
+            commands::egress::egress_consent_resolve_batch,
             commands::egress::egress_declare_desktop_target,
             // HTTP 代理：前端唯一出站口，`request_id` 多路复用
             commands::http_proxy::http_request,
@@ -347,7 +352,6 @@ pub fn run() {
             commands::connection::ws_reconnect,
             commands::connection::set_auto_reconnect,
             commands::connection::get_ws_token,
-            commands::connection::get_ws_url,
             // 终端链路（协议客户端已迁插件 `com.wasmnest.bedcode`）：
             // terminal_subscribe / unsubscribe / unsubscribe_all / remove /
             // send_input / ack_rendered / get_history / get_state 八命令已随

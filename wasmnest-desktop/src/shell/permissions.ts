@@ -50,8 +50,6 @@ export const PERMISSION_I18N_KEY: Record<string, string> = {
   'tunnel:probe': 'tunnelProbe',
   'audio:capture': 'audioCapture',
   'audio:io': 'audioIo',
-  'stt:infer': 'sttInfer',
-  'stt:model': 'sttModel',
   'ui:globalEntry': 'uiGlobalEntry',
   'network:http': 'networkHttp',
   'network:browser': 'networkBrowser',

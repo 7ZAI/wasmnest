@@ -246,8 +246,8 @@ fn parse_path_payload(payload_json: &str, op: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::plugin::test_ctx::build_host_ctx_at;
     use wasmnest_wasm_core::host_api::grant_permissions;
-    use wasmnest_wasm_core::test_support::build_host_ctx_at;
 
     const PLUGIN: &str = "test-plugin";
 

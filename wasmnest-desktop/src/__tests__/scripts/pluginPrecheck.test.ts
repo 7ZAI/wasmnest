@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -12,13 +13,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 // 桌面端脚本不是 TS 工程的一部分，按相对路径直引真实实现（与 pluginWatchCopy.test.ts
 // 同一口径）；模块导入无副作用（CLI 直执行入口按 process.argv[1] 判定，测试里不触发）。
-// 四步与陈旧判定均为可注入依赖的导出：本文件注入记录器 / 临时目录，绝不触发真实构建。
+// 五步与陈旧判定均为可注入依赖的导出：本文件注入记录器 / 临时目录，绝不触发真实构建。
 import {
   cleanPluginArtifacts,
   ensurePluginBuilds,
   ensurePluginFrontends,
   ensurePluginManifests,
   ensurePluginWasm,
+  ensureRuntimeCopies,
   frontendStaleReason,
   pruneStalePluginDirs,
   rebuildAllPluginArtifacts,
@@ -28,18 +30,19 @@ import {
 } from '../../../scripts/plugin-precheck.mjs'
 
 /**
- * 插件产物预检四步的行为锁（issue #12 / spec §4.1：行为断言 + 轻量接线锁）
+ * 插件产物预检五步的行为锁（issue #12 / spec §4.1：行为断言 + 轻量接线锁）
  *
  * 背景：dev 预检已从 dev-run.js 内联实现收进 scripts/plugin-precheck.mjs，接线面
  * 只留一条「runPluginPrecheck 先于宿主启动」的轻量锁（pluginWatchCopy.test.ts）；
- * 四步各自的判据与顺序在这里用**可注入依赖 + 真实临时目录**承载：
+ * 五步各自的判据与顺序在这里用**可注入依赖 + 真实临时目录**承载：
  *   1. 陈旧判定：产物缺失 / 源码（端 rust/ · 应用级 ../rust/ · SDK rust/src）比产物新 /
  *      构建产物目录（target / dist / node_modules）不算源码；
  *   2. ensurePluginWasm：`--out` 直写宿主产物目录（2026-10-23 修复的接线）、
  *      dist 在场走 `--rust-only` 快路径、产物最新零构建（幂等秒过）、失败 fail-fast；
  *   3. ensurePluginFrontends：skipWatch 插件不预重建、`--frontend-only --out`；
  *   4. ensurePluginManifests：skipWatch / 产物目录缺失跳过，真实同步出 wasmHash；
- *   5. runPluginPrecheck：四步顺序 = WASM → 前端 → 清单 → 退役清理。
+ *   5. ensureRuntimeCopies：运行时副本缺失 / 陈旧时整目录重铺，复制失败 fail-fast；
+ *   6. runPluginPrecheck：五步顺序 = WASM → 前端 → 清单 → 退役清理 → 运行时副本。
  */
 
 const PAST = new Date('2001-01-01T00:00:00Z')
@@ -574,6 +577,110 @@ describe('ensurePluginManifests（真实同步，真实临时目录）', () => {
     // 非 skipWatch 但产物目录不存在：同样跳过（冷启动首建交给 WASM 补建步）
     const fresh = makeDeps()
     expect(() => ensurePluginManifests(fresh.deps)).not.toThrow()
+  })
+})
+
+describe('ensureRuntimeCopies（运行时副本补齐）', () => {
+  /** 源产物布局：清单 + 前端 + wasm + 子目录里的附加文件 */
+  function writeRuntimeSource(): string {
+    const source = join(resourcesBase, 'com.example.demo')
+    mkdirSync(join(source, 'worker'), { recursive: true })
+    writeFileSync(join(source, 'plugin.json'), '{"id":"com.example.demo"}')
+    writeFileSync(join(source, 'index.js'), 'console.log(1)')
+    writeFileSync(join(source, 'demo_plugin.wasm'), 'wasm')
+    writeFileSync(join(source, 'worker', 'hook.py'), 'x')
+    return source
+  }
+
+  it('运行时副本缺失 → 按文件树整目录重铺（宿主启动前补齐）', () => {
+    const source = writeRuntimeSource()
+    const target = join(runtimeResourcesBase, 'com.example.demo')
+    rmSync(target, { recursive: true, force: true })
+
+    expect(ensureRuntimeCopies(makeDeps().deps)).toEqual({ synced: 1 })
+    expect(readFileSync(join(target, 'index.js'), 'utf-8')).toBe('console.log(1)')
+    expect(readFileSync(join(target, 'worker', 'hook.py'), 'utf-8')).toBe('x')
+    expect(readFileSync(join(target, 'plugin.json'), 'utf-8')).toBe(
+      readFileSync(join(source, 'plugin.json'), 'utf-8'),
+    )
+  })
+
+  it('运行时副本是空目录（宿主扫描到 0 个应用的现场）→ 同样补齐', () => {
+    writeRuntimeSource()
+    const target = join(runtimeResourcesBase, 'com.example.demo')
+    mkdirSync(target, { recursive: true })
+
+    expect(ensureRuntimeCopies(makeDeps().deps)).toEqual({ synced: 1 })
+    expect(existsSync(join(target, 'plugin.json'))).toBe(true)
+    expect(existsSync(join(target, 'demo_plugin.wasm'))).toBe(true)
+  })
+
+  it('运行时副本与源一致 → 零复制（幂等秒过）', () => {
+    const source = writeRuntimeSource()
+    const target = join(runtimeResourcesBase, 'com.example.demo')
+    cpSync(source, target, { recursive: true, preserveTimestamps: true })
+    const copies: string[] = []
+
+    const result = ensureRuntimeCopies(
+      makeDeps({ copyDir: (_source: string, dest: string) => copies.push(dest) }).deps,
+    )
+    expect(result).toEqual({ synced: 0 })
+    expect(copies).toEqual([])
+  })
+
+  it('副本里单个文件陈旧（大小变化）→ 整目录重铺为源产物', () => {
+    const source = writeRuntimeSource()
+    const target = join(runtimeResourcesBase, 'com.example.demo')
+    cpSync(source, target, { recursive: true, preserveTimestamps: true })
+    writeFileSync(join(target, 'index.js'), 'stale bundle')
+    writeFileSync(join(target, 'worker', 'hook.py'), 'stale hook')
+
+    expect(ensureRuntimeCopies(makeDeps().deps)).toEqual({ synced: 1 })
+    expect(readFileSync(join(target, 'index.js'), 'utf-8')).toBe('console.log(1)')
+    expect(readFileSync(join(target, 'worker', 'hook.py'), 'utf-8')).toBe('x')
+  })
+
+  it('源产物不存在 → 不制造空副本（构建失败在更早步骤已 fail-fast）', () => {
+    expect(ensureRuntimeCopies(makeDeps().deps)).toEqual({ synced: 0 })
+    expect(existsSync(join(runtimeResourcesBase, 'com.example.demo'))).toBe(false)
+  })
+
+  it('运行时副本根不存在（全新 checkout 尚未构建宿主）→ 跳过，不预热 target 目录', () => {
+    writeRuntimeSource()
+    rmSync(runtimeResourcesBase, { recursive: true, force: true })
+
+    expect(ensureRuntimeCopies(makeDeps().deps)).toEqual({ synced: 0 })
+    expect(existsSync(runtimeResourcesBase)).toBe(false)
+  })
+
+  it('宿主经 WASMNEST_PLUGINS_DIR 显式指定插件目录 → 不写运行时副本', () => {
+    writeRuntimeSource()
+    const target = join(runtimeResourcesBase, 'com.example.demo')
+    rmSync(target, { recursive: true, force: true })
+
+    const result = ensureRuntimeCopies(
+      makeDeps({ pluginsDirFromEnv: '/tmp/external-plugins' }).deps,
+    )
+    expect(result).toEqual({ synced: 0 })
+    expect(existsSync(target)).toBe(false)
+  })
+
+  it('复制失败 → fail-fast（exit 1），不带着空副本启动宿主', () => {
+    writeRuntimeSource()
+    const target = join(runtimeResourcesBase, 'com.example.demo')
+    rmSync(target, { recursive: true, force: true })
+    const exiter = recorderExit()
+
+    const result = ensureRuntimeCopies(
+      makeDeps({
+        exit: exiter.exit,
+        copyDir: () => {
+          throw new Error('EACCES: permission denied')
+        },
+      }).deps,
+    )
+    expect(result).toEqual({ synced: 0 })
+    expect(exiter.codes).toEqual([1])
   })
 })
 

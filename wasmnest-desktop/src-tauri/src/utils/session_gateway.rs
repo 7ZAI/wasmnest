@@ -40,7 +40,7 @@
 //!（载荷必须自携带，缺失即 `warn` + 不广播）。
 
 use crate::wasm_core::intercall::call_api;
-use crate::wasm_core::manager::runtime::WasmHostContext;
+use crate::wasm_core::host_api::WasmHostContext;
 use crate::wasm_core::{AppError, Result};
 
 /// 插件互调 api（短名由 `#[plugin_api]` 宏按 manifest.api 比对防漂移）

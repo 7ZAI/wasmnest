@@ -262,6 +262,16 @@ function syncFromRoute(path: string): void {
 }
 
 /**
+ * 最近一次应用打开意图的序号。
+ *
+ * 首次激活可能花几十秒编译 WASM；期间用户可能已经点开别的应用或离开主屏。
+ * 激活完成时只有**最后一次意图**可以导航，否则先点 A、等不及点 B，A 编译完
+ * 会把用户从 B 抢回 A。
+ */
+let openIntentSeq = 0
+let latestOpenIntentSeq = 0
+
+/**
  * 开应用面：**真实激活**（preauthorize → activate，仅当前会话、不写启动快照）+
  * 产卡 + 进入应用界面路由。失败时按终态分流：NeedsApproval → 审批弹窗；其余 toast 错误。
  * 无宿主运行面的应用（如 ai-chatbox / file-transfer）只激活不产卡——壳诚实呈现
@@ -279,6 +289,10 @@ async function openApp(appId: string): Promise<boolean> {
   const app = apps.appOf(appId)
   if (!app) return false
 
+  const seq = ++openIntentSeq
+  latestOpenIntentSeq = seq
+  const startedPath = getRouter().currentRoute.value.path
+
   const ok = await apps.activate(appId)
   if (!ok) {
     const failed = apps.appOf(appId)
@@ -291,6 +305,12 @@ async function openApp(appId: string): Promise<boolean> {
     // 其余失败已由 useShellApps.runAction → showUserError 统一 toast（ADR 0030），
     // 这里不再二次提示：lastError 是错误码，铺到 toast 上就是给用户看 code
     return false
+  }
+
+  // 已激活：若期间有更新的打开意图，或用户主动离开发起面，则安静保留运行态，
+  // 不把当前界面切走（激活本身仍完成，主屏 / 多任务可见运行状态）。
+  if (latestOpenIntentSeq !== seq || getRouter().currentRoute.value.path !== startedPath) {
+    return true
   }
 
   if (!app.route) {

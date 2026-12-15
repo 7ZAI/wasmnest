@@ -136,8 +136,8 @@ const DOMAIN_CONTRACT_HOUSES: &[(&str, &str)] = &[
     ("peer", "../wasmnest-lib/wasmnest-server-peer-net/wit/peer.wit"),
     ("http", "../wasmnest-lib/wasmnest-server-http/wit/http.wit"),
     ("ws", "../wasmnest-lib/wasmnest-ws-client-engine/wit/ws.wit"),
-    ("notify", "../wasmnest-lib/wasmnest-os-contract/wit/notify.wit"),
-    ("clipboard", "../wasmnest-lib/wasmnest-os-contract/wit/clipboard.wit"),
+    ("notify", "../wasmnest-lib/wasmnest-contract/wit/notify.wit"),
+    ("clipboard", "../wasmnest-lib/wasmnest-contract/wit/clipboard.wit"),
 ];
 
 /// 桌面端扩展（声明与实现都在端宿主）→ 端 wit-src
@@ -310,13 +310,18 @@ fn compose_caps_map_to_the_right_contract_houses() {
 /// 能力域共享契约 interface 白名单：域分片只准定义这些（端扩展名一律违规）
 const SHARED_DOMAIN_INTERFACES: &[&str] = &[
     "host-pty",
+    // PTY 输出搬运（2026-12-09，lib 930bafd）：与 `host-pty` 同属 pty 域分片的机制面，
+    // 同一 crate 自持 bindgen（`wasmnest-pty-engine` 是桌面独有引擎，移动端不消费——
+    // 它连 patch 都住在 `wasmnest-desktop/.cargo/config.toml`）。登记理由与 `host-pty`
+    // 相同：接口是端中立原语（字节搬运 + 确认），不含任何端 UI / 业务语义。
+    "host-pty-stream",
     "host-mdns",
     "host-peer",
     "host-http",
     "host-websocket",
     "host-notify",
-    // 系统剪贴板：clipboard + notify 合并为 os-contract 契约房后，clipboard
-    // 分片随同一 crate 进入域分片扫描；interface 仍是双端共享的机制面。
+    // 系统剪贴板：clipboard / notify 分片与契约包名常量同住 wasmnest-contract，
+    // 分片随之进入域分片扫描；interface 仍是双端共享的机制面。
     "host-clipboard",
     // 内网穿透通道（T05/T19）：域分片住能力仓 peer-net crate，双端共用同一
     // 通道原语面；端 UI / 设置表单仍留应用仓，故按共享域 interface 登记。
@@ -349,9 +354,9 @@ const COMMON_HOST_CRATES: &[&str] = &[
     "wasmnest-discovery-engine",
 ];
 
-/// 另两个能力域 crate：无 `common-host` 绑定层（ws-client-engine 是纯引擎；
-/// os-contract 是轻量契约房）——仍需域分片白名单扫描
-const WIT_ONLY_DOMAIN_CRATES: &[&str] = &["wasmnest-ws-client-engine", "wasmnest-os-contract"];
+/// 另两个持有域分片的 crate：无 `common-host` 绑定层（ws-client-engine 是纯引擎；
+/// contract 持有无 Rust 实现的 OS 面分片）——仍需域分片白名单扫描
+const WIT_ONLY_DOMAIN_CRATES: &[&str] = &["wasmnest-ws-client-engine", "wasmnest-contract"];
 
 /// 递归收集 `*.rs`
 fn collect_rs(dir: &Path, out: &mut Vec<PathBuf>) {

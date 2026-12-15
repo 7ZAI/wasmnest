@@ -13,7 +13,7 @@
         :class="item.danger ? 'active:bg-[var(--mobile-error-muted)]' : 'active:bg-[var(--mobile-group-row-active)]'"
         @click="select(item)"
       >
-        <svg class="flex-shrink-0" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" :style="{ color: item.danger ? 'var(--mobile-error)' : 'var(--mobile-text-secondary)' }">
+        <svg class="shrink-0" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" :style="{ color: item.danger ? 'var(--mobile-error)' : 'var(--mobile-text-secondary)' }">
           <path :d="item.icon" />
         </svg>
         <span class="flex-1 min-w-0 text-[var(--font-size-base)] truncate" :class="item.danger ? 'text-[var(--mobile-error)]' : 'text-[var(--mobile-text-primary)]'">

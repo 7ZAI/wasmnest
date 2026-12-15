@@ -110,10 +110,10 @@ impl crate::plugin::message_bus::MessageDispatcher for PluginManagerDispatcher {
     /// 桥进入；本宿主再包装 async 闭包）：短读 map 取实例句柄 → drop map 守卫 →
     /// 持单插件锁执行 on_bus_message。投递串行进行，慢插件会推迟后续投递
     /// （换取全局顺序与无死锁）。
-    fn dispatch_to_wasm(&self, plugin_id: &str, msg: &wasmnest_server_base::wire::BusMessage) -> anyhow::Result<()> {
+    fn dispatch_to_wasm(&self, plugin_id: &str, msg: &wasmnest_base::wire::BusMessage) -> anyhow::Result<()> {
         let wasm_plugins = self.wasm_plugins.clone();
         let pid = plugin_id.to_string();
-        // 载荷形状真源 = `wasmnest-server-base::wire::BusMessage`（批 2 摘移动 SDK
+        // 载荷形状真源 = `wasmnest-base::wire::BusMessage`（批 2 摘移动 SDK
         // 依赖；SDK 侧类型是 guest 面拷贝，形状由跨端 wire 漂移锁钉死）
         // ——直接消费入参字段派发，不再经 SDK 类型中转。
         wasmnest_wasm_core::runtime_util::block_on_async(async move {

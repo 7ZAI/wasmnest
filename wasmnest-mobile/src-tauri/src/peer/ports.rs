@@ -1,7 +1,7 @@
 //! 宿主端口实现：`PeerEnginePorts` 五端口（bus / event_sink / paths / system_info /
 //! mdns）+ 平台资源预热。
 //!
-//! 端口 trait 词汇复用 `wasmnest-server-base::ports`（双端共享）；本文件是移动侧
+//! 端口 trait 词汇复用 `wasmnest-base::ports`（双端共享）；本文件是移动侧
 //! 实现——插件总线经插件管理器、前端事件经 Tauri emit、路径取 app 数据 / 下载
 //! 目录、mDNS 直连 `wasmnest-discovery-engine` 共享守护（零第二份 mDNS 代码）。
 //!
@@ -15,7 +15,7 @@ use std::sync::OnceLock;
 use async_trait::async_trait;
 use tauri::{AppHandle, Emitter};
 
-use wasmnest_server_base::ports::{
+use wasmnest_base::ports::{
     BusMessageHandler, BusPort, EventSink, MdnsPort, MdnsTypeSubscription, PathsPort, SystemInfoPort,
 };
 
@@ -156,9 +156,9 @@ impl BusPort for MobileBusPort {
 struct BaseBusHandlerAdapter(Box<dyn BusMessageHandler>);
 
 impl crate::plugin::message_bus::BusMessageHandler for BaseBusHandlerAdapter {
-    fn on_message(&self, msg: &wasmnest_server_base::wire::BusMessage) -> anyhow::Result<()> {
+    fn on_message(&self, msg: &wasmnest_base::wire::BusMessage) -> anyhow::Result<()> {
         // 签名与内层端口 trait 同型（单形态收敛后双 trait 共用同一
-        // `wasmnest_server_base::wire::BusMessage`），不再需要逐字段值转换
+        // `wasmnest_base::wire::BusMessage`），不再需要逐字段值转换
         self.0.on_message(msg)
     }
 }
@@ -183,11 +183,11 @@ pub(crate) struct MobilePathsPort {
 }
 
 impl PathsPort for MobilePathsPort {
-    fn app_data_dir(&self) -> wasmnest_server_base::error::Result<PathBuf> {
+    fn app_data_dir(&self) -> wasmnest_base::error::Result<PathBuf> {
         app_data_dir(&self.app)
     }
 
-    fn download_dir(&self) -> wasmnest_server_base::error::Result<PathBuf> {
+    fn download_dir(&self) -> wasmnest_base::error::Result<PathBuf> {
         match downloads_dir_cache() {
             Some(dir) => Ok(PathBuf::from(dir)),
             None => Ok(app_data_dir(&self.app)?.join("downloads")),

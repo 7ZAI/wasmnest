@@ -2,8 +2,9 @@
 //!
 //! 这是宿主 lib 侧唯一一份「哪些插件、哪些目录免弹窗」的清单。判定**逻辑**
 //! （`first_party_dir_matches_with_home`）是机制，留在 `wasmnest-wasm-core` 的
-//! `security/fs_auth.rs`；本文件只提供**数据**，装配时经 `PluginHost::new` 第 6 参
-//! 注入（`FsAuthChecker` → `first_party_dirs` 字段）。空表 = 无豁免（无头 / 测试
+//! `security/fs_auth.rs`；本文件只提供**数据**，装配时经
+//! `PluginHost::scan` 的 `HostAssemblyParts.first_party_dirs` 注入
+//! （`FsAuthChecker` → `first_party_dirs` 字段）。空表 = 无豁免（无头 / 测试
 //! / 未装配宿主语义逐字不变）。
 //!
 //! **逐条写明「谁、为什么必须免弹窗」，新增条目要说得出消费它的函数**；说不出归属的
@@ -17,7 +18,7 @@ use wasmnest_wasm_core::security::fs_auth::TrustedDir;
 
 /// 返回第一方免弹窗归属清单（`(插件 id, [(目录形态, 值)])`）。
 ///
-/// 消费方：`PluginHost::new` 第 6 参（lib.rs 装配），向下直达
+/// 消费方：`HostAssemblyParts.first_party_dirs`（`bootstrap/run.rs` 装配），向下直达
 /// `FsAuthChecker`；`auth_policy::overview` 的读模型经
 /// `FsAuthChecker::first_party_trusted_dirs()` 取同一份数据的只读投影。
 pub fn first_party_dirs() -> Vec<(&'static str, Vec<TrustedDir>)> {

@@ -57,7 +57,9 @@ const KEEP_LOGCAT_TAGS = new Set([
   'RustStdoutStderr', // Rust println 透传
   'PluginAssetExtractor', // 插件资源解压（Kotlin 侧）
   'ForegroundService', // 前台服务（Kotlin 侧）
-  'AndroidRuntime', 'libc', 'DEBUG', // 崩溃链路：Java FATAL / 原生信号 / tombstone
+  'AndroidRuntime',
+  'libc',
+  'DEBUG', // 崩溃链路：Java FATAL / 原生信号 / tombstone
 ])
 
 function isKeepLogcatTag(tag) {
@@ -92,6 +94,10 @@ const DROP_PATTERNS = [
   // `{module}: {Span}::poll;`，频率 = 事件循环频率 × 连接数）；只丢这三类心跳 span，
   // 同 crate 的拨号/协议协商/Connection established 等 debug 事件照常保留
   /\blibp2p_swarm(?:::[a-z_]+)*: (?:\+\+ )?(?:Swarm|Connection|Pool)::poll(?:;|$)/,
+  // libp2p ping 心跳与 stream 开流控制面流水账（正常传输按连接/操作频率刷屏；
+  // ping 失败等故障诊断由对等网络引擎自身日志承载，stream 其它模块照常保留）
+  /\blibp2p_ping::handler: /,
+  /\blibp2p_stream::(?:control|shared): /,
   // yamux RTT 探活（`sending ping` / `received pong … estimated round-trip-time`，
   // keep-alive 周期触发）；yamux 连接/流生命周期 debug 在其它 module 路径上不受影响
   /\byamux::connection::rtt: /,
@@ -198,11 +204,17 @@ function createDevProxyPatterns(devUrl) {
   const hosts = (isLoopback ? LOOPBACK_HOSTS : [target.host]).map(escapeRegExp).join('|')
   const hostPort = `(?:${hosts}):${escapeRegExp(target.port)}(?!\\d)`
   const patterns = [
-    new RegExp(`hyper_util::client::legacy::connect::http: (?:connecting|connected) to ${hostPort}`),
-    new RegExp(`hyper_util::client::legacy::pool: pooling idle connection for \\("http", ${hostPort}\\)`),
+    new RegExp(
+      `hyper_util::client::legacy::connect::http: (?:connecting|connected) to ${hostPort}`,
+    ),
+    new RegExp(
+      `hyper_util::client::legacy::pool: pooling idle connection for \\("http", ${hostPort}\\)`,
+    ),
   ]
   if (isLoopback) {
-    patterns.push(new RegExp(`reqwest::connect: starting new connection 'Some\\("(?:${hosts})"\\)'`))
+    patterns.push(
+      new RegExp(`reqwest::connect: starting new connection 'Some\\("(?:${hosts})"\\)'`),
+    )
   }
   return patterns
 }

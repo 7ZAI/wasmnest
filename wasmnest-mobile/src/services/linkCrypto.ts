@@ -12,8 +12,8 @@
  *
  * **状态（2026-11-04）：本文件的 WS 会话实现是旧 `ws-terminal`/`ws-event` 遗留，
  * 生产路径没有调用方。现役 WS 帧级链路加密在移动宿主 Rust 引擎
- * （`wasmnest-ws-client-engine` + `wasmnest-link-crypto::ClientWsCrypto`）里完成；
- * HTTP 信封同样在 Rust（`http_proxy` / `wasmnest-link-crypto` crate）。仅 `base64ToBytes`
+ * （`wasmnest-ws-client-engine` + `wasmnest-server-link-crypto::ClientWsCrypto`）里完成；
+ * HTTP 信封同样在 Rust（`http_proxy` / `wasmnest-server-link-crypto` crate）。仅 `base64ToBytes`
  * 等纯工具仍被设置页/测试使用。本文件不得再作为 WS 协议真源。
  */
 

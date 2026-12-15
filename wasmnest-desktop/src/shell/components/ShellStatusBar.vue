@@ -131,7 +131,7 @@ async function run(item: ShellStatusBarItem): Promise<void> {
   color: var(--text-tertiary);
   font-size: calc(11px * var(--ui-scale));
   position: relative;
-  z-index: 20;
+  z-index: var(--z-chrome-low);
 }
 /* 壁纸开启时与工具栏同档轻透（内容面；背后只有壳根壁纸） */
 .shell-wall .shell-statusbar {

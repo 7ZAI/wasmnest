@@ -188,8 +188,8 @@ pub struct PluginManifest {
 
 /// manifest `update` 段（应用更新源声明）
 ///
-/// 与中性 `wasmnest-wasm-core::app_update::PluginUpdateDecl` 逐字段同形；
-/// 本 crate 是 guest 侧镜像，不反向依赖内核。
+/// 与中性 `wasmnest-app-update::PluginUpdateDecl` 逐字段同形；
+/// 本 crate 是 guest 侧镜像，不反向依赖该 crate。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginUpdateDecl {

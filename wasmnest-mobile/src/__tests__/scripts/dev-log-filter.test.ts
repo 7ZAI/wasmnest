@@ -23,10 +23,15 @@
  *        协议协商失败 / Connection established 等 debug 事件必须保留
  *   C-11 cargo 编译进展行（缩进的 Compiling/Finished 等）必须保留，即使上一行被判噪音
  *        （否则续行规则会把整批编译进展吞掉，全量编译期间控制台静默，误判为卡死）
+ *   C-12 libp2p ping 心跳与 stream 开流控制面流水账丢弃；stream 其它模块行保留
  */
 import { describe, expect, it } from 'vitest'
 
-import { createNoiseFilter, parseDevProxyTarget, withYearPrefix } from '../../../scripts/lib/dev-log-filter.js'
+import {
+  createNoiseFilter,
+  parseDevProxyTarget,
+  withYearPrefix,
+} from '../../../scripts/lib/dev-log-filter.js'
 
 const DEV_URL = 'http://localhost:1423'
 
@@ -86,7 +91,10 @@ describe('createNoiseFilter dev 服务代理连接', () => {
     const f = filter()
     expect(
       f.isNoise(
-        logcat('WasmNest', 'hyper_util::client::legacy::connect::http: connected to 127.0.0.1:1423'),
+        logcat(
+          'WasmNest',
+          'hyper_util::client::legacy::connect::http: connected to 127.0.0.1:1423',
+        ),
       ),
     ).toBe(true)
     expect(
@@ -292,9 +300,7 @@ describe('createNoiseFilter libp2p 协议栈心跳噪音', () => {
     const f = filter()
     expect(f.isNoise(logcat('WasmNest', 'libp2p_swarm: Swarm::poll;'))).toBe(true)
     expect(f.isNoise(logcat('WasmNest', 'libp2p_swarm::connection: Connection::poll;'))).toBe(true)
-    expect(
-      f.isNoise(logcat('WasmNest', 'libp2p_swarm::connection::pool: Pool::poll;')),
-    ).toBe(true)
+    expect(f.isNoise(logcat('WasmNest', 'libp2p_swarm::connection::pool: Pool::poll;'))).toBe(true)
   })
 
   it('丢弃 tracing Span::new 形态（++ 前缀）与带字段的同类行', () => {
@@ -323,14 +329,34 @@ describe('createNoiseFilter libp2p 协议栈心跳噪音', () => {
     expect(f.isNoise(logcat('WasmNest', 'yamux::connection::rtt: sending ping 14'))).toBe(true)
   })
 
+  it('丢弃 libp2p ping 心跳与 stream 开流流水账行', () => {
+    const f = filter()
+    expect(
+      f.isNoise(logcat('WasmNest', 'libp2p_ping::handler: ping succeeded rtt=22.1874ms')),
+    ).toBe(true)
+    expect(f.isNoise(logcat('WasmNest', 'libp2p_stream::control: Requesting new stream'))).toBe(
+      true,
+    )
+    expect(
+      f.isNoise(
+        logcat('WasmNest', 'libp2p_stream::shared: Returning sender to existing connection'),
+      ),
+    ).toBe(true)
+  })
+
+  it('保留 libp2p stream 其它模块行_不按 crate 整片丢弃', () => {
+    const f = filter()
+    expect(f.isNoise(logcat('WasmNest', 'libp2p_stream::behaviour: protocol registered'))).toBe(
+      false,
+    )
+    expect(f.isNoise(logcat('WasmNest', 'libp2p_stream::controlx: not a submodule'))).toBe(false)
+  })
+
   it('保留协议栈排障日志_只丢心跳', () => {
     const f = filter()
     expect(
       f.isNoise(
-        logcat(
-          'WasmNest',
-          'libp2p_swarm: Connection attempt to peer failed with Transport([...])',
-        ),
+        logcat('WasmNest', 'libp2p_swarm: Connection attempt to peer failed with Transport([...])'),
       ),
     ).toBe(false)
     expect(
@@ -341,16 +367,16 @@ describe('createNoiseFilter libp2p 协议栈心跳噪音', () => {
         ),
       ),
     ).toBe(false)
-    expect(f.isNoise(logcat('WasmNest', 'libp2p_swarm: Transport::dial; address=/ip4/10.0.0.2'))).toBe(
-      false,
-    )
+    expect(
+      f.isNoise(logcat('WasmNest', 'libp2p_swarm: Transport::dial; address=/ip4/10.0.0.2')),
+    ).toBe(false)
     expect(f.isNoise(logcat('WasmNest', 'yamux::connection: new connection: 1 (Client)'))).toBe(
       false,
     )
     // 同名 span 名但来自业务 target（非 libp2p-swarm）：不套用本规则
-    expect(
-      f.isNoise(logcat('WasmNest', 'wasmnest_server_peer_net::swarm: Swarm::poll;')),
-    ).toBe(false)
+    expect(f.isNoise(logcat('WasmNest', 'wasmnest_server_peer_net::swarm: Swarm::poll;'))).toBe(
+      false,
+    )
   })
 })
 

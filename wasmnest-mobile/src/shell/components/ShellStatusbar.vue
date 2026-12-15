@@ -9,7 +9,7 @@
     实机就出现**上下两条时间/信号/电量**（实测截图：4:23 与 04:23 堆叠）。壳不做沉浸式全屏，
     因此判据是「顶部安全区 > 0」= 系统状态栏占位中，此时壳不再重复画一条。
   -->
-  <div v-if="platformInfo.isMobile && showOwnStatusbar" class="flex-shrink-0">
+  <div v-if="platformInfo.isMobile && showOwnStatusbar" class="shrink-0">
     <!-- 整条可点：Android 通知栏的入口之一（另一个是主屏铃铛，44px 主入口）。
          从屏幕顶端下拉是**系统**手势，应用层不接管（见通知栏组件头注）。 -->
     <button

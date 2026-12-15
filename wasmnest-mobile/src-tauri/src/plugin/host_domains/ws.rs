@@ -29,7 +29,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use wasmnest_link_crypto::{
+use wasmnest_server_link_crypto::{
     b64_decode, generate_ephemeral, parse_negotiation, ClientWsCrypto, NEGOTIATION_HEADER, PROTOCOL_VERSION,
     WS_PLUGIN_CHANNEL, WS_POLICY_HEADER, X25519_KEY_LEN,
 };
@@ -253,7 +253,7 @@ fn ws_crypto_factory(ctx: &crate::state::LinkCryptoContext) -> Option<Arc<dyn Ws
     let (ephemeral_private, ephemeral_public) = generate_ephemeral();
     Some(Arc::new(MobileWsCryptoFactory {
         ephemeral_private,
-        ephemeral_public_b64: wasmnest_link_crypto::b64_encode(&ephemeral_public),
+        ephemeral_public_b64: wasmnest_server_link_crypto::b64_encode(&ephemeral_public),
         kd_public,
         strict: ctx.strict_mode,
     }))
@@ -391,7 +391,7 @@ pub(crate) fn ws_connect(state: &WasmPluginState, config_json: &str) -> Result<S
     guarded_host_call(
         &state.plugin_id,
         "host_websocket_connect",
-        Err("ws connect: handshake timed out after 5s".to_string()),
+        Err("ws connect: handshake timed out after 10s".to_string()),
         || {
             block_on_async(
                 async move { wasmnest_ws_client_engine::engine::connect(&ports, &plugin_id, config_json).await },
@@ -520,7 +520,7 @@ mod tests {
         (
             MobileWsCryptoFactory {
                 ephemeral_private,
-                ephemeral_public_b64: wasmnest_link_crypto::b64_encode(&ephemeral_public),
+                ephemeral_public_b64: wasmnest_server_link_crypto::b64_encode(&ephemeral_public),
                 kd_public: Some(kd_public),
                 strict,
             },
@@ -535,7 +535,7 @@ mod tests {
     ) -> Vec<(String, String)> {
         let (_s_priv, _s_pub) = generate_ephemeral();
         let handshake =
-            wasmnest_link_crypto::derive_server_handshake(&factory.ephemeral_public_b64, kd_private, &_s_priv)
+            wasmnest_server_link_crypto::derive_server_handshake(&factory.ephemeral_public_b64, kd_private, &_s_priv)
                 .expect("server handshake");
         vec![
             (
@@ -567,7 +567,7 @@ mod tests {
     /// 升级期被 400 拒。服务端策略 `off` 会回绝提案，非 strict 明文续跑。
     #[test]
     fn frame_crypto_proposal_ignores_local_master_switch() {
-        let pinned = wasmnest_link_crypto::b64_encode(&[9u8; X25519_KEY_LEN]);
+        let pinned = wasmnest_server_link_crypto::b64_encode(&[9u8; X25519_KEY_LEN]);
         let off = crate::state::LinkCryptoContext {
             enabled: false,
             strict_mode: false,
@@ -659,7 +659,7 @@ mod tests {
         let headers = accepted_headers(&factory, &kd_private, "required");
         assert!(
             factory.complete(&headers).expect("accepted offer").is_some(),
-            "合法回执必须建立通道编解码器"
+            "合法回执必须建立连接编解码器"
         );
 
         // 无策略头（旧宿主只回回执）：仍建会话

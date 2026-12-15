@@ -11,6 +11,8 @@
 //!
 //! 串行化：本文件只含一个 #[tokio::test]，子场景（T1-T6）严格串行。
 
+mod support;
+
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -263,24 +265,35 @@ async fn init_test_app_context() {
             std::env::temp_dir().join(format!("wasmnest-bioitest-userplugins-{}", std::process::id()));
         std::fs::create_dir_all(&user_plugins_dir).expect("create temp user plugins dir failed");
 
+        let mut parts = support::sqlite_storage_parts_for_db(db.clone());
+        // 认证记录真源 = 认证中心私有库：无 AppHandle 的无头上下文必须在装配期
+        // 就给根（`PluginHost::new` 内的角色激活会立即按真源建表）
+        parts.plugin_db_root = Some(session_plugin_db_root().clone());
         let plugin_host = PluginHost::new(
-            db.clone(),
+            parts,
             &plugins_dir,
             &user_plugins_dir, // 用户插件目录：独立空目录（见上方来源标注说明）
-            None,
-            None,       // 整核抽出 §3.3：无头测试不注入 PeerCtxProvider（HEADLESS_UNAVAILABLE 语义不变）
-            Vec::new(), // 票 08/P0-2：第一方豁免表宿主注入，无头测试空表（无免弹窗项）
-            wasmnest_wasm_core::manager::runtime::AbiPolicy {
-                form: Some(wasmnest_desktop_lib::wasm_core::manager::runtime::FORM_COMPONENT),
-            }, // 桌面 ABI 规格（宿主注入；夹具为桌面 SDK 产物）
-            std::sync::Arc::new(wasmnest_desktop_lib::plugin::host_facts::DesktopHostFacts), // 桌面端事实（宿主注入；内核零端名）
-            None, // 平台选择器：无头夹具不开系统对话框（内核缺省 fail-visible 选择器）
-            None,
+            wasmnest_desktop_lib::wasm_core::HostAssemblyParts {
+                // 第一方豁免表宿主注入，无头测试空表（无免弹窗项）
+                first_party_dirs: Vec::new(),
+                // 桌面 ABI 规格（宿主注入；夹具为桌面 SDK 产物）
+                abi: wasmnest_wasm_core::runtime::AbiPolicy {
+                    form: Some(wasmnest_desktop_lib::wasm_core::runtime::FORM_COMPONENT),
+                },
+                // 桌面端事实（宿主注入；内核零端名）
+                host_facts: std::sync::Arc::new(
+                    wasmnest_desktop_lib::plugin::host_facts::DesktopHostFacts,
+                ),
+                // 平台选择器：无头夹具不开系统对话框（内核缺省 fail-visible 选择器）
+                platform_picker: None,
+                service_registry: None,
+            },
         )
         .await;
         plugin_host.init_message_bus().await;
-        // v24 认证记录下沉：配对/历史真源 = 认证中心私有库。无头上下文无 AppHandle，
-        // 必须在 activation 前注入私有库根（activate 建表走 host-plugin-database）
+        // v24 认证记录下沉：配对/历史真源 = 认证中心私有库。根已在装配期经
+        // `HostStorageParts.plugin_db_root` 给定；这里再写同值让核心槽与工厂一致
+        // （幂等，不改变行为）。
         plugin_host
             .wasm_host_ctx()
             .set_plugin_db_root(Some(session_plugin_db_root().clone()));

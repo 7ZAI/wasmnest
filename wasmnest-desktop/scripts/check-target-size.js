@@ -17,9 +17,9 @@ import { appsRoot } from '../../scripts/app-paths.mjs'
 // 配置
 const CONFIG = {
   // target 目录最大允许大小 (GB)
-  // 阈值 15GB：与 docs/commands.md §6「构建前检查 src-tauri/target 目录大小，超过 15GB 执行 cargo clean」一致。
+  // 阈值 15GB：与 docs/commands.md §6「`pnpm run target:size` 显式检查，超过阈值执行 cargo clean」一致。
   // 历史值 10GB 已不适用——desktop 完整增量缓存（wasmtime/actix 等）实测 ~15~20GB，
-  // 阈值过低会误清缓存反而拖慢增量构建
+  // 阈值过低会误清缓存反而拖慢增量构建。该脚本不再挂 prebuild，只由显式命令触发。
   maxSizeGB: 15,
   // 宿主 target 目录（唯一受阈值约束 + 自动 cargo clean 的目录）
   targetDir: join(process.cwd(), 'src-tauri', 'target'),

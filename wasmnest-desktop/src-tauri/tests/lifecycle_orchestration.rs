@@ -50,7 +50,7 @@ async fn bundled_id(manager: &PluginLifecycleManager, suffix: &str) -> String {
     id.to_string()
 }
 
-/// boot 装配顺序锁：清理历史激活快照必须发生在 `PluginHost::new` **之前**。
+/// boot 装配顺序锁：清理历史激活快照必须发生在创建 PluginHost **之前**。
 ///
 /// 顺序反了 = wasm-core 先按旧快照把 L3 应用复活（「没打开却显示运行中」的
 /// 绿点假象回归）。机制行为由 wasm-core 自身测试与本文件生命周期用例覆盖，
@@ -62,12 +62,13 @@ fn boot_clears_activation_snapshot_before_creating_host() {
     let clear = boot_rs
         .find("clear_persisted_activation_snapshot(&plugin_storage)")
         .expect("boot 必须在 PluginHost::new 前调用 clear_persisted_activation_snapshot");
+    // 两段式启动的装配入口是 `PluginHost::scan`（清单先出、WASM 按需编译）
     let host_new = boot_rs
-        .find("wasm_core::PluginHost::new")
+        .find("wasm_core::PluginHost::scan")
         .expect("boot 必须创建 PluginHost");
     assert!(
         clear < host_new,
-        "清理激活快照必须在 PluginHost::new 之前（否则旧快照会复活 L3 应用）"
+        "清理激活快照必须在创建 PluginHost 之前（否则旧快照会复活 L3 应用）"
     );
 }
 
@@ -112,6 +113,29 @@ async fn activate_then_deactivate_toggles_running_state() {
     manager.deactivate(&subject).await.expect("关闭 = 停用");
     assert!(!manager.is_running(&subject).await, "停用后不应运行");
     assert!(!manager.is_activated(&subject).await, "停用后严格 Activated 为假");
+}
+
+/// 随包应用产物必须与当前 SDK / WIT 契约匹配。
+///
+/// 典型断裂：能力域 WIT 包升级后，应用 wasm 仍是旧 SDK 构建的组件——实例化期
+/// linker 找不到旧包版本的实现。这里用 news（依赖 host-browser 能力域）走一次
+/// 真实宿主激活，钉住「产物 import 的包版本 == 当前宿主 linker 提供的版本」。
+#[tokio::test(flavor = "multi_thread")]
+async fn bundled_news_activates_against_current_wit_contract() {
+    let manager = setup_manager().await;
+    let subject = bundled_id(&manager, "news").await;
+
+    manager
+        .preauthorize(&subject)
+        .await
+        .expect("preauthorize (空路径直接放行)");
+    manager
+        .activate_after_preauth(&subject)
+        .await
+        .expect("news wasm 必须与当前 WIT 契约匹配（旧 SDK 产物会在实例化期 linker 报错）");
+    assert!(manager.is_running(&subject).await, "news 激活后应运行");
+
+    manager.deactivate(&subject).await.expect("停用 news");
 }
 
 /// 打开是**会话级**动作：`activate_after_preauth` 不得写「下次 boot 复活」快照

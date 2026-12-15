@@ -3,7 +3,7 @@
        同一 100×100 画框、同一 rx=22.5 圆角底、同一镂空编织 W（120 条描边曲线）。
        前端不复制第二份图形，避免图标与壳内品牌位再次漂移；尺寸只缩放整张 SVG。 -->
   <img
-    class="flex-shrink-0"
+    class="shrink-0"
     :src="brandLogo"
     :width="size"
     :height="size"

@@ -7,7 +7,7 @@
 //! `../wasmnest-lib/wasmnest-server-peer-net`（纯引擎形态 `default = []`，双端同引）；
 //! `src/peer/` 模块只保留宿主侧三件事：**(a) 端口实现**（`peer::ports`：`PeerEnginePorts` 五端口
 //! bus / event_sink / paths / system_info / mdns，trait 词汇复用
-//! `wasmnest-server-base::ports` + 平台资源预热）**与平台缝**（`peer::seam`：
+//! `wasmnest-base::ports` + 平台资源预热）**与平台缝**（`peer::seam`：
 //! `PeerPlatformSeam` — SAF 共享访问 / 落点提升 / 内置共享条目）；**(b) 装配**
 //! （本文件 `peer_ctx`：托管四状态 + 端口 + 平台缝）；**(c) 产品语义薄壳**
 //! （引擎上下文装配与引擎入口委托）。

@@ -30,7 +30,11 @@ pub const PERMISSION_NETWORK_BROWSER: &str = "network:browser";
 pub const PERMISSION_STORAGE: &str = "storage";
 pub const PERMISSION_FS_READ: &str = "fs:read";
 pub const PERMISSION_FS_WRITE: &str = "fs:write";
-pub const PERMISSION_BUS: &str = "bus";
+/// 总线广播（发布 / 订阅 / 退订）：与桌面同词同义
+///
+/// 原移动端词汇 `bus` 已退役为 `broadcast`（双端并集真源口径）；旧清单声明
+/// `bus` 会被宿主按未声明权限拒绝（fail-visible），不保留别名。
+pub const PERMISSION_BROADCAST: &str = "broadcast";
 /// 系统文件操作：用系统查看器打开本地文件（传输完成「打开本地文件」）
 pub const PERMISSION_SYSTEM_OPEN: &str = "system:open";
 /// 对等网络：发现/信任/拨号/收发/浏览的宿主 peer-net 能力（host-peer）
@@ -99,7 +103,7 @@ pub static VALID_PERMISSIONS: &[&str] = &[
     PERMISSION_STORAGE,
     PERMISSION_FS_READ,
     PERMISSION_FS_WRITE,
-    PERMISSION_BUS,
+    PERMISSION_BROADCAST,
     PERMISSION_SYSTEM_OPEN,
     PERMISSION_PEER,
     PERMISSION_MDNS,
@@ -148,7 +152,7 @@ static PERMISSION_API_MAP: &[(&str, &[&str])] = &[
     (PERMISSION_FS_READ, &["fs.read", "fs.copy"]),
     (PERMISSION_FS_WRITE, &["fs.write", "fs.copy"]),
     (
-        PERMISSION_BUS,
+        PERMISSION_BROADCAST,
         &["bus.publish", "bus.subscribe", "bus.unsubscribe"],
     ),
     (
@@ -396,7 +400,7 @@ mod tests {
             PERMISSION_STORAGE,
             PERMISSION_FS_READ,
             PERMISSION_FS_WRITE,
-            PERMISSION_BUS,
+            PERMISSION_BROADCAST,
         ] {
             assert!(VALID_PERMISSIONS.contains(&p), "{} not in whitelist", p);
         }
@@ -416,11 +420,11 @@ mod tests {
         let pm = PermissionManager::new();
         // 未注册插件返回空集
         assert!(pm.get_granted("unknown").is_empty());
-        let granted = pm.grant_permissions("p", &["bus".to_string()]);
+        let granted = pm.grant_permissions("p", &["broadcast".to_string()]);
         assert_eq!(pm.get_granted("p"), granted);
         // 无默认位（2026-10-14 桌面同构）：未声明的 storage 不得出现在授予集
         assert!(!pm.get_granted("p").contains("storage"));
-        pm.grant_permissions("p", &["bus".to_string(), "storage".to_string()]);
+        pm.grant_permissions("p", &["broadcast".to_string(), "storage".to_string()]);
         assert!(pm.get_granted("p").contains("storage"));
     }
 

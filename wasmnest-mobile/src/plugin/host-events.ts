@@ -1,9 +1,10 @@
 /**
- * 宿主事件面 → 插件（票 15：终端订阅状态联动）
+ * 宿主事件面 → 插件（票 15；2026-12 会话事件下沉）
  *
- * 终端 store 迁移插件后，「断线 / 会话状态 / 会话停止 / 会话移除」对终端订阅
- * 状态的联动由插件自行维护。此处把相关 Tauri 事件按**白名单**封装为单一回调
- * （经 mobileApi.onSessionEvent 注入），插件不裸听宿主内部事件名。
+ * 宿主 Rust 只做插件事件帧**零解析透传**（`ws_plugin_event` = `{event, payload}`）；
+ * 事件名与载荷语义归发送方 wasm 应用。本模块把原始事件按**白名单**映射为
+ * `MobileHostSessionEvent`（经 mobileApi.onSessionEvent 注入），插件不裸听宿主
+ * 内部事件名。
  */
 
 import { watch } from 'vue'
@@ -46,13 +47,35 @@ export function subscribeHostSessionEvents(
       if (!connected) handler({ type: 'disconnected' })
     },
   )
-  register('ws_sync_session_status_changed', (p) => ({
-    type: 'session_status',
-    sessionId: p?.session_id,
-    newStatus: p?.new_status,
-  }))
-  register('ws_sync_session_stopped', (p) => ({ type: 'session_stopped', sessionId: p?.session_id }))
-  register('ws_sync_session_removed', (p) => ({ type: 'session_removed', sessionId: p?.session_id }))
+
+  // 原始插件事件 → 会话生命周期事件（事件名是桌面应用 wire，宿主零解析）
+  void listen<{ event: string; payload: any }>('ws_plugin_event', (event) => {
+    const name = event.payload?.event
+    const payload = event.payload?.payload
+    switch (name) {
+      case 'session:created':
+      case 'session:status-changed':
+        handler({
+          type: 'session_status',
+          sessionId: payload?.session?.id ?? payload?.session_id,
+          newStatus: payload?.session?.status ?? payload?.new_status,
+        })
+        break
+      case 'session:stopped':
+        handler({ type: 'session_stopped', sessionId: payload?.session_id })
+        break
+      case 'session:removed':
+        handler({ type: 'session_removed', sessionId: payload?.session_id })
+        break
+      default:
+        break
+    }
+  })
+    .then((un) => {
+      if (disposed) un()
+      else unlisteners.push(un)
+    })
+    .catch((e) => logger.warn('[HostEvents] listen ws_plugin_event failed:', e))
 
   return {
     dispose() {

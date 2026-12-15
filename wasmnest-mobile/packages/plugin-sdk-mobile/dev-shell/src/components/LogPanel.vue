@@ -33,7 +33,7 @@ const levelColor: Record<string, string> = {
         v-if="open"
         class="mobile-ui fixed right-3 bottom-3 z-50 w-[380px] max-w-[calc(100vw-24px)] h-[280px] rounded-xl border border-[var(--mobile-border)] bg-[var(--mobile-bg-elevated)]/95 backdrop-blur-xl shadow-2xl flex flex-col overflow-hidden"
       >
-        <div class="flex items-center gap-2 px-3 h-9 flex-shrink-0 border-b border-[var(--mobile-border)]">
+        <div class="flex items-center gap-2 px-3 h-9 shrink-0 border-b border-[var(--mobile-border)]">
           <span class="text-xs font-semibold text-[var(--mobile-text-primary)]">{{ t('devshell.logs.title') }}</span>
           <div class="flex items-center gap-1 ml-2">
             <button

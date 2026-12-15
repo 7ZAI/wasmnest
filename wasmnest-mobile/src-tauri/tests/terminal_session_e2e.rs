@@ -2,7 +2,7 @@
 //! （票 12 · ABI v15；票 05 迁移动宿主集成测试）
 
 use std::sync::Arc;
-use wasmnest_wasm_core::manager::runtime::{LoadedWasmPlugin, WasmRuntime};
+use wasmnest_wasm_core::runtime::{LoadedWasmPlugin, WasmRuntime};
 // 夹具构建器（票 08 批次三：住宿主测试 support，不再经内核 test_support）
 #[path = "support/fixtures.rs"]
 mod fixtures;
@@ -10,7 +10,7 @@ use fixtures::build_test_component;
 use wasmnest_wasm_core::test_support::{test_engine, TEST_PLUGIN_ID};
 use wasmtime::component::Component;
 
-use wasmnest_plugin_api_mobile::permission::{PERMISSION_BUS, PERMISSION_TERMINAL_OUTPUT, PERMISSION_WS_CLIENT};
+use wasmnest_plugin_api_mobile::permission::{PERMISSION_BROADCAST, PERMISSION_TERMINAL_OUTPUT, PERMISSION_WS_CLIENT};
 
 use wasmnest_wasm_core::test_support::{build_host_ctx_with, MockPorts};
 
@@ -21,11 +21,11 @@ use wasmnest_wasm_core::test_support::{build_host_ctx_with, MockPorts};
 /// 线程并发进同一 Store——wasmtime Store 非 Sync，并发即 UB。捕获型投递器
 /// 让「宿主 → 总线」段真实投递、断言在测试线程侧完成，不触碰 Store。
 struct CapturingDispatcher {
-    captured: Arc<std::sync::Mutex<Vec<wasmnest_server_base::wire::BusMessage>>>,
+    captured: Arc<std::sync::Mutex<Vec<wasmnest_base::wire::BusMessage>>>,
 }
 
 impl wasmnest_wasm_core::bus::MessageDispatcher for CapturingDispatcher {
-    fn dispatch_to_wasm(&self, _plugin_id: &str, msg: &wasmnest_server_base::wire::BusMessage) -> anyhow::Result<()> {
+    fn dispatch_to_wasm(&self, _plugin_id: &str, msg: &wasmnest_base::wire::BusMessage) -> anyhow::Result<()> {
         self.captured.lock().unwrap().push(msg.clone());
         Ok(())
     }
@@ -53,7 +53,7 @@ fn mobile_runtime(aot_cache_dir: Option<std::path::PathBuf>) -> WasmRuntime {
     // ⇒ `form: None`（= `UNCONSTRAINED`，语义已窄化为形态，ADR 0051 D2）
     let runtime = wasmnest_wasm_core::test_support::setup_headless_runtime_with_abi(
         aot_cache_dir,
-        wasmnest_wasm_core::manager::runtime::AbiPolicy { form: None },
+        wasmnest_wasm_core::runtime::AbiPolicy { form: None },
     )
     .expect("create wasm runtime");
     runtime.set_guest_events(std::sync::Arc::new(
@@ -72,7 +72,7 @@ fn terminal_session_domain_full_loop_with_real_component() {
         // jwt-auth 帧的 token 经端口投影（批次 2：进程级静态退役，token
         // 注入到 MockPorts——测试结束随 ctx 释放，无跨用例竞争）
         let host_ctx = build_host_ctx_with(MockPorts::new().with_token("t12-loop-token"));
-        let captured: Arc<std::sync::Mutex<Vec<wasmnest_server_base::wire::BusMessage>>> =
+        let captured: Arc<std::sync::Mutex<Vec<wasmnest_base::wire::BusMessage>>> =
             Arc::new(std::sync::Mutex::new(Vec::new()));
         host_ctx
             .message_bus
@@ -94,7 +94,7 @@ fn terminal_session_domain_full_loop_with_real_component() {
             TEST_PLUGIN_ID,
             &[
                 PERMISSION_WS_CLIENT.to_string(),
-                wasmnest_plugin_api_mobile::permission::PERMISSION_BUS.to_string(),
+                wasmnest_plugin_api_mobile::permission::PERMISSION_BROADCAST.to_string(),
                 wasmnest_plugin_api_mobile::permission::PERMISSION_TERMINAL_OUTPUT.to_string(),
             ],
         );

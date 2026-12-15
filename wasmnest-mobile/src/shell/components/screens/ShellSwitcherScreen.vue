@@ -1,7 +1,7 @@
 <template>
   <div class="flex flex-col h-full min-h-0" @click="onSurfaceClick">
     <!-- ==================== 页头（返回 + 标题 + 数量 + 全部关闭） ==================== -->
-    <header class="flex items-center gap-2 px-2 pt-2 pb-1 flex-shrink-0">
+    <header class="flex items-center gap-2 px-2 pt-2 pb-1 shrink-0">
       <button
         type="button"
         class="flex items-center justify-center rounded-[10px] min-w-[var(--mobile-touch-target-min)] min-h-[var(--mobile-touch-target-min)] transition-colors duration-200 active:bg-[var(--mobile-accent-muted)]"
@@ -28,7 +28,7 @@
         </h1>
         <span
           v-if="cards.length > 0"
-          class="flex-shrink-0 shell-type-micro text-[var(--mobile-text-secondary)] tabular-nums"
+          class="shrink-0 shell-type-micro text-[var(--mobile-text-secondary)] tabular-nums"
         >
           {{ cards.length }} {{ t('shell.switcher.countUnit') }}
         </span>

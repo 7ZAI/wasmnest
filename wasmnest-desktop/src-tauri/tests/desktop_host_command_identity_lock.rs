@@ -12,8 +12,9 @@
 //!
 //! 未纳入本锁的面（显式登记，防「以为锁住了」）：
 //! - `plugin_mark_error` 已按 #48 收口：桌面版本改为 `src/plugin/lifecycle.rs`
-//!   的插件自报面（插件令牌只能标自己），归 `PLUGIN_GATED` 表锁形状；
-//!   `api_bridge` 的无凭证同名命令仍被 glob 再导出，但**不再注册**；
+//!   的插件自报面（插件令牌只能标自己），归 `PLUGIN_GATED` 表锁形状；命令桥已
+//!   整体迁宿主 `src/plugin/api_bridge.rs`，桥内裸臂已删除，注册的只有生命周期
+//!   面的身份门版本；
 //! - `update_server_{port,network_config}` / `reset_server_network_config`——当前由
 //!   bedcode 应用前端直接调用（#45），改宿主门会破坏应用，需先裁决归属
 //!   （宿主门 vs 应用令牌 + 权限位）。

@@ -4,7 +4,7 @@
     <Transition name="shell-scrim">
       <div
         v-if="open"
-        class="fixed inset-0 z-[60]"
+        class="fixed inset-0 z-[var(--z-menu)]"
         style="background: var(--mobile-overlay)"
         @click="close"
       />
@@ -15,7 +15,7 @@
       <section
         v-if="open"
         ref="panelEl"
-        class="shell-ui shell-shade-panel fixed inset-x-0 top-0 z-[60] flex flex-col max-h-[85dvh] rounded-b-[20px] border-b border-[var(--mobile-border)] bg-[var(--mobile-bg-card)]"
+        class="shell-ui shell-shade-panel fixed inset-x-0 top-0 z-[var(--z-menu)] flex flex-col max-h-[85dvh] rounded-b-[20px] border-b border-[var(--mobile-border)] bg-[var(--mobile-bg-card)]"
         :style="{ paddingTop: `calc(${topInset}px + 6px)` }"
         role="dialog"
         aria-modal="true"
@@ -24,7 +24,7 @@
         @keydown.esc="close"
       >
         <!-- ==================== 头部 ==================== -->
-        <header class="flex items-center gap-2 px-4 pt-2 pb-2 flex-shrink-0">
+        <header class="flex items-center gap-2 px-4 pt-2 pb-2 shrink-0">
           <div class="flex-1 min-w-0">
             <h2 class="shell-type-title truncate">
               {{ t('shell.notify.title') }}
@@ -156,7 +156,7 @@
               <div class="flex items-start gap-2.5">
                 <!-- 图标块：圆角方块（Android 13 通知形态），progress 强调色高亮，普通态描边中性 -->
                 <span
-                  class="flex items-center justify-center w-8 h-8 rounded-[10px] border flex-shrink-0"
+                  class="flex items-center justify-center w-8 h-8 rounded-[10px] border shrink-0"
                   :style="
                     item.kind === 'progress'
                       ? { background: 'var(--mobile-accent-muted)', color: 'var(--mobile-accent)', borderColor: 'transparent' }
@@ -178,7 +178,7 @@
                     <span class="flex-1 min-w-0 shell-type-label text-[var(--mobile-text-primary)] truncate">
                       {{ item.title }}
                     </span>
-                    <span class="flex-shrink-0 flex items-center gap-1 shell-type-caption text-[var(--mobile-text-muted)]">
+                    <span class="shrink-0 flex items-center gap-1 shell-type-caption text-[var(--mobile-text-muted)]">
                       <span class="max-w-[96px] truncate">{{ item.source }}</span>
                       <span aria-hidden="true">·</span>
                       <span class="tabular-nums">{{ relativeTime(item.at) }}</span>
@@ -210,7 +210,7 @@
                 <button
                   v-if="!item.sticky"
                   type="button"
-                  class="flex items-center justify-center flex-shrink-0 rounded-[8px] min-w-[var(--mobile-touch-target-min)] min-h-[var(--mobile-touch-target-min)] -mr-1 transition-colors duration-200 active:bg-[var(--mobile-accent-muted)]"
+                  class="flex items-center justify-center shrink-0 rounded-[8px] min-w-[var(--mobile-touch-target-min)] min-h-[var(--mobile-touch-target-min)] -mr-1 transition-colors duration-200 active:bg-[var(--mobile-accent-muted)]"
                   :class="{ invisible: cardSwipeActive(item) }"
                   :aria-label="t('shell.notify.dismissOne', { title: item.title })"
                   @click.stop="dismiss(item.id)"

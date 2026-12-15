@@ -73,6 +73,16 @@ describe('壳共享样式接线锁', () => {
     }
   })
 
+  it('文本输入类不套壳的统一焦点环（输入控件自带边框，叠环会成双层）', () => {
+    const css = readFileSync(SHELL_CSS, 'utf-8')
+    const ring = css.match(/\.shell-root :is\(([^)]*)\):focus-visible\s*\{/)?.[1] ?? ''
+    expect(ring, '壳统一焦点环选择器必须存在').not.toBe('')
+    for (const tag of ['input', 'select', 'textarea']) {
+      expect(ring, `壳环不应包含 ${tag}：输入控件自己用边框 + 柔光环画焦点态`).not.toContain(tag)
+    }
+    expect(css, '自绘滑杆仍由壳画环').toContain(".shell-root input[type='range']:focus-visible")
+  })
+
   it('定义过的共享类有消费方（防死文件 / 防改名后两边都留着）', () => {
     const classes = cssClassNames(readFileSync(SHELL_CSS, 'utf-8'))
     const source = shellSourceText()

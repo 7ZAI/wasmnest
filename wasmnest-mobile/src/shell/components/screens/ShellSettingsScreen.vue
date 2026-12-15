@@ -22,7 +22,7 @@
         <ShellGroupCard>
           <!-- 悬浮导航开关 -->
           <div class="flex items-center gap-3 px-3 py-3 min-h-[var(--mobile-touch-target-min)]">
-            <svg class="flex-shrink-0" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" :style="{ color: 'var(--mobile-text-secondary)' }" aria-hidden="true">
+            <svg class="shrink-0" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" :style="{ color: 'var(--mobile-text-secondary)' }" aria-hidden="true">
               <path d="M6 8.5h12a3 3 0 0 1 0 6H6a3 3 0 0 1 0-6z" />
               <path d="M9.5 11.5h.01M12 11.5h.01M14.5 11.5h.01" />
             </svg>
@@ -54,7 +54,7 @@
             :data-app-id="row.appId"
             @click="row.onSelect()"
           >
-            <svg class="flex-shrink-0" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" :style="{ color: 'var(--mobile-text-secondary)' }" aria-hidden="true">
+            <svg class="shrink-0" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" :style="{ color: 'var(--mobile-text-secondary)' }" aria-hidden="true">
               <path :d="row.icon" />
             </svg>
             <span class="flex flex-col flex-1 min-w-0">
@@ -65,10 +65,10 @@
                 {{ row.description }}
               </span>
             </span>
-            <span v-if="row.hint" class="flex-shrink-0 shell-type-caption text-[var(--mobile-text-secondary)] truncate">
+            <span v-if="row.hint" class="shrink-0 shell-type-caption text-[var(--mobile-text-secondary)] truncate">
               {{ row.hint }}
             </span>
-            <svg v-if="row.trailingChevron" class="flex-shrink-0" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" :style="{ color: 'var(--mobile-text-secondary)' }" aria-hidden="true">
+            <svg v-if="row.trailingChevron" class="shrink-0" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" :style="{ color: 'var(--mobile-text-secondary)' }" aria-hidden="true">
               <path d="m9 6 6 6-6 6" />
             </svg>
           </button>

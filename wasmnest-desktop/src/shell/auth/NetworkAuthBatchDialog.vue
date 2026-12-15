@@ -3,10 +3,12 @@
     <Transition name="modal">
       <div
         v-if="current"
-        class="fixed inset-0 z-[9999] flex items-center justify-center p-4"
+        class="fixed inset-0 z-[var(--z-emergency)] flex items-center justify-center p-4"
         @click.self="respond('deny')"
       >
-        <div class="absolute inset-0 bg-black/50 backdrop-blur-sm"></div>
+        <!-- Backdrop：纯色压暗，不做 backdrop-filter（决策面不变量 ADR 0059；
+             全屏模糊层在 WebKitGTK 下会整页重采样，弹窗出现时闪一下） -->
+        <div class="absolute inset-0 bg-black/55"></div>
 
         <!-- 决策面保持实心：批量授权要逐字核对 origin，不做玻璃表面 -->
         <div
@@ -15,10 +17,13 @@
           aria-modal="true"
           aria-labelledby="network-auth-batch-title"
           tabindex="-1"
-          class="relative w-full max-w-md rounded-card shadow-2xl border bg-card border-[var(--border)] focus:outline-none"
+          class="relative w-full max-w-md rounded-card shadow-2xl border bg-card border-[var(--border)] focus:outline-hidden"
         >
           <div class="px-6 py-4 border-b border-[var(--border)]">
-            <h3 id="network-auth-batch-title" class="text-lg font-semibold text-[var(--text-primary)]">
+            <h3
+              id="network-auth-batch-title"
+              class="text-lg font-semibold text-[var(--text-primary)]"
+            >
               {{ t('desktop.auth.netAuthBatchTitle', { count: current.origins.length }) }}
             </h3>
           </div>
@@ -54,7 +59,9 @@
             </p>
           </div>
 
-          <div class="flex items-center justify-end gap-2 px-6 py-4 border-t border-[var(--border)]">
+          <div
+            class="flex items-center justify-end gap-2 px-6 py-4 border-t border-[var(--border)]"
+          >
             <button
               type="button"
               class="px-3 h-9 rounded-btn text-sm font-medium bg-[var(--bg-hover)] text-[var(--text-tertiary)] hover:bg-[var(--bg-input)] transition-colors duration-200"
@@ -98,10 +105,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
-import {
-  networkAuthBatchRespond,
-  type NetworkAuthBatchDecision,
-} from '@/utils/appCommands'
+import { networkAuthBatchRespond, type NetworkAuthBatchDecision } from '@/utils/appCommands'
 import { logger } from '@/utils/frontendLogger'
 
 const { t } = useI18n()

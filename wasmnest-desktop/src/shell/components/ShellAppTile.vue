@@ -33,7 +33,7 @@
  */
 import { computed, ref, watch } from 'vue'
 import ShellIcon from './ShellIcon.vue'
-import { appIconUrl } from '../composables/appIcons'
+import { appIconUrl, cachedAppIconUrl } from '../composables/appIcons'
 import { logger } from '@/utils/frontendLogger'
 import type { AppTone } from '../composables/state'
 
@@ -61,8 +61,8 @@ const boxStyle = computed(() => ({
 }))
 const iconSize = computed(() => Math.round(props.size * 0.46))
 
-/** 已解析的应用图标 URL（null = 尚未解析 / 解析失败） */
-const logoUrl = ref<string | null>(null)
+/** 已解析的应用图标 URL（null = 尚未解析 / 解析失败）；已缓存时首帧就带上 */
+const logoUrl = ref<string | null>(cachedAppIconUrl(props.pluginId, props.iconFile) ?? null)
 /** 图片本身加载失败（路径对但文件坏 / 缺文件）：本次挂载内不再重试 */
 const logoFailed = ref(false)
 
@@ -80,7 +80,8 @@ function onLogoError() {
 watch(
   () => [props.pluginId, props.iconFile] as const,
   async ([pluginId, iconFile]) => {
-    logoUrl.value = null
+    // 已缓存的 id 直接沿用（图块重挂载 / 换绑到解析过的应用）：不回到回退 glyph
+    logoUrl.value = cachedAppIconUrl(pluginId, iconFile) ?? null
     logoFailed.value = false
     if (!pluginId) return
     const url = await appIconUrl(pluginId, iconFile)

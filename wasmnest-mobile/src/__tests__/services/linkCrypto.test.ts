@@ -7,7 +7,7 @@
  * 实际互通为准。
  *
  * HTTP 单发加解密已收束至 Rust（ticket 03/09）：字节级对齐金样在
- * `wasmnest-link-crypto` crate 单测 + `tests/http_proxy_flow.rs` 集成；
+ * `wasmnest-server-link-crypto` crate 单测 + `tests/http_proxy_flow.rs` 集成；
  * 本文件仅保留 WS 会话部分（终端 WS 未搬迁）。
  */
 

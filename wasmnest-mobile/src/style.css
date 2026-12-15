@@ -1,6 +1,41 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+/* source(none)：content 范围完全由 @config 的 JS 配置决定；不开自动探测，
+   否则 v4 会从 cwd 扫描 src-tauri/target 等大目录（实测直接把构建挂死）。 */
+@import "tailwindcss" source(none);
+@config "../tailwind.config.js";
+
+/* ==================== Tailwind v4 preflight 兼容层 ==================== */
+/*
+ * 下列 preflight 取值在 v4 变了（v3：默认边框 gray-200 / 占位符 gray-400 / 按钮
+ * cursor:pointer），升级后不显式恢复就会改观感：
+ * - 默认边框色：v4 不再给 `*` 设 gray-200，裸 `border` / `divide-*` 会取 currentColor；
+ * - 占位符色：v4 改为 currentColor 50% 混合；
+ * - 按钮指针：v4 移除了 `button { cursor: pointer }`。
+ *
+ * 放在 `@layer base` 并用 `html *` 提高特异性（0,0,1）：应用挂载包自带的 v4
+ * preflight 是同层、注入更晚的 `*`（0,0,0），本段稳压它；工具类（0,1,0）仍高于本段，
+ * 显式 `border-*` / `placeholder-*` / `cursor-*` 照常生效。
+ *
+ * 移动端不引这一层：移动应用不自带 Tailwind（由移动宿主统一编译），不存在外部 preflight。
+ */
+@layer base {
+  html *,
+  html *::before,
+  html *::after {
+    border-color: #e5e7eb; /* v3 borderColor.DEFAULT（gray-200） */
+  }
+  html ::placeholder {
+    color: #9ca3af; /* v3 colors.gray.400 */
+  }
+  html button,
+  html [role='button'] {
+    cursor: pointer;
+  }
+  html :disabled {
+    cursor: default;
+  }
+}
+
+
 
 /* Custom styles */
 :root {
@@ -25,6 +60,21 @@
   --safe-area-bottom: env(safe-area-inset-bottom, 0px);
   --keyboard-height: 0px;
   --keyboard-visible: 0;
+}
+
+/* 宿主 z 段位（双端同名同值，桌面 / 移动共用这一张表）：
+   应用侧弹层一律不高于 --z-float；宿主授权层（--z-emergency）永远压在最上面，
+   应用或第三方弹层盖不住它。 */
+:root {
+  --z-chrome-low: 20; /* 状态栏 */
+  --z-chrome: 30; /* 标题栏 */
+  --z-float: 40; /* 悬浮导航 / 应用全局浮层 */
+  --z-switcher: 44; /* 多任务层 */
+  --z-panel: 45; /* 通知 / 快捷设置面板 */
+  --z-dialog: 50; /* 宿主弹窗 / 抽屉 / 加载遮罩 */
+  --z-menu: 60; /* 右键菜单 / 通知栏 */
+  --z-loading: 100; /* 启动画面 / 全屏加载 / 插件弹窗宿主 */
+  --z-emergency: 9999; /* 授权 / 同意弹窗、跳转链接 */
 }
 
 /* 默认浅色模式 */

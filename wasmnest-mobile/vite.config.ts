@@ -41,10 +41,12 @@ export default defineConfig({
     i18nPrecompile({
       include: [
         'src/locales/zh-CN/common.ts',
+        'src/locales/zh-CN/errors.ts',
         'src/locales/zh-CN/mobile.ts',
         'src/locales/zh-CN/settings.ts',
         'src/locales/zh-CN/shell.ts',
         'src/locales/en/common.ts',
+        'src/locales/en/errors.ts',
         'src/locales/en/mobile.ts',
         'src/locales/en/settings.ts',
         'src/locales/en/shell.ts',

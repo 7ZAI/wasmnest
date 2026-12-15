@@ -13,7 +13,7 @@ package wasmnest:notify-mobile@0.0.1;
 ///
 /// **与共享 `host-notify` 的关系**（2026-10-13，ADR 0052 D3 功能级统一）：
 /// `notify` 本体是双端功能级交集 → 共享契约房
-/// `wasmnest-os-contract/wit/notify.wit`（双端 caps 各消费同一份；
+/// `wasmnest-contract/wit/notify.wit`（双端 caps 各消费同一份；
 /// 桌面 `host-events-desktop` 随之退役）；本接口 4 条是移动独有功能
 /// （桌面无通知权限 / 震动 / 提示音概念），按「只有一端提供 → 端 cap」留本端。
 ///

@@ -149,9 +149,9 @@ fn filter_ipv4(interfaces: Vec<(String, std::net::IpAddr)>) -> Vec<String> {
 /// 在系统文件管理器中定位并选中文件/目录（v22 函数级追加）：`()`
 ///
 /// 与 `pick-*` **不同口径**：定位不调起选择器、也不交付任何路径（路径本就由调用方
-/// 提供），因此**不叠加权限门**。实现本体在
-/// [`wasmnest_wasm_core::system::opener`]（同一份平台分发也被宿主 `open_log_dir`
-/// 使用）；本函数只做「PathBuf 语义校验 + 错误转 String」的适配。
+/// 提供），因此**不叠加权限门**。实现本体在本宿主 `system::opener`（同一份平台
+/// 分发也被宿主 `open_log_dir` 使用）；本函数只做「PathBuf 语义校验 + 错误转
+/// String」的适配。
 fn platform_reveal_in_dir(path: &str) -> Result<(), String> {
     crate::system::opener::reveal_existing_in_dir(path).map_err(|e| e.to_string())
 }

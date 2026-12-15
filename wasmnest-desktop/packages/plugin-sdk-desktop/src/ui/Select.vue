@@ -15,7 +15,7 @@
         :id="id"
         type="button"
         :disabled="disabled"
-        class="w-full border text-left transition-[border-color,box-shadow,background-color,color] duration-150 outline-none cursor-pointer bg-[var(--bg-input)] text-[var(--text-primary)] focus:border-brand focus:shadow-input-focus shadow-xs dark:shadow-none flex items-center justify-between gap-2"
+        class="w-full border text-left transition-[border-color,box-shadow,background-color,color] duration-150 outline-hidden cursor-pointer bg-[var(--bg-input)] text-[var(--text-primary)] focus:border-brand focus:shadow-input-focus shadow-xs dark:shadow-none flex items-center justify-between gap-2"
         :class="[
           triggerSizeCls,
           error ? 'border-[var(--color-danger)]' : 'border-[var(--border-input)]',
@@ -30,7 +30,7 @@
           {{ selectedLabel || placeholder || '' }}
         </span>
         <svg
-          class="w-5 h-5 flex-shrink-0 text-[var(--text-tertiary)] transition-transform duration-200"
+          class="w-5 h-5 shrink-0 text-[var(--text-tertiary)] transition-transform duration-200"
           :class="{ 'rotate-180': isOpen }"
           fill="none"
           stroke="currentColor"
@@ -50,7 +50,7 @@
         <div
           v-show="isOpen"
           ref="panelRef"
-          class="fixed z-[60] bg-[var(--bg-card)] border border-[var(--border-input)] rounded-input shadow-card overflow-hidden transition-opacity duration-150"
+          class="fixed z-[41] bg-[var(--bg-card)] border border-[var(--border-input)] rounded-input shadow-card overflow-hidden transition-opacity duration-150"
           :class="isOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'"
         >
           <ul ref="panelListRef" class="py-1 overflow-y-auto">

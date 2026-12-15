@@ -36,29 +36,14 @@
 //! 注册表」薄壳；迁出会迫使内核启动门重建（内核无法点名宿主类型）。本域经
 //! `wasmnest_wasm_core::host_api::auth_center` 公开面取用，不得复制仲裁判据。
 
-use chrono::Utc;
-use rusqlite::OptionalExtension;
 use wasmnest_host_kit::ports::downcast_host;
 use wasmnest_host_kit::{HostModule, HostModuleDesc, ModuleEntry, WasmPluginState};
 use wasmnest_wasm_core::host_api::auth_center;
 use wasmnest_wasm_core::host_api::check_permission;
-use wasmnest_wasm_core::host_api::context::{DbScope, PermissionScope, SecretsScope, WasmHostContext};
+use wasmnest_wasm_core::host_api::context::{PermissionScope, SecretsScope, SettingsScope, WasmHostContext};
 use wasmnest_wasm_core::permission::PERMISSION_AUTH;
-use wasmnest_wasm_core::runtime_util::block_on_async;
 
 use crate::plugin::bindings::wasmnest;
-
-/// 取插件主库锁：中毒时恢复内层 guard 而不是 panic
-///
-/// 一次 DB 操作 panic 不应把后续所有认证命令放大成永久 panic（rusqlite 的
-/// `Transaction` 在 drop 时回滚，`into_inner` 通常安全）。保留 error 日志让
-/// 中毒可见，与内核 `ProcessRegistry` 同口径。
-fn lock_plugin_db(db: &std::sync::Mutex<crate::db::Database>) -> std::sync::MutexGuard<'_, crate::db::Database> {
-    db.lock().unwrap_or_else(|e| {
-        tracing::error!("plugin secrets db lock poisoned; recovering inner guard");
-        e.into_inner()
-    })
-}
 
 // 能力模块白名单条目（宿主自报；生效白名单 = 内核 IN_CRATE ∪ 宿主自报）。直连绑定域
 // 的自报静态住在本 crate（宿主 lib 即最终二进制）⇒ 无需强制引用行。
@@ -113,15 +98,15 @@ inventory::submit! {
 /// 权限门 + 主库持久化 + 明文不落日志 + 记录面白名单全部在下方域函数内实现。
 impl wasmnest::auth_center::host_auth_center::Host for WasmPluginState {
     fn secret_get(&mut self, key: String) -> Result<Option<String>, String> {
-        auth_secret_get(ctx_of(self), ctx_of(self), ctx_of(self), &self.plugin_id, &key)
+        auth_secret_get(ctx_of(self), ctx_of(self), &self.plugin_id, &key)
     }
 
     fn secret_set(&mut self, key: String, value: String) -> Result<(), String> {
-        auth_secret_set(ctx_of(self), ctx_of(self), ctx_of(self), &self.plugin_id, &key, &value)
+        auth_secret_set(ctx_of(self), ctx_of(self), &self.plugin_id, &key, &value)
     }
 
     fn secret_delete(&mut self, key: String) -> Result<(), String> {
-        auth_secret_delete(ctx_of(self), ctx_of(self), ctx_of(self), &self.plugin_id, &key)
+        auth_secret_delete(ctx_of(self), ctx_of(self), &self.plugin_id, &key)
     }
 
     fn secret_keys(&mut self) -> Result<Vec<String>, String> {
@@ -182,14 +167,13 @@ fn ctx_of(state: &WasmPluginState) -> &WasmHostContext {
 /// **常编译 pub（随域迁宿主）**：`test_tokens` 同批迁到本 crate
 /// `utils::auth::test_tokens`（原依赖的 wasm-core 内部函数不复存在）。
 pub fn test_seed_plugin_secret(
-    db: &dyn DbScope,
     secrets: &dyn SecretsScope,
     perm: &dyn PermissionScope,
     plugin_id: &str,
     key: &str,
     value: &str,
 ) -> Result<(), String> {
-    auth_secret_set(db, secrets, perm, plugin_id, key, value)
+    auth_secret_set(secrets, perm, plugin_id, key, value)
 }
 
 /// 认证域设置项写侧白名单（v18 `auth-setting-set`）
@@ -200,7 +184,6 @@ pub(crate) const AUTH_SETTING_KEYS: &[&str] = &["pairing_code_ttl", "qr_token_tt
 
 /// 读取属主密钥（权限门 + 内存缓存 read-through + 主库真源）
 pub(crate) fn auth_secret_get(
-    db: &dyn DbScope,
     secrets: &dyn SecretsScope,
     perm: &dyn PermissionScope,
     plugin_id: &str,
@@ -217,21 +200,8 @@ pub(crate) fn auth_secret_get(
             return Ok(Some(v.clone()));
         }
     }
-    // 主库读
-    let db = db.database().clone();
-    let pid = plugin_id.to_string();
-    let k = key.to_string();
-    let value: Option<String> = block_on_async(async move {
-        let db = lock_plugin_db(&db);
-        db.conn()
-            .query_row(
-                "SELECT value FROM plugin_secrets WHERE plugin_id = ?1 AND key = ?2",
-                rusqlite::params![pid, k],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()
-            .map_err(|e| format!("database error: {}", e))
-    })?;
+    // 真源读（窄端口；属主隔离在 SQL 的 WHERE 里）
+    let value = secrets.secrets_store().get(plugin_id, key)?;
     // 回填缓存
     if let Some(v) = &value {
         let mut guard = cache.write().map_err(|e| format!("secret cache poisoned: {}", e))?;
@@ -242,7 +212,6 @@ pub(crate) fn auth_secret_get(
 
 /// 写入/覆盖属主密钥（覆盖写；缓存失效后由下次 get 回填）
 pub(crate) fn auth_secret_set(
-    db: &dyn DbScope,
     secrets: &dyn SecretsScope,
     perm: &dyn PermissionScope,
     plugin_id: &str,
@@ -259,23 +228,7 @@ pub(crate) fn auth_secret_set(
         value_len = value.len(),
         "host_auth_secret_set: secret stored (length only)"
     );
-    let db = db.database().clone();
-    let pid = plugin_id.to_string();
-    let k = key.to_string();
-    let v = value.to_string();
-    let now = Utc::now().to_rfc3339();
-    block_on_async(async move {
-        let db = lock_plugin_db(&db);
-        db.conn()
-            .execute(
-                "INSERT INTO plugin_secrets (plugin_id, key, value, updated_at) \
-                 VALUES (?1, ?2, ?3, ?4) \
-                 ON CONFLICT(plugin_id, key) DO UPDATE SET value = ?3, updated_at = ?4",
-                rusqlite::params![pid, k, v, now],
-            )
-            .map_err(|e| format!("database error: {}", e))?;
-        Ok::<(), String>(())
-    })?;
+    secrets.secrets_store().set(plugin_id, key, value)?;
     // 缓存失效
     secrets
         .secrets_cache()
@@ -287,7 +240,6 @@ pub(crate) fn auth_secret_set(
 
 /// 删除属主密钥（键不存在也视为成功；缓存同步移除）
 pub(crate) fn auth_secret_delete(
-    db: &dyn DbScope,
     secrets: &dyn SecretsScope,
     perm: &dyn PermissionScope,
     plugin_id: &str,
@@ -296,19 +248,7 @@ pub(crate) fn auth_secret_delete(
     if !check_permission(perm, plugin_id, PERMISSION_AUTH, "host_auth_secret_delete") {
         return Err("permission denied".to_string());
     }
-    let db = db.database().clone();
-    let pid = plugin_id.to_string();
-    let k = key.to_string();
-    block_on_async(async move {
-        let db = lock_plugin_db(&db);
-        db.conn()
-            .execute(
-                "DELETE FROM plugin_secrets WHERE plugin_id = ?1 AND key = ?2",
-                rusqlite::params![pid, k],
-            )
-            .map_err(|e| format!("database error: {}", e))?;
-        Ok::<(), String>(())
-    })?;
+    secrets.secrets_store().delete(plugin_id, key)?;
     secrets
         .secrets_cache()
         .write()
@@ -319,27 +259,14 @@ pub(crate) fn auth_secret_delete(
 
 /// 列举属主密钥名（不返回值本身，供诊断/清理）
 pub(crate) fn auth_secret_keys(
-    db: &dyn DbScope,
+    secrets: &dyn SecretsScope,
     perm: &dyn PermissionScope,
     plugin_id: &str,
 ) -> Result<Vec<String>, String> {
     if !check_permission(perm, plugin_id, PERMISSION_AUTH, "host_auth_secret_keys") {
         return Err("permission denied".to_string());
     }
-    let db = db.database().clone();
-    let pid = plugin_id.to_string();
-    block_on_async(async move {
-        let db = lock_plugin_db(&db);
-        let mut stmt = db
-            .conn()
-            .prepare("SELECT key FROM plugin_secrets WHERE plugin_id = ?1 ORDER BY key")
-            .map_err(|e| format!("database error: {}", e))?;
-        let rows = stmt
-            .query_map(rusqlite::params![pid], |row| row.get::<_, String>(0))
-            .map_err(|e| format!("database error: {}", e))?;
-        rows.collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|e| format!("database error: {}", e))
-    })
+    secrets.secrets_store().keys(plugin_id)
 }
 
 // ==================== v18 认证域设置写入（保留） ====================
@@ -356,7 +283,7 @@ pub(crate) fn auth_secret_keys(
 /// 校验在 Rust 端（最终仲裁）：键必须落在 [`AUTH_SETTING_KEYS`]，值必须是正整数
 /// 十进制秒数——非法值显性报错，不写入半合法数据。
 pub(crate) fn auth_setting_set(
-    db: &dyn DbScope,
+    settings: &dyn SettingsScope,
     perm: &dyn PermissionScope,
     plugin_id: &str,
     key: &str,
@@ -374,13 +301,10 @@ pub(crate) fn auth_setting_set(
             key, value
         ));
     }
-    let db = db.database().clone();
-    let k = key.to_string();
-    let v = value.to_string();
-    block_on_async(async move {
-        let db = lock_plugin_db(&db);
-        db.set_setting(&k, &v).map_err(|e| format!("database error: {}", e))
-    })?;
+    settings
+        .settings()
+        .set_setting(key, value)
+        .map_err(|e| format!("database error: {}", e))?;
     tracing::info!(
         plugin_id = %plugin_id,
         key = %key,
@@ -396,7 +320,7 @@ pub(crate) fn auth_link_identity_parts(perm: &dyn PermissionScope, plugin_id: &s
     if !check_permission(perm, plugin_id, PERMISSION_AUTH, "host_auth_link_identity_parts") {
         return Err("permission denied".to_string());
     }
-    match wasmnest_server_core::link_crypto::identity_parts() {
+    match wasmnest_server_link_crypto::identity_parts() {
         Some((fingerprint, public_b64)) => {
             let payload = serde_json::json!({
                 "publicB64": public_b64,
@@ -468,10 +392,10 @@ pub(crate) fn auth_method_invoke(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::plugin::test_ctx::build_host_ctx_at;
     use std::path::Path;
     use std::sync::Arc;
     use wasmnest_wasm_core::host_api::grant_permissions;
-    use wasmnest_wasm_core::test_support::build_host_ctx_at;
 
     /// 文件后备库宿主上下文（重启持久化测试用；`build_host_ctx_at(Some(path))`）
     fn file_host_ctx(db_path: &Path) -> Arc<WasmHostContext> {
@@ -483,18 +407,10 @@ mod tests {
         let host_ctx = build_host_ctx_at(None);
         grant_permissions(&host_ctx, "com.wasmnest.test-a", &[PERMISSION_AUTH]);
         assert_eq!(
-            auth_secret_get(
-                host_ctx.as_ref(),
-                host_ctx.as_ref(),
-                host_ctx.as_ref(),
-                "com.wasmnest.test-a",
-                "jwt.key"
-            )
-            .unwrap(),
+            auth_secret_get(host_ctx.as_ref(), host_ctx.as_ref(), "com.wasmnest.test-a", "jwt.key").unwrap(),
             None
         );
         auth_secret_set(
-            host_ctx.as_ref(),
             host_ctx.as_ref(),
             host_ctx.as_ref(),
             "com.wasmnest.test-a",
@@ -503,20 +419,13 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            auth_secret_get(
-                host_ctx.as_ref(),
-                host_ctx.as_ref(),
-                host_ctx.as_ref(),
-                "com.wasmnest.test-a",
-                "jwt.key"
-            )
-            .unwrap()
-            .as_deref(),
+            auth_secret_get(host_ctx.as_ref(), host_ctx.as_ref(), "com.wasmnest.test-a", "jwt.key")
+                .unwrap()
+                .as_deref(),
             Some("secret-v1")
         );
         // 覆盖写
         auth_secret_set(
-            host_ctx.as_ref(),
             host_ctx.as_ref(),
             host_ctx.as_ref(),
             "com.wasmnest.test-a",
@@ -525,15 +434,9 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            auth_secret_get(
-                host_ctx.as_ref(),
-                host_ctx.as_ref(),
-                host_ctx.as_ref(),
-                "com.wasmnest.test-a",
-                "jwt.key"
-            )
-            .unwrap()
-            .as_deref(),
+            auth_secret_get(host_ctx.as_ref(), host_ctx.as_ref(), "com.wasmnest.test-a", "jwt.key")
+                .unwrap()
+                .as_deref(),
             Some("secret-v2")
         );
     }
@@ -546,7 +449,6 @@ mod tests {
         auth_secret_set(
             host_ctx.as_ref(),
             host_ctx.as_ref(),
-            host_ctx.as_ref(),
             "com.wasmnest.test-a",
             "seed",
             "a-secret",
@@ -554,40 +456,19 @@ mod tests {
         .unwrap();
         // B 同名 key 读不到 A 的值（命名空间隔离）
         assert_eq!(
-            auth_secret_get(
-                host_ctx.as_ref(),
-                host_ctx.as_ref(),
-                host_ctx.as_ref(),
-                "com.wasmnest.test-b",
-                "seed"
-            )
-            .unwrap(),
+            auth_secret_get(host_ctx.as_ref(), host_ctx.as_ref(), "com.wasmnest.test-b", "seed").unwrap(),
             None
         );
         // B 删不掉 A 的密钥
-        auth_secret_delete(
-            host_ctx.as_ref(),
-            host_ctx.as_ref(),
-            host_ctx.as_ref(),
-            "com.wasmnest.test-b",
-            "seed",
-        )
-        .unwrap();
+        auth_secret_delete(host_ctx.as_ref(), host_ctx.as_ref(), "com.wasmnest.test-b", "seed").unwrap();
         assert_eq!(
-            auth_secret_get(
-                host_ctx.as_ref(),
-                host_ctx.as_ref(),
-                host_ctx.as_ref(),
-                "com.wasmnest.test-a",
-                "seed"
-            )
-            .unwrap()
-            .as_deref(),
+            auth_secret_get(host_ctx.as_ref(), host_ctx.as_ref(), "com.wasmnest.test-a", "seed")
+                .unwrap()
+                .as_deref(),
             Some("a-secret")
         );
         // B 写同名 key 不覆盖 A
         auth_secret_set(
-            host_ctx.as_ref(),
             host_ctx.as_ref(),
             host_ctx.as_ref(),
             "com.wasmnest.test-b",
@@ -596,27 +477,15 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            auth_secret_get(
-                host_ctx.as_ref(),
-                host_ctx.as_ref(),
-                host_ctx.as_ref(),
-                "com.wasmnest.test-a",
-                "seed"
-            )
-            .unwrap()
-            .as_deref(),
+            auth_secret_get(host_ctx.as_ref(), host_ctx.as_ref(), "com.wasmnest.test-a", "seed")
+                .unwrap()
+                .as_deref(),
             Some("a-secret")
         );
         assert_eq!(
-            auth_secret_get(
-                host_ctx.as_ref(),
-                host_ctx.as_ref(),
-                host_ctx.as_ref(),
-                "com.wasmnest.test-b",
-                "seed"
-            )
-            .unwrap()
-            .as_deref(),
+            auth_secret_get(host_ctx.as_ref(), host_ctx.as_ref(), "com.wasmnest.test-b", "seed")
+                .unwrap()
+                .as_deref(),
             Some("b-secret")
         );
     }
@@ -625,52 +494,15 @@ mod tests {
     fn test_delete_and_keys() {
         let host_ctx = build_host_ctx_at(None);
         grant_permissions(&host_ctx, "com.wasmnest.test-a", &[PERMISSION_AUTH]);
-        auth_secret_set(
-            host_ctx.as_ref(),
-            host_ctx.as_ref(),
-            host_ctx.as_ref(),
-            "com.wasmnest.test-a",
-            "k1",
-            "v1",
-        )
-        .unwrap();
-        auth_secret_set(
-            host_ctx.as_ref(),
-            host_ctx.as_ref(),
-            host_ctx.as_ref(),
-            "com.wasmnest.test-a",
-            "k2",
-            "v2",
-        )
-        .unwrap();
+        auth_secret_set(host_ctx.as_ref(), host_ctx.as_ref(), "com.wasmnest.test-a", "k1", "v1").unwrap();
+        auth_secret_set(host_ctx.as_ref(), host_ctx.as_ref(), "com.wasmnest.test-a", "k2", "v2").unwrap();
         let keys = auth_secret_keys(host_ctx.as_ref(), host_ctx.as_ref(), "com.wasmnest.test-a").unwrap();
         assert_eq!(keys, vec!["k1".to_string(), "k2".to_string()]);
-        auth_secret_delete(
-            host_ctx.as_ref(),
-            host_ctx.as_ref(),
-            host_ctx.as_ref(),
-            "com.wasmnest.test-a",
-            "k1",
-        )
-        .unwrap();
+        auth_secret_delete(host_ctx.as_ref(), host_ctx.as_ref(), "com.wasmnest.test-a", "k1").unwrap();
         // 幂等删除
-        auth_secret_delete(
-            host_ctx.as_ref(),
-            host_ctx.as_ref(),
-            host_ctx.as_ref(),
-            "com.wasmnest.test-a",
-            "k1",
-        )
-        .unwrap();
+        auth_secret_delete(host_ctx.as_ref(), host_ctx.as_ref(), "com.wasmnest.test-a", "k1").unwrap();
         assert_eq!(
-            auth_secret_get(
-                host_ctx.as_ref(),
-                host_ctx.as_ref(),
-                host_ctx.as_ref(),
-                "com.wasmnest.test-a",
-                "k1"
-            )
-            .unwrap(),
+            auth_secret_get(host_ctx.as_ref(), host_ctx.as_ref(), "com.wasmnest.test-a", "k1").unwrap(),
             None
         );
         assert_eq!(
@@ -684,37 +516,15 @@ mod tests {
         let host_ctx = build_host_ctx_at(None);
         // 未授权 auth 权限的插件 → 全部四函数拒绝（Rust 端最终仲裁）
         assert_eq!(
-            auth_secret_get(
-                host_ctx.as_ref(),
-                host_ctx.as_ref(),
-                host_ctx.as_ref(),
-                "com.wasmnest.no-auth",
-                "k"
-            )
-            .unwrap_err(),
+            auth_secret_get(host_ctx.as_ref(), host_ctx.as_ref(), "com.wasmnest.no-auth", "k").unwrap_err(),
             "permission denied"
         );
         assert_eq!(
-            auth_secret_set(
-                host_ctx.as_ref(),
-                host_ctx.as_ref(),
-                host_ctx.as_ref(),
-                "com.wasmnest.no-auth",
-                "k",
-                "v"
-            )
-            .unwrap_err(),
+            auth_secret_set(host_ctx.as_ref(), host_ctx.as_ref(), "com.wasmnest.no-auth", "k", "v").unwrap_err(),
             "permission denied"
         );
         assert_eq!(
-            auth_secret_delete(
-                host_ctx.as_ref(),
-                host_ctx.as_ref(),
-                host_ctx.as_ref(),
-                "com.wasmnest.no-auth",
-                "k"
-            )
-            .unwrap_err(),
+            auth_secret_delete(host_ctx.as_ref(), host_ctx.as_ref(), "com.wasmnest.no-auth", "k").unwrap_err(),
             "permission denied"
         );
         assert_eq!(
@@ -734,7 +544,6 @@ mod tests {
             auth_secret_set(
                 host_ctx.as_ref(),
                 host_ctx.as_ref(),
-                host_ctx.as_ref(),
                 "com.wasmnest.test-a",
                 "jwt.key",
                 "persisted-secret",
@@ -746,15 +555,9 @@ mod tests {
             let host_ctx = file_host_ctx(&db_path);
             grant_permissions(&host_ctx, "com.wasmnest.test-a", &[PERMISSION_AUTH]);
             assert_eq!(
-                auth_secret_get(
-                    host_ctx.as_ref(),
-                    host_ctx.as_ref(),
-                    host_ctx.as_ref(),
-                    "com.wasmnest.test-a",
-                    "jwt.key"
-                )
-                .unwrap()
-                .as_deref(),
+                auth_secret_get(host_ctx.as_ref(), host_ctx.as_ref(), "com.wasmnest.test-a", "jwt.key")
+                    .unwrap()
+                    .as_deref(),
                 Some("persisted-secret")
             );
         }
@@ -809,12 +612,14 @@ mod tests {
             "120",
         )
         .unwrap();
-        // 锁经 block_on_async（普通测试线程 blocking_lock 不可靠）
-        block_on_async(async {
-            let db = host_ctx.database().lock().expect("db lock poisoned");
-            assert_eq!(db.get_setting("pairing_code_ttl").unwrap().as_deref(), Some("600"));
-            assert_eq!(db.get_setting("qr_token_ttl").unwrap().as_deref(), Some("120"));
-        });
+        assert_eq!(
+            host_ctx.settings().get_setting("pairing_code_ttl").unwrap().as_deref(),
+            Some("600")
+        );
+        assert_eq!(
+            host_ctx.settings().get_setting("qr_token_ttl").unwrap().as_deref(),
+            Some("120")
+        );
     }
 
     /// 设置写入的持久化：写后新建上下文（模拟重启）仍可读回
@@ -836,15 +641,11 @@ mod tests {
         }
         {
             let host_ctx = file_host_ctx(&db_path);
-            // 锁经 block_on_async（普通测试线程 blocking_lock 不可靠）
-            block_on_async(async {
-                let db = host_ctx.database().lock().expect("db lock poisoned");
-                assert_eq!(
-                    db.get_setting("pairing_code_ttl").unwrap().as_deref(),
-                    Some("900"),
-                    "TTL 写入 settings 表且重启后稳定"
-                );
-            });
+            assert_eq!(
+                host_ctx.settings().get_setting("pairing_code_ttl").unwrap().as_deref(),
+                Some("900"),
+                "TTL 写入 settings 表且重启后稳定"
+            );
         }
     }
 

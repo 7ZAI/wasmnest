@@ -37,7 +37,7 @@ pub fn seed_keyring(host_ctx: &WasmHostContext, center_plugin_id: &str, key: &[u
         "keys": { "1": hex::encode(key) },
     })
     .to_string();
-    crate::plugin::auth::test_seed_plugin_secret(host_ctx, host_ctx, host_ctx, center_plugin_id, "jwt.keyring", &value)
+    crate::plugin::auth::test_seed_plugin_secret(host_ctx, host_ctx, center_plugin_id, "jwt.keyring", &value)
         .unwrap_or_else(|e| panic!("seed auth center keyring failed: {e}"));
 }
 

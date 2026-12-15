@@ -31,11 +31,11 @@ function cancel(): void {
     <Transition name="center-modal">
       <div
         v-if="pluginDialogHost.queue.value.length > 0"
-        class="fixed inset-0 z-[100] flex items-center justify-center mobile-ui"
+        class="fixed inset-0 z-[var(--z-loading)] flex items-center justify-center mobile-ui"
       >
         <!-- Backdrop -->
         <div
-          class="absolute inset-0 bg-[var(--mobile-overlay)] backdrop-blur-sm"
+          class="absolute inset-0 bg-[var(--mobile-overlay)] backdrop-blur-xs"
           @click="pluginDialogHost.queue.value[0].options.dismissible && cancel()"
         ></div>
 
@@ -50,7 +50,7 @@ function cancel(): void {
                 <div class="flex items-center gap-3 mb-2">
                   <div
                     :class="[
-                      'w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0',
+                      'w-10 h-10 rounded-xl flex items-center justify-center shrink-0',
                       item.options.variant === 'danger'
                         ? 'bg-[var(--mobile-danger-bg)]'
                         : item.options.variant === 'warning'
@@ -112,7 +112,7 @@ function cancel(): void {
                   v-if="item.kind === 'prompt'"
                   v-model="inputValue"
                   :placeholder="item.options.inputPlaceholder"
-                  class="mt-3 w-full rounded-xl border border-[var(--mobile-border)] bg-[var(--mobile-bg-input)] px-4 py-2.5 text-sm text-[var(--mobile-text-primary)] outline-none focus:border-[var(--mobile-accent)]"
+                  class="mt-3 w-full rounded-xl border border-[var(--mobile-border)] bg-[var(--mobile-bg-input)] px-4 py-2.5 text-sm text-[var(--mobile-text-primary)] outline-hidden focus:border-[var(--mobile-accent)]"
                 />
               </div>
 

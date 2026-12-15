@@ -1,33 +1,24 @@
-//! WS 业务消息类型（信封协议退役后只剩测试 / 协议收尾用途）
+//! WS 协议消息类型（信封协议退役后只剩认证 / 系统收尾用途）
 //!
 //! 统一 `Message` 曾同时服务 WS 客户端与服务端；信封协议退役后本枚举只保留
-//! 仍有消费者的变体。
-//!
-//! ## 信封协议退役后的保留面
-//!
-//! 会话控制 / 终端输入 / 配置查询已迁桌面 HTTP 面，WS 上的业务 `Message`
-//! 信封只剩**测试与协议级收尾**用途（`ws_protocol_integration` 的 legacy 场景
-//! 驱动真实 WsClient→router→handler 链路）。本枚举裁剪为实际仍有消费者的
-//! 变体：
+//! 连接机制仍有消费者的变体：
 //!
 //! | 变体 | 保留理由 |
 //! | --- | --- |
 //! | `Auth` | `connect_and_pair` 等集成测试的 WS 首消息 JWT 认证（`AuthRequest`） |
-//! | `SessionControl` | 集成测试的请求-响应匹配（`send_and_wait` + Ack 回包） |
 //! | `Error` | codec 对 Close 帧 / 畸形帧的显性表达；`SystemHandler` 路由 |
 //! | `ServerClosed` | 服务端主动断开通知（`SystemHandler`） |
 //! | `Ack` | 请求-响应确认（`request_response` 按 `request_id` 匹配） |
 //!
-//! 已退役删除：`Terminal` / `SessionConfig` / `ClientDisconnected` /
-//! `SessionEvent` / `SyncData`（WS 生产路径零使用；`rg Message::` 兜底见
-//! `handler/plugin_event.rs` 结构锁）。
+//! 已退役删除：业务会话控制（`SessionControl*`，归 `com.wasmnest.bedcode`
+//! 应用的 HTTP 面）与 `Terminal` / `SessionConfig` / `ClientDisconnected` /
+//! `SessionEvent` / `SyncData`（WS 生产路径零使用）。
 
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::enums::auth::AuthPayload;
-use crate::enums::control::{SessionControlAction, SessionControlPayload};
 
 // ==================== Ack 响应代码常量 ====================
 
@@ -39,9 +30,6 @@ pub const ACK_CODE_FAILURE: u16 = 1;
 
 /// Ack 失败响应代码 - 认证失败
 pub const ACK_CODE_AUTH_FAILED: u16 = 1001;
-
-/// Ack 失败响应代码 - 会话不存在
-pub const ACK_CODE_SESSION_NOT_FOUND: u16 = 1002;
 
 /// Ack 失败响应代码 - 无效请求
 pub const ACK_CODE_INVALID_REQUEST: u16 = 1003;
@@ -79,22 +67,6 @@ pub enum Message {
         #[serde(default = "default_token")]
         token: String,
         payload: AuthPayload,
-    },
-
-    /// 会话控制消息 (双向)
-    /// 会话生命周期管理：启动/停止/删除等
-    #[serde(rename = "session_control")]
-    SessionControl {
-        #[serde(default = "generate_message_id")]
-        message_id: String,
-        #[serde(default)]
-        expect_response: bool,
-        timestamp: i64,
-        session_id: Option<String>,
-        /// 认证令牌
-        #[serde(default = "default_token")]
-        token: String,
-        payload: SessionControlPayload,
     },
 
     /// 错误消息 (服务端 → 客户端)
@@ -151,30 +123,6 @@ pub enum Message {
 // ==================== 辅助方法 ====================
 
 impl Message {
-    /// 创建会话控制消息
-    pub fn session_control(action: SessionControlAction, session_id: Option<&str>) -> Self {
-        Message::SessionControl {
-            message_id: generate_message_id(),
-            expect_response: false,
-            timestamp: Utc::now().timestamp_millis(),
-            session_id: session_id.map(|s| s.to_string()),
-            token: String::new(),
-            payload: SessionControlPayload { action },
-        }
-    }
-
-    /// 创建会话控制消息（带响应期望）
-    pub fn session_control_with_response(action: SessionControlAction, session_id: Option<&str>) -> Self {
-        Message::SessionControl {
-            message_id: generate_message_id(),
-            expect_response: true,
-            timestamp: Utc::now().timestamp_millis(),
-            session_id: session_id.map(|s| s.to_string()),
-            token: String::new(),
-            payload: SessionControlPayload { action },
-        }
-    }
-
     /// 创建认证消息
     pub fn auth(session_id: Option<String>, payload: AuthPayload) -> Self {
         Message::Auth {
@@ -247,7 +195,7 @@ impl Message {
     pub fn message_id(&self) -> Option<&str> {
         match self {
             Message::Auth { message_id, .. } => Some(message_id),
-            Message::SessionControl { message_id, .. } => Some(message_id),
+
             Message::Error { message_id, .. } => message_id.as_deref(),
             Message::ServerClosed { .. } => None,
             Message::Ack { .. } => None,
@@ -258,7 +206,7 @@ impl Message {
     pub fn message_type(&self) -> Option<&'static str> {
         match self {
             Message::Auth { .. } => Some("auth"),
-            Message::SessionControl { .. } => Some("session_control"),
+
             Message::Error { .. } => Some("error"),
             Message::ServerClosed { .. } => Some("server_closed"),
             Message::Ack { .. } => Some("ack"),
@@ -269,7 +217,7 @@ impl Message {
     pub fn expect_response(&self) -> bool {
         match self {
             Message::Auth { expect_response, .. } => *expect_response,
-            Message::SessionControl { expect_response, .. } => *expect_response,
+
             Message::Error { expect_response, .. } => *expect_response,
             Message::ServerClosed { .. } => false,
             Message::Ack { .. } => false,
@@ -280,7 +228,7 @@ impl Message {
     pub fn token(&self) -> &str {
         match self {
             Message::Auth { token, .. } => token,
-            Message::SessionControl { token, .. } => token,
+
             Message::Error { token, .. } => token,
             Message::ServerClosed { token, .. } => token,
             Message::Ack { token, .. } => token,
@@ -306,21 +254,7 @@ impl Message {
                 token,
                 payload,
             },
-            Message::SessionControl {
-                message_id: _,
-                expect_response,
-                timestamp,
-                session_id,
-                token,
-                payload,
-            } => Message::SessionControl {
-                message_id: request_id.to_string(),
-                expect_response,
-                timestamp,
-                session_id,
-                token,
-                payload,
-            },
+
             Message::Error {
                 message_id: _,
                 expect_response,
@@ -359,21 +293,7 @@ impl Message {
                 token: token.to_string(),
                 payload,
             },
-            Message::SessionControl {
-                message_id,
-                expect_response,
-                timestamp,
-                session_id,
-                payload,
-                ..
-            } => Message::SessionControl {
-                message_id,
-                expect_response,
-                timestamp,
-                session_id,
-                token: token.to_string(),
-                payload,
-            },
+
             Message::Error {
                 message_id,
                 expect_response,

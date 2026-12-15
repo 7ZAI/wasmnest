@@ -8,6 +8,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 const api = vi.hoisted(() => ({
   present: vi.fn(
@@ -15,12 +17,14 @@ const api = vi.hoisted(() => ({
   ),
   fit: vi.fn((_appId: string, _box?: { width: number; height: number }) => true),
   leave: vi.fn((_appId: string) => true),
+  flying: vi.fn((_appId: string) => false),
 }))
 
 vi.mock('@/shell/mount/useAppMount', () => ({
   presentAppSurfaceInPreview: api.present,
   fitAppSurfacePreview: api.fit,
   leaveAppSurfacePreview: api.leave,
+  isAppSurfaceFlying: api.flying,
 }))
 
 import AppSurfaceTile from '@/shell/mount/AppSurfaceTile.vue'
@@ -37,7 +41,7 @@ function mountTile(
     tone: 'info'
     thumbWidth: number
     thumbHeight: number
-    leaving: boolean
+    deferred: boolean
   }> = {},
 ) {
   return mount(AppSurfaceTile, {
@@ -56,6 +60,7 @@ beforeEach(() => {
   api.present.mockReset().mockImplementation(() => true)
   api.fit.mockClear()
   api.leave.mockClear()
+  api.flying.mockReset().mockReturnValue(false)
   document.body.innerHTML = ''
 })
 
@@ -117,17 +122,73 @@ describe('AppSurfaceTile：卡内真实实例容器', () => {
     wrapper.unmount()
   })
 
-  it('卡片切走：缩略区退回品牌卡占位，实例仍留给挂载槽', async () => {
-    const wrapper = mountTile({ thumbWidth: 640, thumbHeight: 400 })
+  it('暂缓接手（实例正从挂载槽缩放飞进本卡）：不搬实例，落地后卡片接手', async () => {
+    const wrapper = mountTile({ thumbWidth: 640, thumbHeight: 400, deferred: true })
     await nextTick()
+    await nextFrame()
+    await nextTick()
+
+    expect(api.present, '飞行期间卡片不得自己去槽里搬实例').not.toHaveBeenCalled()
+    expect(wrapper.find('.app-live').attributes('data-live-state')).toBe('fallback')
+
+    await wrapper.setProps({ deferred: false })
+    await nextTick()
+
+    expect(api.present).toHaveBeenCalledTimes(1)
     expect(wrapper.find('.app-live').attributes('data-live-state')).toBe('live')
 
-    await wrapper.setProps({ leaving: true })
+    wrapper.unmount()
+  })
+
+  it('实例正在飞行（别的卡 → 槽）：卡片不把它拽回来，落地后才接手', async () => {
+    api.flying.mockReturnValue(true)
+    const wrapper = mountTile({ thumbWidth: 640, thumbHeight: 400 })
+    await nextTick()
+    await nextFrame()
     await nextTick()
 
+    expect(api.present, '飞行中的实例归飞行层管，卡片不抢').not.toHaveBeenCalled()
+
+    // 飞行途中卡片尺寸变了（窗口缩放 / 卡片数变化）也不能要人
+    await wrapper.setProps({ thumbWidth: 320, thumbHeight: 200 })
+    await nextTick()
+    await nextFrame()
+    expect(api.present).not.toHaveBeenCalled()
     expect(wrapper.find('.app-live').attributes('data-live-state')).toBe('fallback')
-    expect(wrapper.find('.app-live-fallback').classes()).not.toContain('is-hidden')
-    expect(api.leave, '视觉退回品牌卡不等于卸载实例').not.toHaveBeenCalled()
+
+    // 落地后卡片才接手
+    api.flying.mockReturnValue(false)
+    await wrapper.setProps({ thumbWidth: 640, thumbHeight: 400 })
+    await nextTick()
+    expect(api.present).toHaveBeenCalledTimes(1)
+
+    wrapper.unmount()
+  })
+
+  it('真实画面不做淡入：缩略区挂载点没有 opacity 过渡（实例进卡片时已经可见）', () => {
+    const src = readFileSync(join(process.cwd(), 'src/shell/mount/AppSurfaceTile.vue'), 'utf8')
+    const start = src.indexOf('.app-live-surface {')
+    expect(start, '找不到 .app-live-surface 规则').toBeGreaterThan(-1)
+    const block = src.slice(start, src.indexOf('}', start))
+    expect(block, '淡入会把已经看得见的页面先清成透明再淡回来（闪烁）').not.toContain('opacity')
+    expect(block).not.toContain('transition')
+  })
+
+  it('实例从卡片被搬走（点卡切换 / 缩放飞回槽 / 停用）：立刻回品牌卡，不留白块', async () => {
+    const wrapper = mountTile({ thumbWidth: 640, thumbHeight: 400 })
+    await nextTick()
+    const box = wrapper.find('.app-live-surface').element
+    // 模拟注册表把实例搬进 / 搬出卡片（present 是桩，不真实 append）
+    box.appendChild(document.createElement('div'))
+    await new Promise((r) => setTimeout(r, 0))
+    expect(wrapper.find('.app-live').attributes('data-live-state')).toBe('live')
+
+    box.innerHTML = ''
+    await new Promise((r) => setTimeout(r, 0))
+    expect(wrapper.find('.app-live').attributes('data-live-state'), '实例没了必须回品牌卡').toBe(
+      'fallback',
+    )
+    expect(wrapper.find('.tile-stub').exists()).toBe(true)
 
     wrapper.unmount()
   })

@@ -12,7 +12,7 @@
 //!    文件；反向钉住移动宿主 adapter 在场（能力去内核化 ≠ 能力消失）。
 //! 2. **core 域绑定/实现不得回流内核形态壳**：wasm-core 不得再出现任何
 //!    `impl wasmnest::plugin::host_*::Host`——**唯一合法例外**是
-//!    `manager/runtime/core_binding.rs`（双端全等 8 域，绑契约真源
+//!    `runtime/core_binding.rs`（双端全等 8 域，绑契约真源
 //!    `wit/core.wit`）；**统一壳**（`runtime.rs` / `runtime/component.rs`）
 //!    不得出现 `bindgen!` 与 `wasmnest::plugin::` 路径。单形态（2026-10-13）起
 //!    移动 host_domains 收为 2 域（http / ws），双端全等 8 域
@@ -38,7 +38,7 @@
 //!
 //! **WASI 不在判据内**（票 06 修正票面表述）：本票 §2 初稿写的是「禁一切
 //! cap/端名/WASI/双 SDK 词汇」，其中「禁 WASI 词汇」已被 2026-10-12 用户裁决 3
-//! 作废——WASI（p2/p3）装配面住内核（`manager/runtime/wasi.rs`）且双端默认全开，
+//! 作废——WASI（p2/p3）装配面住内核（`runtime/wasi.rs`）且双端默认全开，
 //! 开 / 关走 `CoreConfig::wasi`。WASI 是**共享机制**不是形态差异轴，锁它等于把
 //! 裁决锁反。同理「双 SDK 词汇」在票 06 不做零命中（会立刻判红），改为封顶 +
 //! 遗留项声明。
@@ -135,7 +135,7 @@ fn mobile_owned_domains_stay_in_mobile_host() {
     }
     // 域实现文件同样不得在内核出现（旧 bare/host_impl/ 整体已迁出；单形态起
     // 无形态壳目录，只查 runtime 目录本体）
-    let runtime_dir = wasm_core_src().join("manager/runtime");
+    let runtime_dir = wasm_core_src().join("runtime");
     for name in [
         "notify.rs",
         "fs_mobile.rs",
@@ -163,7 +163,7 @@ fn mobile_owned_domains_stay_in_mobile_host() {
 // ==================== 判据 2：core 12 域绑定/实现不得回流内核 ====================
 
 /// 内核唯一合法的 WIT `Host` impl 落点：core 交集绑定（绑 `wit/core.wit` 真源）
-const CORE_BINDING_REL: &str = "manager/runtime/core_binding.rs";
+const CORE_BINDING_REL: &str = "runtime/core_binding.rs";
 
 #[test]
 fn core_domain_bindings_stay_out_of_wasm_core() {
@@ -193,7 +193,7 @@ fn core_domain_bindings_stay_out_of_wasm_core() {
 
     // 统一壳不得持绑定：`bindgen!` 与绑定生成物路径一律不出现（单形态：唯一
     // 壳 = 桌面形态，移动宿主经同一壳装配；双端全等 8 域实现在内核 core_binding）
-    for rel in ["manager/runtime.rs", "manager/runtime/component.rs"] {
+    for rel in ["runtime.rs", "runtime/component.rs"] {
         let content = read(&wasm_core_src().join(rel));
         for (idx, line) in code_lines(&content) {
             for needle in ["bindgen!", "wasmnest::plugin::"] {
@@ -407,8 +407,8 @@ const SHELL_TOTAL_LINE_LIMIT: usize = 2000;
 fn mobile_shell_stays_thin() {
     // 单形态（2026-10-13）：壳双端共用一份（桌面形态），行数上限按统一壳校准
     let shell_files = [
-        wasm_core_src().join("manager/runtime.rs"),
-        wasm_core_src().join("manager/runtime/component.rs"),
+        wasm_core_src().join("runtime.rs"),
+        wasm_core_src().join("runtime/component.rs"),
     ];
     let mut total = 0usize;
     for path in &shell_files {
@@ -526,7 +526,10 @@ const DECLARED_NAME_EXEMPTIONS: [(&str, &str, &str); 2] = [
          抹掉。它是契约漂移探针，不是机制面符号。",
     ),
     (
-        "permission.rs",
+        // 测试面整体搬进 `src/tests/`（2026-12-10）后落点从 `permission.rs` 内联块变为
+        // `src/tests/permission/retired_permissions_tests.rs`——豁免按相对 `src` 的路径精确
+        // 匹配，路径不同步即失配（表现为「已登记的豁免仍判红」）。
+        "tests/permission/retired_permissions_tests.rs",
         "retired_table_is_mobile_scoped",
         "退役权限表按端作用域校验的测试名：被测对象就是「哪一端的作用域」，端名是判据本身，\
          去端名会让测试意图消失。",
@@ -678,10 +681,10 @@ fn wasm_core_carries_no_end_slice_or_sdk_vocabulary() {
     // ---- 7d · 正向锚点（防空转）：core 交集绑定必须在场且确实在绑契约真源 ----
     // 「端词汇零命中」最危险的失效方式是判据扫描器扫空了。正向锚点：
     // core 交集绑定文件在盘 + 它确实含 `bindgen!` 且指向契约真源 `wit/core.wit`。
-    let core_binding = read(&src.join("manager/runtime/core_binding.rs"));
+    let core_binding = read(&src.join("runtime/core_binding.rs"));
     assert!(
         core_binding.contains("bindgen!") && core_binding.contains("wit/core.wit"),
-        "core 交集绑定异常：`manager/runtime/core_binding.rs` 必须仍含 `bindgen!` 且指向契约真源 \
+        "core 交集绑定异常：`runtime/core_binding.rs` 必须仍含 `bindgen!` 且指向契约真源 \
          `wit/core.wit`——它是判据 7a/7b/7c 的正向锚点（内核唯一合法的绑定面），缺它则本锁可能空转"
     );
 }

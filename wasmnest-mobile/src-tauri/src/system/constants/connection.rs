@@ -53,19 +53,11 @@ pub const WS_DEFAULT_PATH: &str = "/";
 // （`wasmnest-apps/apps/bedcode/mobile/rust/src/link.rs` 的 TERMINAL_WS_PATH），
 // 宿主零消费。
 
-/// 桌面 wasm 应用 `com.wasmnest.bedcode` 的 WS 端点基础路径
-///
-/// 宿主路由形如 `/ws/plugin/{plugin-id}/{path}`（桌面 WS 业务硬切后的唯一形态，
-/// 旧 `/ws/event` 与 `/ws/terminal/session/{id}` 已删除 → 404）。
-///
-/// 注：本常量**当前零消费**——唯一在册的 `session-control` 端点有自己的
-/// 完整路径常量 `WS_PLUGIN_SESSION_CONTROL_PATH`，调用点直接引它。此前本常量
-/// 自称「WS 路径字面量唯一出处」却与那条并存，两个都写同一段字面量：一旦只改
-/// 其一就会拼出不一致的 URL。保留它作为该插件路径前缀的唯一出处，新增端点应
-/// 写完整路径常量；若两者继续并存，需重新裁定谁是字面量真源。
-pub const WS_PLUGIN_BASE_PATH: &str = "/ws/plugin/com.wasmnest.bedcode";
-
 /// 常驻事件通道端点（`session-control`，替代已删除的 `/ws/event`）
+///
+/// **过渡装配点**：路径属于 `com.wasmnest.bedcode` 应用的事件端点；宿主事件
+/// 通道只承担建连与**零解析**原始帧透传，不解释事件语义。待 bedcode 插件自建
+/// 事件通道后本常量随宿主事件监督一并退役（见 `docs/host-exceptions.md` §4.1）。
 ///
 /// 认证首帧 `{"type":"auth","token":"<jwt>"}`；入站只有事件帧
 /// `{"type":"event","event":"<name>","payload":{...}}`。

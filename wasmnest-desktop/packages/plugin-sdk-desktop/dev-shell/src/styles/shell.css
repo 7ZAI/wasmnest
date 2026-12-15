@@ -30,8 +30,16 @@
      完全看不出来（WCAG 2.4.7 可见焦点：键盘可达的每个控件都必须有可见指示）。
      这里统一收口：`:focus-visible` 只在键盘路径触发（鼠标点击不出现），
      2px 实色 + 2px 间隙；色取各色板 info（对 6 套色板的浅/深底都 ≥ 3:1）。
-     控件自己已定义 outline 的（.shell-sw 把环画在 track 上）保持自身声明。 */
-  .shell-root :is(button, a, [tabindex], input, select, textarea, summary):focus-visible {
+     文本输入类（input / select / textarea）**不进**收口清单：它们自带 1px 边框，
+     焦点态由控件持有方用边框换色 + 柔光环表达；壳再叠一圈外扩实色环就成了「双层
+     边框」。文本输入点入即匹配 :focus-visible，壳环无法只留给键盘路径，所以直接
+     交给控件自身。滑杆是自绘外观（原生焦点指示已被抹掉），仍由壳画环；开关类
+     input 由 .shell-sw 把环画在 track 上（见下方）。 */
+  .shell-root :is(button, a, [tabindex], summary):focus-visible {
+    outline: var(--focus-ring-width) solid var(--focus-ring-color);
+    outline-offset: var(--focus-ring-offset);
+  }
+  .shell-root input[type='range']:focus-visible {
     outline: var(--focus-ring-width) solid var(--focus-ring-color);
     outline-offset: var(--focus-ring-offset);
   }
@@ -572,9 +580,9 @@
     position: fixed;
     left: 0;
     top: 0;
-    /* 宿主弹层（多任务 44 / 面板 45 / 弹窗 50 / 右键 60 / 启动 100）都在之上：
-       弹层打开时由遮罩自然盖住；工具栏（30）/ 状态栏（20）在之下 */
-    z-index: 40;
+    /* 宿主弹层（--z-switcher / --z-panel / --z-dialog / --z-menu / --z-loading）都在之上：
+       弹层打开时由遮罩自然盖住；工具栏（--z-chrome）/ 状态栏（--z-chrome-low）在之下 */
+    z-index: var(--z-float);
     display: flex;
     align-items: center;
     gap: 10px;
@@ -707,7 +715,11 @@
     }
   }
 
-  /* ==================== 弹窗进入动效 ==================== */
+  /* ==================== 弹窗进入动效 ====================
+     只动卡片（小面积合成层）：轻微上浮 + 放大 + 淡入。
+     整层（全屏遮罩）**不做 opacity 动画**——WebKitGTK 在全屏动画结束、合成层
+     回收时会闪 1–2 帧（遮罩短暂回亮 = 整页闪白），静态遮罩 + 卡片动画更稳。
+     遮罩也已去掉 backdrop-filter：全屏模糊层每帧重采样整屏，同样会闪。 */
   .shell-dlg-in {
     animation: shell-dlg-in var(--motion-duration-base) var(--motion-ease);
   }

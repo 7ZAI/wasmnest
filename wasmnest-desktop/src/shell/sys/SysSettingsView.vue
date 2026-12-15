@@ -4,31 +4,31 @@
        「外观」二级页（SysAppearanceView，/sys/settings/appearance，同一张系统页卡
        内切子路由），本页只留入口卡与功能分组。 -->
   <ShellCard :title="t('shell.settings.appearanceEntry.title')" icon="shirt">
-    <div class="row-sw">
+    <template #action>
       <button class="shell-mini" @click="state.openSys('settings', 'appearance')">
         <ShellIcon name="shirt" :size="12" />
         {{ t('shell.settings.appearanceEntry.open') }}
       </button>
-    </div>
+    </template>
   </ShellCard>
 
   <!-- ==================== 快捷键入口（2026-10-28） ====================
        壳层键盘快捷键的查看 / 录制 / 恢复默认在二级页（/sys/settings/shortcuts，
        同一张系统页卡内切子路由），与外观入口同构。 -->
   <ShellCard :title="t('shell.settings.shortcutsEntry.title')" icon="bolt">
-    <div class="row-sw">
+    <template #action>
       <button class="shell-mini" @click="state.openSys('settings', 'shortcuts')">
         <ShellIcon name="bolt" :size="12" />
         {{ t('shell.settings.shortcutsEntry.open') }}
       </button>
-    </div>
+    </template>
   </ShellCard>
 
   <!-- ==================== 导航（悬浮导航开关，与移动端「导航」分组同构） ====================
        液体玻璃的回主屏 / 多任务胶囊，默认关闭；开关直写壳偏好（floatingNav），
        落地渲染由 ShellHost 的 ShellFloatingNav 承担。 -->
   <ShellCard :title="t('shell.settings.nav.title')" icon="recents">
-    <div class="row-sw">
+    <template #action>
       <label class="shell-sw">
         <input
           type="checkbox"
@@ -40,7 +40,7 @@
         />
         <span class="track"></span><span class="knob"></span>
       </label>
-    </div>
+    </template>
   </ShellCard>
 
   <!-- ==================== 应用设置模块区域（通用机制） ====================
@@ -60,11 +60,11 @@
 
   <!-- 授权管理入口（一级系统页互切，spec-c §3） -->
   <ShellCard :title="t('shell.settings.permsEntry.title')" icon="shield">
-    <div class="row-sw">
+    <template #action>
       <button class="shell-mini" @click="state.openSys('perms')">
         <ShellIcon name="shield" :size="12" /> {{ t('shell.settings.permsEntry.open') }}
       </button>
-    </div>
+    </template>
   </ShellCard>
 
   <!-- 恢复初始设置（破坏性操作：清授权记录 + 还原默认配置，弹窗确认） -->
@@ -80,10 +80,11 @@
  * SysSettingsView — 系统页「设置」（壳内实现）
  *
  * 2026-10-28 用户裁决：背景与所有样式调整项收进「外观」二级页（SysAppearanceView），
- * 本页顶部留「外观」入口卡（与授权入口同构：desc + 打开按钮，openSys 子路由段），
+ * 本页顶部留「外观」入口卡（与授权入口同构：卡头动作槽 + 打开按钮，openSys 子路由段），
  * 之后是功能分组——系统 / 日志 / 授权入口 / 复位 / 关于（关于固定最后）。
  * 授权管理入口互切到「权限与授权」系统页卡（spec-c §3 同构卡片）。
- * 行控件行样式在 shell.css（`.row-sw`，与外观 / 快捷键二级页共用）。
+ * 入口卡动作一律走 ShellCard 的 #action 卡头槽（与标题同一行，2026-12-10 用户复报后回退）；
+ * 卡身行控件样式在 shell.css（`.row-sw`，与外观 / 快捷键二级页共用）。
  */
 import { useI18n } from 'vue-i18n'
 import SettingsSystemSection from '@/shell/settings/SettingsSystemSection.vue'

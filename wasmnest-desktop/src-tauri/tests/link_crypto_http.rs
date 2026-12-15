@@ -27,10 +27,13 @@ use std::sync::Mutex;
 use actix_web::{test, web, App, HttpResponse};
 use base64::Engine as _;
 
+use wasmnest_base::filter::TrafficFilterChain;
 use wasmnest_crypto_engine::x25519::{x25519_diffie_hellman, x25519_generate};
-use wasmnest_server_core::filter::TrafficFilterChain;
-use wasmnest_server_core::link_crypto::{
-    self, decrypt_http_body, derive_http_traffic_keys, encrypt_http_body, EncryptionPolicy, NEGOTIATION_HEADER,
+// `self as link_crypto`：T06 把该域从 `wasmnest-server-core::link_crypto` 模块迁成
+// 独立 crate，本文件按旧模块名 `link_crypto::…` 取用，这里保留同一口径。
+use wasmnest_server_link_crypto::{
+    self as link_crypto, decrypt_http_body, derive_http_traffic_keys, encrypt_http_body, EncryptionPolicy,
+    NEGOTIATION_HEADER,
 };
 
 /// 全局链 + 应用策略表均为进程级单例，测试串行化
@@ -50,7 +53,8 @@ fn setup_app(owner: &str, policy: EncryptionPolicy) -> String {
     registry::purge_for_plugin(owner);
     link_crypto::remove_app_policy(owner);
     link_crypto::set_app_policy(owner, policy).expect("set app policy");
-    registry::register(owner, "echo", None, &["POST".to_string()], EndpointAuth::None).expect("register endpoint");
+    registry::register(owner, "echo", None, &["POST".to_string()], EndpointAuth::None, None)
+        .expect("register endpoint");
     format!("/api/plugin/{owner}/echo")
 }
 
@@ -99,7 +103,7 @@ impl ClientCtx {
             encrypt_http_body(
                 &self.keys.request,
                 plaintext,
-                &http_aad_shim(wasmnest_server_core::filter::Direction::Inbound, self.path),
+                &http_aad_shim(wasmnest_base::filter::Direction::Inbound, self.path),
             )
             .unwrap(),
             self.negotiation.clone(),
@@ -111,7 +115,7 @@ impl ClientCtx {
         decrypt_http_body(
             &self.keys.response,
             envelope,
-            &http_aad_shim(wasmnest_server_core::filter::Direction::Outbound, self.path),
+            &http_aad_shim(wasmnest_base::filter::Direction::Outbound, self.path),
         )
         .unwrap()
     }
@@ -121,12 +125,12 @@ impl ClientCtx {
 /// 序列复刻（spec §3 固定格式：b"v1" || dir || u32be(len) || path），并断言与
 /// 单元测试一致；若协议变更此处会先红。
 mod crate_aad_shim {
-    pub fn http_aad_shim(direction: wasmnest_server_core::filter::Direction, path: &str) -> Vec<u8> {
+    pub fn http_aad_shim(direction: wasmnest_base::filter::Direction, path: &str) -> Vec<u8> {
         let mut aad = Vec::with_capacity(7 + path.len());
         aad.extend_from_slice(b"v1");
         aad.push(match direction {
-            wasmnest_server_core::filter::Direction::Inbound => 0x01,
-            wasmnest_server_core::filter::Direction::Outbound => 0x02,
+            wasmnest_base::filter::Direction::Inbound => 0x01,
+            wasmnest_base::filter::Direction::Outbound => 0x02,
         });
         aad.extend_from_slice(&(path.len() as u32).to_be_bytes());
         aad.extend_from_slice(path.as_bytes());

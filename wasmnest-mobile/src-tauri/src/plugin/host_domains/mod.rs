@@ -90,7 +90,7 @@ pub const MODULE_INTERFACES: &[&str] = &[
     "wasmnest:http@0.0.2/host-http",
     "wasmnest:ws@0.0.1/host-websocket",
     // 契约同形、能力不在本端：stub 恒返回 browser.unsupported（见 browser.rs）
-    "wasmnest:browser@0.0.1/host-browser",
+    "wasmnest:browser@0.0.2/host-browser",
 ];
 
 /// 本模块读写的权限位（各域权限门的并集；装载期一致性核对用）

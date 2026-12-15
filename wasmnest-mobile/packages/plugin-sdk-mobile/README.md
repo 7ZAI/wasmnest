@@ -317,6 +317,17 @@ cargo build --target wasm32-unknown-unknown --no-default-features --features was
 
 ## 共享 UI 组件
 
+### 样式：Tailwind 版本（Tailwind CSS 4）
+
+移动应用**不自带 Tailwind**：应用的 Tailwind 工具类由移动宿主统一编译（宿主 content 扫描应用仓的移动应用源码），插件作者**不需要**安装 `tailwindcss` / `@tailwindcss/postcss`，也不需要 `postcss.config.js`。宿主已在 Tailwind CSS **4.3.5** 上编译，写类名时注意以下 v4 语义（宿主入口已为移动端兜底默认边框色 / 占位符色 / 按钮指针）：
+
+- `outline-none` 改成 `outline-hidden`（保留 forced-colors 可见焦点）；
+- `shadow-sm` / `backdrop-blur-sm` / `rounded-sm` 在 v4 分别是 `shadow-xs` / `backdrop-blur-xs` / `rounded-xs` 的旧尺寸；`flex-shrink-0` 用 `shrink-0`；
+- 裸 `ring` / `ring-2` 在 v4 是 1px `currentColor`，**必须写 `ring-<color>`**；
+- 触摸设备上 `hover:` 不再触发（v4 把它收进 `@media (hover: hover)`），按压 / 聚焦反馈用 `active:` / `focus-visible:`。
+
+自建独立 web 工程并自编译 Tailwind 时，按桌面 SDK README 的「样式：Tailwind CSS 4」步骤升级（`@tailwindcss/postcss` + `@import "tailwindcss" source(none)` + `@config`）。
+
 `./ui` 子路径导出的组件遵循宿主设计 token，插件 UI 与宿主观感一致（**禁止使用原生 `<select>` 等系统控件外观**）：
 
 ```vue

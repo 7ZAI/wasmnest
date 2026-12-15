@@ -5,12 +5,13 @@
 
 use crate::plugin::types::*;
 use crate::plugin::validation::{validate_dir_binding, validate_plugin_id};
-use crate::plugin::wasm_runtime::{LoadedWasmPlugin, WasmHostContext, WasmRuntime};
+use crate::plugin::wasm_runtime::{LoadedWasmPlugin, WasmRuntime};
 use crate::system::constants::plugin::*;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
+use wasmnest_wasm_core::host_api::WasmHostContext;
 
 /// 插件加载器
 pub struct PluginLoader;
@@ -430,7 +431,7 @@ mod tests {
                     "platform": "mobile",
                     "pluginType": "full",
                     "rustLibrary": "bedcode_plugin_terminal_session",
-                    "permissions": ["auth", "bus", "network:http", "session:read", "storage", "terminal:output", "ui:route", "ws:client"]
+                    "permissions": ["auth", "broadcast", "network:http", "session:read", "storage", "terminal:output", "ui:route", "ws:client"]
                 }"#,
             )
             .expect("write plugin.json");

@@ -12,7 +12,8 @@
 //! 装配点：宿主启动装配时作为 `PluginHost::new` 末参注入，写入宿主上下文
 //! （`WasmHostContext::set_host_facts`）——必须在任何插件 `activate()` **之前**：
 //! 跨端共享产物 file-transfer 在激活期经 `host-platform.platform()` 探测端值。
-//! 运行期消费者还有 `host-config` 的 `network.port`（同一端口取入站服务器运行态）。
+//! 运行期消费者还有 `host-config` 的 `network.port` / `network.ws-port`：
+//! 两面各自监听自己的端口，插件拼 HTTP 与 WS 地址时各取各的。
 
 use wasmnest_wasm_core::host_api::ports::HostFactsPort;
 
@@ -27,15 +28,28 @@ impl HostFactsPort for DesktopHostFacts {
     }
 
     fn inbound_server_port(&self) -> Result<String, String> {
-        // 入站服务器（HTTP / WS 组合根）的**运行态**端口（端口冲突时可能已重分配）。
+        // 入站 HTTP 面的**运行态**端口（端口冲突时可能已重分配）。
         // 服务器未启动时显性报错、不回退配置默认端口：回退会让插件拿到一个看似
         // 合法实则连不上的端口，排查成本远高于一次显式失败。
-        let supervisor = crate::server::supervisor::ServerSupervisor::global();
-        let actual_port = wasmnest_wasm_core::runtime_util::block_on_async(supervisor.get_status_info()).port;
-        if actual_port > 0 {
-            Ok(actual_port.to_string())
+        let status = wasmnest_wasm_core::runtime_util::block_on_async(
+            crate::server::supervisor::ServerSupervisor::global().get_status_info(),
+        );
+        if status.port > 0 {
+            Ok(status.port.to_string())
         } else {
             Err("network.port unavailable: host server not started".to_string())
+        }
+    }
+
+    fn inbound_ws_port(&self) -> Result<String, String> {
+        // 入站 WS 面的运行态端口：与 HTTP 面是两个独立事实，绝不回退到 HTTP 端口。
+        let status = wasmnest_wasm_core::runtime_util::block_on_async(
+            crate::server::supervisor::ServerSupervisor::global().get_status_info(),
+        );
+        if status.ws_port > 0 {
+            Ok(status.ws_port.to_string())
+        } else {
+            Err("network.ws-port unavailable: host websocket face not started".to_string())
         }
     }
 }

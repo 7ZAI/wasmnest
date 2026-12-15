@@ -4,7 +4,7 @@
     <Transition name="shell-scrim">
       <div
         v-if="open"
-        class="fixed inset-0 z-50"
+        class="fixed inset-0 z-[var(--z-dialog)]"
         style="background: var(--mobile-overlay)"
         @click="emit('close')"
       />
@@ -12,7 +12,7 @@
     <Transition name="shell-sheet">
       <div
         v-if="open"
-        class="shell-ui fixed inset-x-0 bottom-0 z-50 flex flex-col rounded-t-[var(--shell-radius-sheet)] border-t border-[var(--mobile-border)] bg-[var(--mobile-bg-card)] px-4 pt-2 pb-4"
+        class="shell-ui fixed inset-x-0 bottom-0 z-[var(--z-dialog)] flex flex-col rounded-t-[var(--shell-radius-sheet)] border-t border-[var(--mobile-border)] bg-[var(--mobile-bg-card)] px-4 pt-2 pb-4"
         role="dialog"
         aria-modal="true"
         :aria-label="title"
@@ -47,7 +47,7 @@
 /**
  * 底部抽屉（胶囊菜单 / 授权弹窗共用）
  *
- * 统一 Teleport 到 body + z-50（safe-stack 约定）：壳内屏幕是 overflow-hidden 的
+ * 统一 Teleport 到 body + 宿主弹窗段位（--z-dialog）：壳内屏幕是 overflow-hidden 的
  * 层叠容器，抽屉留在原地会被裁掉。底部内边距叠加安全区（Android WebView 不支持
  * env()，取宿主注入的 JS 值）。
  */

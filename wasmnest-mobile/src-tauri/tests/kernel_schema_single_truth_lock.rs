@@ -1,4 +1,8 @@
-//! 防回接锁：主库 schema 单真源 = 内核 `../wasmnest-lib/wasmnest-wasm-core/src/db/schema.sql`
+//! 防回接锁：主库 schema 单真源 = 内核 `../wasmnest-lib/wasmnest-host-sqlite/src/schema.sql`
+//!
+//! **T04（wasmnest-lib#24）后真源再归位**：连接 / schema / 迁移从 `wasm-core` 的
+//! `db/` 整体迁入 `wasmnest-host-sqlite`，双端宿主共用一份。本锁的路径与文案已同批
+//! 改指新 crate，并新增「旧路径必须消失」判据（判据 5）——旧路径重现等于第二份 DDL。
 //!
 //! ## 背景（2026-10-14 真源归位）
 //!
@@ -22,11 +26,12 @@
 //! ## 判据
 //!
 //! 1. 移动 `src/**/*.rs` 不得出现 `CREATE TABLE` / `CREATE INDEX`（当前为零；
-//!    内核表 DDL 归 `db/schema.sql`，确需宿主自有表时**先在本锁登记豁免**再放行）；
+//!    内核表 DDL 归 `wasmnest-host-sqlite/src/schema.sql`，确需宿主自有表时**先在本锁登记豁免**再放行）；
 //! 2. 移动 `src/**/*.rs` 不得出现退役标识符 `db_schema`（模块 / 调用复活即红）；
-//! 3. 正面钉住：`src/lib.rs` 开库后必须调用内核 `.init_schema()`（真源接线；
+//! 3. 正面钉住：`src/lib.rs` 开库后必须调用共享实现的 `.init_schema()`（真源接线；
 //!    摘掉调用会让库静默留空表结构，直到运行期读写才炸）；
-//! 4. 内核真源在场：`db/schema.sql` 仍定义五张机制表（防判据 1 变成「两边都没有」）。
+//! 4. 内核真源在场：`schema.sql` 仍定义五张机制表（防判据 1 变成「两边都没有」）；
+//! 5. 旧真源路径（`wasm-core/src/db/schema.sql`）必须消失——重现即第二份 DDL。
 
 use std::path::{Path, PathBuf};
 
@@ -45,7 +50,14 @@ fn crate_root() -> PathBuf {
 }
 
 /// 内核 schema 真源（相对移动 crate 根：`wasmnest-mobile/src-tauri` → 仓根 packages）
+///
+/// T04 起真源住 `wasmnest-host-sqlite`（双端共用实现），不再是 `wasm-core/src/db/`。
 fn kernel_schema_sql() -> PathBuf {
+    crate_root().join("../../../wasmnest-lib/wasmnest-host-sqlite/src/schema.sql")
+}
+
+/// T04 之前的旧真源路径——必须保持不存在（判据 5）
+fn retired_kernel_schema_sql() -> PathBuf {
     crate_root().join("../../../wasmnest-lib/wasmnest-wasm-core/src/db/schema.sql")
 }
 
@@ -88,7 +100,7 @@ fn host_src_holds_no_ddl() {
     }
     assert!(
         hits.is_empty(),
-        "移动宿主不得自持 DDL（单一真源 = ../wasmnest-lib/wasmnest-wasm-core/src/db/schema.sql）。\n\
+        "移动宿主不得自持 DDL（单一真源 = ../wasmnest-lib/wasmnest-host-sqlite/src/schema.sql）。\n\
          内核表 DDL 一律落内核真源；确需宿主自有表时在本锁登记豁免后再放行：\n{}",
         hits.join("\n")
     );
@@ -141,4 +153,20 @@ fn kernel_schema_sql_defines_mechanism_tables() {
             kernel_schema_sql().display()
         );
     }
+}
+
+/// 判据 5：旧真源路径必须消失（T04：schema 已迁入 `wasmnest-host-sqlite`）
+///
+/// 为什么单独钉：旧路径若被「补回来」（有人图省事重建一份），本锁的判据 4 仍会
+/// 通过（新真源还在），而两份 DDL 的漂移已经埋下——必须让「旧路径存在」本身变红。
+#[test]
+fn retired_kernel_schema_path_stays_gone() {
+    let legacy = retired_kernel_schema_sql();
+    assert!(
+        !legacy.exists(),
+        "旧 schema 真源路径重新出现：{}\n\
+         唯一真源已迁至 ../wasmnest-lib/wasmnest-host-sqlite/src/schema.sql；\
+         两份 DDL 必然漂移（2026-10-14 设备实证旧形状缺 id）",
+        legacy.display()
+    );
 }

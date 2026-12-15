@@ -19,12 +19,13 @@ use crate::state::get_global_token;
 use crate::system::error_boundary::spawn_with_error_boundary;
 use crate::Result;
 
-use crate::handler::PluginEventRouter;
 use crate::handler::{AuthHandler, SystemHandler};
+use crate::handler::{PluginEventFrame, PluginEventRouter};
 use crate::router::{ClientBusinessRouter, ClientRouteContext, MobileEvent};
 
 use crate::system::constants::connection::{
-    BROADCAST_CHANNEL_CAPACITY, CONNECTION_STABILIZE_DELAY_MS, LOG_PREVIEW_MAX_LEN, WS_PLUGIN_SESSION_CONTROL_PATH,
+    BROADCAST_CHANNEL_CAPACITY, CONNECTION_STABILIZE_DELAY_MS, LOG_PREVIEW_MAX_LEN, WS_DEFAULT_PATH,
+    WS_PLUGIN_SESSION_CONTROL_PATH,
 };
 use crate::system::constants::reconnect::DEFAULT_MAX_RETRIES;
 
@@ -91,11 +92,30 @@ fn build_router(event_tx: broadcast::Sender<MobileEvent>) -> Result<ClientBusine
         .build()
 }
 
+/// 目标地址是否为本机回环（隧道单入口场景）
+///
+/// 隧道 `kind=http` 的入口在本机环回；直连目标来自局域网地址 / 主机名。
+/// 回环目标允许在缺少 `wsPort` 时按单入口端口回退，非回环直连必须 fail-visible。
+fn is_loopback_address(address: &str) -> bool {
+    let address = address.trim_matches(['[', ']']);
+    address == "localhost"
+        || address
+            .parse::<std::net::IpAddr>()
+            .map(|ip| ip.is_loopback())
+            .unwrap_or(false)
+}
+
 /// 目标设备信息
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TargetDevice {
     pub address: String,
     pub port: u16,
+    /// 对端 WS 面端口（`/api/health` 的 `wsPort` 探测结果）
+    ///
+    /// 桌面双端口形态下 WS 面与 HTTP 面各自监听；`None` = 尚未探测 / 旧对端
+    /// 未提供字段。直连缺字段时建连 fail-visible；隧道单入口（环回地址）
+    /// 回退到 `port`。
+    pub ws_port: Option<u16>,
     pub name: Option<String>,
 }
 
@@ -113,6 +133,8 @@ pub struct ConnectionManager {
     status: Arc<RwLock<ConnectionStatus>>,
     /// 事件发送器（用于内部业务逻辑监听）
     event_tx: broadcast::Sender<MobileEvent>,
+    /// 插件原始事件帧发送器（零解析透传：event 名 + 原始 payload）
+    plugin_event_tx: broadcast::Sender<PluginEventFrame>,
     /// 手动断开标记，用于区分意外断开（true=用户主动断开，不弹通知）
     manual_disconnect: Arc<AtomicBool>,
     /// 重试计数（用于重连）
@@ -136,12 +158,14 @@ impl ConnectionManager {
     /// 创建新的连接管理器
     pub fn new() -> Arc<Self> {
         let (event_tx, _) = broadcast::channel(BROADCAST_CHANNEL_CAPACITY);
+        let (plugin_event_tx, _) = broadcast::channel(BROADCAST_CHANNEL_CAPACITY);
 
         Arc::new(Self {
             target: Arc::new(RwLock::new(None)),
             client: Arc::new(RwLock::new(None)),
             status: Arc::new(RwLock::new(ConnectionStatus::Disconnected)),
             event_tx,
+            plugin_event_tx,
             manual_disconnect: Arc::new(AtomicBool::new(false)),
             retry_count: Arc::new(AtomicU32::new(0)),
             is_reconnecting: Arc::new(AtomicBool::new(false)),
@@ -184,7 +208,14 @@ impl ConnectionManager {
     /// 监督任务建立事件 WS 前共用。
     pub async fn set_target(&self, address: String, port: u16, name: Option<String>) {
         self.manual_disconnect.store(false, Ordering::SeqCst);
-        *self.target.write().await = Some(TargetDevice { address, port, name });
+        // health 探测通常先于 connect：从缓存取探测到的 WS 端口，取不到即 None
+        let ws_port = crate::state::desktop_ws_port(&address, port);
+        *self.target.write().await = Some(TargetDevice {
+            address,
+            port,
+            ws_port,
+            name,
+        });
         tracing::debug!("Target device saved");
     }
 
@@ -199,6 +230,11 @@ impl ConnectionManager {
     /// 订阅后触发建连）；事件转发层（event.rs）也订阅同一通道。
     pub fn event_tx(&self) -> broadcast::Sender<MobileEvent> {
         self.event_tx.clone()
+    }
+
+    /// 订阅插件原始事件帧（零解析透传，业务语义归发送方应用）
+    pub fn subscribe_plugin_events(&self) -> broadcast::Receiver<PluginEventFrame> {
+        self.plugin_event_tx.subscribe()
     }
 
     /// 连接到目标设备
@@ -283,8 +319,9 @@ impl ConnectionManager {
         self.set_target(address.clone(), port, name).await;
 
         *self.status.write().await = ConnectionStatus::Connecting;
-        // 旧 WS 配对/终端路由已下线，测试辅助路径指向事件 WS（插件端点，mock 不按 path 分发）
-        self.establish_ws_client(&address, port, WS_PLUGIN_SESSION_CONTROL_PATH, None, None)
+        // 旧 WS 配对/终端路由已下线，测试辅助路径用根路径（mock 不按 path 分发；
+        // 事件通道由 `establish_event_ws` 显式建）
+        self.establish_ws_client(&address, port, WS_DEFAULT_PATH, None, None)
             .await?;
         *self.status.write().await = ConnectionStatus::Connected;
 
@@ -348,11 +385,29 @@ impl ConnectionManager {
             .clone()
             .ok_or_else(|| crate::AppError::WebSocket("No target device".to_string()))?;
 
-        let plugin_event = PluginEventRouter::new(self.event_tx.clone());
+        // 运行态 WS 端口：优先目标上的探测值，其次健康探测缓存；两者都没有时
+        // 仅隧道单入口（环回）可回退 HTTP 端口——直连对端缺 `wsPort` 说明它
+        // 不支持双端口发现，静默改用 HTTP 端口只会得到「路由不存在」的误诊。
+        let ws_port = match target.ws_port {
+            Some(port) => port,
+            None => match crate::state::desktop_ws_port(&target.address, target.port) {
+                Some(port) => port,
+                None if is_loopback_address(&target.address) => target.port,
+                None => {
+                    return Err(crate::AppError::WebSocket(format!(
+                        "对端未提供 WS 端口（/api/health 缺 wsPort）：直连 {}:{} 需要双端口发现，\
+                         请同步升级两端；隧道单入口请改用环回地址",
+                        target.address, target.port
+                    )));
+                }
+            },
+        };
+
+        let plugin_event = PluginEventRouter::new(self.plugin_event_tx.clone());
         let client = self
             .establish_ws_client(
                 &target.address,
-                target.port,
+                ws_port,
                 WS_PLUGIN_SESSION_CONTROL_PATH,
                 app_handle.clone(),
                 Some(plugin_event.clone()),
@@ -388,7 +443,7 @@ impl ConnectionManager {
         tracing::info!(
             "[EventWs] session-control channel ready at {}:{} (jwt auth sent, len {})",
             target.address,
-            target.port,
+            ws_port,
             token.len()
         );
         Ok(client)
@@ -841,12 +896,14 @@ fn is_credential_rejection(e: &crate::AppError) -> bool {
 impl Default for ConnectionManager {
     fn default() -> Self {
         let (event_tx, _) = broadcast::channel(BROADCAST_CHANNEL_CAPACITY);
+        let (plugin_event_tx, _) = broadcast::channel(BROADCAST_CHANNEL_CAPACITY);
 
         Self {
             target: Arc::new(RwLock::new(None)),
             client: Arc::new(RwLock::new(None)),
             status: Arc::new(RwLock::new(ConnectionStatus::Disconnected)),
             event_tx,
+            plugin_event_tx,
             manual_disconnect: Arc::new(AtomicBool::new(false)),
             retry_count: Arc::new(AtomicU32::new(0)),
             is_reconnecting: Arc::new(AtomicBool::new(false)),
@@ -863,6 +920,7 @@ impl Clone for ConnectionManager {
             client: self.client.clone(),
             status: self.status.clone(),
             event_tx: self.event_tx.clone(),
+            plugin_event_tx: self.plugin_event_tx.clone(),
             manual_disconnect: self.manual_disconnect.clone(),
             retry_count: self.retry_count.clone(),
             is_reconnecting: self.is_reconnecting.clone(),

@@ -24,6 +24,8 @@ const here = dirname(fileURLToPath(import.meta.url))
 const HOST_ROOT = resolve(here, '../../../..')
 const HOST_MOBILE_CSS = resolve(HOST_ROOT, 'src/styles/mobile.css')
 const LOCAL_MOBILE_CSS = resolve(here, '../src/styles/mobile.css')
+const HOST_WALLPAPER_CSS = resolve(HOST_ROOT, 'src/styles/wallpaper.css')
+const LOCAL_WALLPAPER_CSS = resolve(here, '../src/styles/wallpaper.css')
 const HOST_SHELL_CSS = resolve(HOST_ROOT, 'src/shell/styles/shell.css')
 const LOCAL_SHELL_CSS = resolve(here, '../src/shell/styles/shell.css')
 const HOST_TAILWIND = resolve(HOST_ROOT, 'tailwind.config.js')
@@ -81,6 +83,18 @@ describeIfHostPresent('设计 token 与宿主一致', () => {
     const host = declarationsOf(readFileSync(HOST_MOBILE_CSS, 'utf-8'))
     const local = declarationsOf(readFileSync(LOCAL_MOBILE_CSS, 'utf-8'))
     expect(firstMismatch(host, local)).toBeNull()
+  })
+
+  it('should_matchHostSource_when_MobileCssCompared', () => {
+    // mobile.css 是纯副本（无 mock 分支）：token 之外的布局 / 全局规则同样影响观感，
+    // 故除逐条 token 比对外再钉全文——npm 包内的预览只认这份副本。
+    expect(readFileSync(LOCAL_MOBILE_CSS, 'utf-8')).toBe(readFileSync(HOST_MOBILE_CSS, 'utf-8'))
+  })
+
+  it('should_matchHostSource_when_WallpaperCssCompared', () => {
+    // 壁纸档位 / 柔光 / 遮罩是纯副本：副本落后时 monorepo 预览（走 alias）看不出来，
+    // npm 包内却会「真机有柔光、预览没有」，故逐字一致。
+    expect(readFileSync(LOCAL_WALLPAPER_CSS, 'utf-8')).toBe(readFileSync(HOST_WALLPAPER_CSS, 'utf-8'))
   })
 
   it('should_matchHostSource_when_ShellCssCompared', () => {

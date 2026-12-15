@@ -14,6 +14,8 @@
 //! 文件是独立测试二进制 → 与其它文件进程隔离，AppContext（OnceLock）/
 //! WsSessionRegistry 等全局单例天然互不冲突。
 
+mod support;
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -124,18 +126,20 @@ async fn init_test_app_context() {
         std::fs::create_dir_all(&user_plugins_dir).expect("create temp user plugins dir failed");
 
         let plugin_host = PluginHost::new(
-            db.clone(),
+            support::sqlite_storage_parts_for_db(db.clone()),
             &plugins_dir,
             &user_plugins_dir,
-            None,
-            None,
-            Vec::new(),
-            wasmnest_wasm_core::manager::runtime::AbiPolicy {
-                form: Some(wasmnest_desktop_lib::wasm_core::manager::runtime::FORM_COMPONENT),
+            wasmnest_desktop_lib::wasm_core::HostAssemblyParts {
+                first_party_dirs: Vec::new(),
+                abi: wasmnest_wasm_core::runtime::AbiPolicy {
+                    form: Some(wasmnest_desktop_lib::wasm_core::runtime::FORM_COMPONENT),
+                },
+                host_facts: std::sync::Arc::new(
+                    wasmnest_desktop_lib::plugin::host_facts::DesktopHostFacts,
+                ),
+                platform_picker: None,
+                service_registry: None,
             },
-            std::sync::Arc::new(wasmnest_desktop_lib::plugin::host_facts::DesktopHostFacts),
-            None,
-            None,
         )
         .await;
         plugin_host.init_message_bus().await;

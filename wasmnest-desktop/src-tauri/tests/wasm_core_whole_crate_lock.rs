@@ -179,9 +179,10 @@ fn lib_shims_are_pub_use_reexports_not_modules() {
          整核垫片被删除或改写，既有 `crate::wasm_core::*` 引用将失去名字（防回接锁失效）"
     );
     assert!(
-        content.contains("pub use wasmnest_wasm_core::db;"),
-        "lib.rs 缺少 `pub use wasmnest_wasm_core::db;` 垫片——\n\
-         db 引擎面真源在 crate，垫片缺失即回接（防回接锁失效；enums 垫片已随无消费者退役）"
+        content.contains("pub use wasmnest_host_sqlite as db;"),
+        "lib.rs 缺少 `pub use wasmnest_host_sqlite as db;` 垫片——\n\
+         T09 起核心不再持 SQLite，宿主 db 类型真源 = 唯一实现 crate；\n\
+         垫片缺失会迫使宿主域回接到核心的已删除 `db` 面"
     );
     assert!(
         !content.contains("wasmnest_wasm_core::{db, enums, pty}") && !content.contains("pty};"),

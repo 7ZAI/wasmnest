@@ -10,6 +10,7 @@
  * - 应答失败不抛错也不重开弹窗，队列继续前进；
  * - 层级高于插件启停遮罩。
  */
+import { readFileSync } from 'node:fs'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
@@ -102,11 +103,26 @@ function respondCalls(): unknown[][] {
   return mockInvoke.mock.calls.filter((call) => call[0] === 'plugin_network_auth_batch_respond')
 }
 
+/** 宿主 z 段位 token → 数值（真源 = src/style.css 的 :root 声明） */
+const Z_TOKENS: Record<string, number> = Object.fromEntries(
+  [...readFileSync('src/style.css', 'utf8').matchAll(/--z-([\w-]+):\s*(\d+);/g)].map((m) => [
+    m[1],
+    Number(m[2]),
+  ]),
+)
+
+/** 从 overlay 根元素的 Tailwind z 工具类解析数值（z-50 → 50、z-[9999] → 9999、z-[var(--z-emergency)] → token 值） */
 function zIndexOf(root: Element): number {
   const token = root.className
     .split(/\s+/)
-    .find((c) => /^z-(\d+|\[\d+\])$/.test(c))
+    .find((c) => /^z-(\d+|\[\d+\]|\[var\(--z-[\w-]+\)\])$/.test(c))
   if (!token) throw new Error(`overlay root has no z utility class: ${root.className}`)
+  const viaToken = token.match(/^z-\[var\(--z-([\w-]+)\)\]$/)
+  if (viaToken) {
+    const value = Z_TOKENS[viaToken[1]]
+    if (value === undefined) throw new Error(`unknown z token: ${viaToken[1]}`)
+    return value
+  }
   return Number(token.replace(/^z-/, '').replaceAll(/[\[\]]/g, ''))
 }
 

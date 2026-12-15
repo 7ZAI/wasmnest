@@ -230,6 +230,27 @@ jobs:
             exit 1
           fi
 
+      # Windows：随带 VC++ 运行库（2026-12-07 实机故障「找不到 MSVCP140.dll」）
+      # 宿主 release 走 `x86_64-pc-windows-msvc`（Rust 对 MSVC **默认动态链接** CRT），
+      # stt 的 whisper.cpp 是 C++（cmake 默认 /MD）再叠 C++ 标准库依赖 ⇒ exe 依赖
+      # vcruntime140.dll / msvcp140.dll，而 Windows 10/11 只自带 ucrtbase.dll。
+      # 由 NSIS 安装钩子（`src-tauri/nsis/installer-hooks.nsh` §1）在装完主程序后
+      # 静默安装。**下载失败即红**：宁可构建失败，也不要产出一个在干净机器上一启动
+      # 就报缺 DLL 的安装包（安装钩子在文件缺失时只能弹窗给手动补救地址）。
+      - name: 预置 Windows VC++ 运行库（随包静默安装）
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dst = 'wasmnest-desktop/src-tauri/resources/vcredist/vc_redist.x64.exe'
+          New-Item -ItemType Directory -Force -Path (Split-Path $dst) | Out-Null
+          Invoke-WebRequest -Uri 'https://aka.ms/vs/17/release/vc_redist.x64.exe' -OutFile $dst -UseBasicParsing
+          $size = (Get-Item $dst).Length
+          Write-Host "vc_redist.x64.exe = $size bytes"
+          if ($size -lt 20MB) {
+            Write-Error "vc_redist.x64.exe 体积异常（$size bytes）：下载到的不是完整安装包"
+            exit 1
+          }
+
       # ------------------------------- 签名前置：缺密钥即显性失败（不产出未签名包）
       - name: 校验自动升级签名密钥
         if: inputs.unsigned != true

@@ -1,5 +1,15 @@
 //! Egress 判定类型、授权策略（三档）、授权记忆与策略引擎（全局单例）
+//!
+//! 持久授权与策略落宿主主库（`plugin_auth_records` / `plugin_auth_policies`，
+//! 与桌面同一账本形状，见 [`super::store`]）；会话级授权只存内存。判定顺序固定：
+//! L1 桌面端目标 → L2 声明 → deny 记录 → 策略档 → allow 记录 → 询问用户。
 
+use std::collections::HashSet;
+use std::sync::Mutex;
+
+use wasmnest_host_sqlite::Database;
+
+use super::store::EgressStore;
 use super::*;
 
 // ==================== 判定结果与错误 ====================
@@ -237,7 +247,7 @@ pub struct AuthRecord {
     pub plugin_id: String,
     /// `allow` | `deny`
     pub effect: String,
-    /// 归一化 host（精确；小写）
+    /// 归一化授权目标（持久 network 记录 = origin；会话级 = host，精确小写）
     pub target: String,
     /// 可选 path 前缀（None = 全部路径）
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -250,12 +260,14 @@ pub struct AuthRecord {
 
 // ==================== 授权记忆 ====================
 
-/// 持久授权条目（egress_grants.json；「不再询问」勾选落盘）
+/// 持久授权条目（旧版 `egress_grants.json` 的迁移读模型）
 ///
 /// 字段演进兼容：旧文件只有 host/path_prefix/allowed_at，新字段一律 serde default。
+/// 新写入不再生成该结构；迁移完成后会话级授权复用 `host` / `path_prefix` 字段，
+/// 主库读模型把 origin（`scheme://host[:port][/path]`）填进 `host`。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PersistentGrant {
-    /// 授权的 host（精确；小写）
+    /// 授权目标：会话级 = host（小写）；主库读模型 / 旧迁移 = origin
     pub host: String,
     /// 可选 path 前缀（None = 全部路径）
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -286,12 +298,6 @@ fn default_grant_source_user() -> String {
     AuthRecordSource::User.as_str().to_string()
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct PersistentGrantStore {
-    #[serde(default)]
-    grants: Vec<PersistentGrant>,
-}
-
 /// 前端弹窗回执
 #[derive(Debug, Clone, Copy)]
 pub struct ConsentVerdict {
@@ -300,6 +306,167 @@ pub struct ConsentVerdict {
     pub persist: bool,
     /// 用户勾选「以后都拒绝」→ 落 deny 记录（fail-safe：显式拒绝优先于一切）
     pub deny: bool,
+}
+
+// ==================== 批量授权 ====================
+
+/// 批量授权弹窗事件名（与桌面 `NETWORK_AUTH_BATCH_REQUEST_EVENT` 逐字一致）
+pub const BATCH_CONSENT_EVENT: &str = "plugin:network-auth-batch-request";
+
+/// 批量弹窗的三种裁决（与桌面 `NetworkBatchDecision` 同语义）
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BatchConsentDecision {
+    /// 全部允许（逐 origin 落 user allow 记录）
+    Allow,
+    /// 本次全部拒绝（不落账）
+    Deny,
+    /// 全部拒绝并落 deny 记录（以后都拒绝）
+    DenyAlways,
+}
+
+impl BatchConsentDecision {
+    /// 解析前端回执的稳定取值；未知值返回 `None`（写入面不猜）
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "allow" => Some(Self::Allow),
+            "deny" => Some(Self::Deny),
+            "deny_always" => Some(Self::DenyAlways),
+            _ => None,
+        }
+    }
+}
+
+/// 批量裁决来源（与能力域 `BatchAuthSource` 词汇逐字一致）
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BatchAuthSource {
+    /// 命中既有免询问授权（持久 / 会话 allow 记录 / 桌面目标 / 宿主或插件声明）
+    Record,
+    /// 策略档位为「始终允许」，免询问放行并留痕
+    AlwaysAllow,
+    /// 本次用户允许（已按 origin 落账）
+    User,
+    /// 命中既有 deny 记录，未询问
+    DenyRecord,
+    /// 用户本次拒绝，不落账
+    UserDenied,
+    /// 用户选择「以后都拒绝」，已落 deny 记录
+    UserDeniedAlways,
+}
+
+impl BatchAuthSource {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Record => "record",
+            Self::AlwaysAllow => "always-allow",
+            Self::User => "user",
+            Self::DenyRecord => "deny-record",
+            Self::UserDenied => "user-denied",
+            Self::UserDeniedAlways => "user-denied-always",
+        }
+    }
+}
+
+/// 单个 URL 的批量裁决
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BatchOutcomeVerdict {
+    /// 放行
+    Allowed { origin: String, source: BatchAuthSource },
+    /// 拒绝
+    Denied { origin: String, source: BatchAuthSource },
+}
+
+impl BatchOutcomeVerdict {
+    /// 是否放行
+    pub fn is_allowed(&self) -> bool {
+        matches!(self, Self::Allowed { .. })
+    }
+}
+
+/// 批量授权结果（入口只询问、不发请求）
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BatchOutcome {
+    /// 完成批量裁决（逐项结果与入参等长且同序）
+    Verdicts {
+        verdicts: Vec<BatchOutcomeVerdict>,
+        dropped_records: usize,
+    },
+    /// 当前策略为「总是询问」，批量提前询问与该档语义冲突
+    AlwaysAsk,
+    /// 无弹窗通道（无头 / 事件投递失败）
+    Unavailable(String),
+    /// 授权记录读取失败，无法判定
+    StoreFailed(String),
+    /// 其他宿主内部错误
+    Internal(String),
+}
+
+/// 批量询问应答（内部等待值）
+#[derive(Debug, Clone, Copy)]
+struct BatchReply {
+    decision: BatchConsentDecision,
+}
+
+/// 某条持久/会话记录的 target 是否覆盖该 URL
+///
+/// 持久记录 target 是否覆盖该 URL
+///
+/// 持久记录统一为 origin 形态（`scheme://host[:port][/path]`，与桌面 network
+/// 账本同形）：scheme + host + 端口精确匹配，target 自带 path 时按前缀。
+/// 旧版 host-only 记录（不含 `://`）一律不匹配——它们已在迁移时清除，不再兼容。
+pub(super) fn record_covers(target: &str, url: &LiteUrl) -> bool {
+    let Some((scheme, authority)) = target.split_once("://") else {
+        return false;
+    };
+    let (host_port, path_prefix) = match authority.find('/') {
+        Some(i) => (&authority[..i], Some(&authority[i..])),
+        None => (authority, None),
+    };
+    let (host, port) = split_host_port(host_port);
+    if !scheme.eq_ignore_ascii_case(&url.scheme) || host != url.host || port != url.port {
+        return false;
+    }
+    match path_prefix {
+        Some(prefix) => url.path.starts_with(prefix),
+        None => true,
+    }
+}
+
+/// 拆 `host[:port]`（IPv6 带方括号；无端口 = None）
+fn split_host_port(authority: &str) -> (String, Option<u16>) {
+    if let Some(rest) = authority.strip_prefix('[') {
+        if let Some((host, tail)) = rest.split_once(']') {
+            let port = tail.strip_prefix(':').and_then(|p| p.parse::<u16>().ok());
+            return (host.to_ascii_lowercase(), port);
+        }
+    }
+    match authority.rsplit_once(':') {
+        Some((host, port)) if !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()) => {
+            (host.to_ascii_lowercase(), port.parse::<u16>().ok())
+        }
+        _ => (authority.to_ascii_lowercase(), None),
+    }
+}
+
+/// URL → 归一化 origin（不含 path / query / userinfo；IPv6 带方括号）
+pub(super) fn origin_of(url: &LiteUrl) -> String {
+    let host = if url.host.contains(':') {
+        format!("[{}]", url.host)
+    } else {
+        url.host.clone()
+    };
+    match url.port {
+        Some(port) => format!("{}://{}:{}", url.scheme, host, port),
+        None => format!("{}://{}", url.scheme, host),
+    }
+}
+
+/// 调用方来源 → 策略/记录归属（`plugin:{id}` 保留前缀；宿主来源归一为 "host"）
+fn strategy_owner(source: &str) -> &str {
+    if source.starts_with("plugin:") {
+        source
+    } else {
+        GRANT_PLUGIN_HOST
+    }
 }
 
 // ==================== Egress 策略引擎 ====================
@@ -312,16 +479,12 @@ pub struct EgressPolicy {
     plugin_patterns: StdRwLock<HashMap<String, Vec<UrlPattern>>>,
     /// L3：会话级授权（本次连接有效，连接断开/撤销时清空）
     session_grants: StdRwLock<Vec<PersistentGrant>>,
-    /// L3：持久授权（加载自 GRANTS_FILE；「不再询问」落盘）
-    persistent_grants: StdRwLock<Vec<PersistentGrant>>,
-    /// 三档策略：plugin_id → 档位（缺省 = [`AuthStrategy::Default`]，fail-safe）
-    plugin_strategies: StdRwLock<HashMap<String, AuthStrategy>>,
-    /// 持久文件路径（init 时设置）
-    grants_path: StdRwLock<Option<PathBuf>>,
-    /// 策略文件路径（init 时设置；egress_policy.json）
-    strategy_path: StdRwLock<Option<PathBuf>>,
+    /// 主库授权账本（init 时注入；缺席 = 未初始化，判定只认会话记录）
+    store: StdRwLock<Option<Arc<EgressStore>>>,
     /// 弹窗桥：request_id → 前端回执通道
     pending_consents: tokio::sync::Mutex<HashMap<String, tokio::sync::oneshot::Sender<ConsentVerdict>>>,
+    /// 批量弹窗桥：request_id → 前端批量回执通道
+    pending_batch_consents: tokio::sync::Mutex<HashMap<String, tokio::sync::oneshot::Sender<BatchConsentDecision>>>,
 }
 
 impl EgressPolicy {
@@ -330,12 +493,19 @@ impl EgressPolicy {
             desktop_targets: StdRwLock::new(HashSet::new()),
             plugin_patterns: StdRwLock::new(HashMap::new()),
             session_grants: StdRwLock::new(Vec::new()),
-            persistent_grants: StdRwLock::new(Vec::new()),
-            plugin_strategies: StdRwLock::new(HashMap::new()),
-            grants_path: StdRwLock::new(None),
-            strategy_path: StdRwLock::new(None),
+            store: StdRwLock::new(None),
             pending_consents: tokio::sync::Mutex::new(HashMap::new()),
+            pending_batch_consents: tokio::sync::Mutex::new(HashMap::new()),
         }
+    }
+
+    fn store(&self) -> Option<Arc<EgressStore>> {
+        self.store.read().unwrap().clone()
+    }
+
+    /// 注入主库账本（初始化 / 测试；重复注入以后者为准）
+    pub(super) fn set_store(&self, store: Arc<EgressStore>) {
+        *self.store.write().unwrap() = Some(store);
     }
 
     // ---------- L1：桌面端目标注入 ----------
@@ -407,21 +577,22 @@ impl EgressPolicy {
 
     /// 读取插件策略档位（缺省 = 默认档；未识别的库值回落默认档，fail-safe）
     pub fn strategy_for(&self, plugin_id: &str) -> AuthStrategy {
-        self.plugin_strategies
-            .read()
-            .unwrap()
-            .get(plugin_id)
-            .copied()
-            .unwrap_or(AuthStrategy::Default)
+        match self.store() {
+            Some(store) => store.strategy(plugin_id),
+            None => AuthStrategy::Default,
+        }
     }
 
     /// 设置插件策略档位（写入面：未知值显性报错，不猜档位——见 [`AuthStrategy::parse_wire`]）
     pub fn set_plugin_strategy(&self, plugin_id: &str, strategy: AuthStrategy) {
-        self.plugin_strategies
-            .write()
-            .unwrap()
-            .insert(plugin_id.to_string(), strategy);
-        self.save_plugin_strategies();
+        let Some(store) = self.store() else {
+            tracing::error!(plugin_id = %plugin_id, "egress: strategy store not initialized");
+            return;
+        };
+        if let Err(e) = store.set_strategy(plugin_id, strategy) {
+            tracing::error!(plugin_id = %plugin_id, error = %e, "egress: save strategy failed");
+            return;
+        }
         tracing::info!(
             plugin_id = %plugin_id,
             strategy = %strategy.as_str(),
@@ -431,64 +602,74 @@ impl EgressPolicy {
 
     /// 卸载插件：清策略 + 清记录（重装即全新授权）
     pub fn purge_plugin(&self, plugin_id: &str) {
-        self.plugin_strategies.write().unwrap().remove(plugin_id);
-        self.save_plugin_strategies();
-        self.persistent_grants
-            .write()
-            .unwrap()
-            .retain(|g| g.plugin_id != plugin_id);
+        if let Some(store) = self.store() {
+            match store.purge(plugin_id) {
+                Ok((records, policies)) => tracing::info!(
+                    plugin_id = %plugin_id,
+                    records = records,
+                    policies = policies,
+                    "egress: plugin strategy and records purged"
+                ),
+                Err(e) => tracing::error!(plugin_id = %plugin_id, error = %e, "egress: purge plugin failed"),
+            }
+        }
         self.session_grants
             .write()
             .unwrap()
             .retain(|g| g.plugin_id != plugin_id);
-        self.save_persistent_grants();
         self.unregister_plugin_urls(plugin_id);
-        tracing::info!(plugin_id = %plugin_id, "egress: plugin strategy and records purged");
-    }
-
-    /// 策略持久文件（egress_policy.json）：`{ "plugins": { id: "always_ask" | "default" | "always_allow" } }`
-    fn save_plugin_strategies(&self) {
-        let path = match self.strategy_path.read().unwrap().clone() {
-            Some(p) => p,
-            None => return,
-        };
-        let strategies = self.plugin_strategies.read().unwrap().clone();
-        let map: HashMap<String, &str> = strategies.iter().map(|(k, v)| (k.clone(), v.as_str())).collect();
-        let content = match serde_json::to_string_pretty(&map) {
-            Ok(c) => c,
-            Err(e) => {
-                tracing::error!("egress: serialize strategies failed: {}", e);
-                return;
-            }
-        };
-        if let Some(parent) = path.parent() {
-            if let Err(e) = std::fs::create_dir_all(parent) {
-                tracing::error!(error = %e, "egress: create strategy dir failed");
-                return;
-            }
-        }
-        if let Err(e) = std::fs::write(&path, content) {
-            tracing::error!(error = %e, path = %path.display(), "egress: save strategies failed");
-        }
     }
 
     // ---------- L3：授权记忆（allow / deny 记录） ----------
 
-    /// 记录命中判定（host + 可选 path 前缀；只匹配指定 effect）
-    fn record_hit(&self, host: &str, path: &str, plugin_id: &str, effect: &str) -> bool {
-        let hit = |g: &PersistentGrant| {
+    /// 会话记录命中判定（host / origin + 可选 path 前缀；只匹配指定 effect）
+    ///
+    /// 会话记录正常以 host 形态写入；这里同时兼容 origin 形态
+    /// （`scheme://host[:port]`），避免调用方把询问目标直接写进会话记录后出现
+    /// 「写了但永远匹配不上」的静默失效。
+    fn session_record_hit(&self, url: &LiteUrl, plugin_id: &str, effect: &str) -> bool {
+        self.session_grants.read().unwrap().iter().any(|g| {
+            let path_hit = match &g.path_prefix {
+                Some(prefix) => url.path.starts_with(prefix),
+                None => true,
+            };
             g.effect == effect
                 && g.plugin_id == plugin_id
-                && g.host == host
-                && match &g.path_prefix {
-                    Some(prefix) => path.starts_with(prefix),
-                    None => true,
-                }
-        };
-        self.persistent_grants.read().unwrap().iter().any(hit) || self.session_grants.read().unwrap().iter().any(hit)
+                && path_hit
+                && (g.host.eq_ignore_ascii_case(&url.host) || record_covers(&g.host, url))
+        })
     }
 
-    /// 记忆授权（L3 命中后调用）：persist=true 落盘（「不再询问」），否则会话级。
+    /// 持久记录命中判定（主库账本；读失败按未命中——fail-closed，会触发询问）
+    fn persistent_record_hit(&self, url: &LiteUrl, plugin_id: &str, effect: &str) -> bool {
+        let Some(store) = self.store() else {
+            return false;
+        };
+        match store.records(plugin_id) {
+            Ok(rows) => rows
+                .iter()
+                .any(|row| row.effect == effect && record_covers(&row.target, url)),
+            Err(e) => {
+                tracing::error!(
+                    plugin_id = %plugin_id,
+                    error = %e,
+                    "egress: read authorization records failed; treating as not granted"
+                );
+                false
+            }
+        }
+    }
+
+    /// 记录命中判定（会话 + 持久；只匹配指定 effect）
+    fn record_hit(&self, url: &LiteUrl, plugin_id: &str, effect: &str) -> bool {
+        self.session_record_hit(url, plugin_id, effect) || self.persistent_record_hit(url, plugin_id, effect)
+    }
+
+    /// 记忆授权（L3 命中后调用）：persist=true 落主库（「不再询问」），否则会话级。
+    ///
+    /// `host` 的形态由调用方按 `persist` 选择：持久记录传 origin
+    /// （`scheme://host[:port]`，与桌面 network 账本同形；路径前缀由本函数拼接），
+    /// 会话记录传 host（URL 解析器已归一的小写 host）。会话匹配同时兼容两种形态。
     /// `source`：`user` | `always_allow` | `user_deny`（写入口径单点）。
     pub(super) fn record_grant(
         &self,
@@ -499,6 +680,41 @@ impl EgressPolicy {
         effect: &str,
         source: AuthRecordSource,
     ) {
+        if persist {
+            let Some(store) = self.store() else {
+                tracing::error!(
+                    host = %host,
+                    plugin_id = %plugin_id,
+                    "egress: grant store not initialized; persistent grant dropped"
+                );
+                return;
+            };
+            let (target, prefix_match) = match &path_prefix {
+                Some(prefix) => (format!("{host}{prefix}"), true),
+                None => (host.to_string(), false),
+            };
+            match store.record(plugin_id, &target, effect, source.as_str(), prefix_match) {
+                Ok(true) => tracing::info!(
+                    host = %host,
+                    plugin_id = %plugin_id,
+                    effect = %effect,
+                    source = %source.as_str(),
+                    "egress: persistent grant landed"
+                ),
+                Ok(false) => tracing::warn!(
+                    host = %host,
+                    plugin_id = %plugin_id,
+                    effect = %effect,
+                    source = %source.as_str(),
+                    "egress: persistent grant dropped by authorization record cap"
+                ),
+                Err(e) => {
+                    tracing::error!(host = %host, plugin_id = %plugin_id, error = %e, "egress: record grant failed")
+                }
+            }
+            return;
+        }
+
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs())
@@ -511,50 +727,33 @@ impl EgressPolicy {
             effect: effect.to_string(),
             source: source.as_str().to_string(),
         };
-        if persist {
-            self.persistent_grants.write().unwrap().push(grant.clone());
-            self.save_persistent_grants();
-        } else {
-            // 会话记录按完整维度保存：同 host 的不同 path 前缀 / effect / 插件
-            // 各自独立，不能以 host 为 key 互相覆盖（deny 与 allow 必须共存才
-            // 能维持「拒绝优先」判定）。
-            let mut grants = self.session_grants.write().unwrap();
-            grants.retain(|g| {
-                !(g.host == grant.host
-                    && g.path_prefix == grant.path_prefix
-                    && g.plugin_id == grant.plugin_id
-                    && g.effect == grant.effect)
-            });
-            grants.push(grant);
-        }
-        tracing::info!(
-            host = %host,
-            plugin_id = %plugin_id,
-            effect = %effect,
-            source = %source.as_str(),
-            persist = %persist,
-            "egress: record landed"
-        );
+        // 会话记录按完整维度保存：同 host 的不同 path 前缀 / effect / 插件
+        // 各自独立，不能以 host 为 key 互相覆盖（deny 与 allow 必须共存才
+        // 能维持「拒绝优先」判定）。
+        let mut grants = self.session_grants.write().unwrap();
+        grants.retain(|g| {
+            !(g.host == grant.host
+                && g.path_prefix == grant.path_prefix
+                && g.plugin_id == grant.plugin_id
+                && g.effect == grant.effect)
+        });
+        grants.push(grant);
     }
 
-    /// 撤销全部授权（设置页「撤销」；清会话 + 清持久文件）
+    /// 撤销全部授权（设置页「撤销」；清会话 + 清主库 network 记录）
     pub fn revoke_all_grants(&self) {
         self.session_grants.write().unwrap().clear();
-        self.persistent_grants.write().unwrap().clear();
-        self.save_persistent_grants();
+        if let Some(store) = self.store() {
+            if let Err(e) = store.revoke_all() {
+                tracing::error!(error = %e, "egress: revoke all grants failed");
+            }
+        }
         tracing::info!("egress: all grants revoked");
     }
 
     /// 撤销单条记录（设置页逐条撤销；deny 与 allow 都可移除）
     pub fn revoke_grant(&self, host: &str, plugin_id: &str) -> bool {
-        let mut removed_persistent = false;
-        {
-            let mut grants = self.persistent_grants.write().unwrap();
-            if grants.iter().any(|g| g.host == host && g.plugin_id == plugin_id) {
-                grants.retain(|g| !(g.host == host && g.plugin_id == plugin_id));
-                removed_persistent = true;
-            }
-        }
+        let removed_persistent = self.store().map(|store| store.delete(plugin_id, host)).unwrap_or(false);
         let mut removed_session = false;
         {
             let mut grants = self.session_grants.write().unwrap();
@@ -563,17 +762,27 @@ impl EgressPolicy {
                 removed_session = true;
             }
         }
-        if removed_persistent {
-            self.save_persistent_grants();
-        }
         tracing::info!(host = %host, plugin_id = %plugin_id, "egress: grant revoked");
         removed_persistent || removed_session
     }
 
-    /// 列出全部授权（会话 + 持久；设置页展示）
+    /// 列出全部授权（会话 + 主库持久；设置页展示）
     pub fn list_grants(&self) -> Vec<PersistentGrant> {
         let mut grants: Vec<PersistentGrant> = self.session_grants.read().unwrap().clone();
-        grants.extend(self.persistent_grants.read().unwrap().iter().cloned());
+        if let Some(store) = self.store() {
+            match store.all_records() {
+                Ok(rows) => grants.extend(rows.into_iter().map(|(plugin_id, row)| PersistentGrant {
+                    host: row.target,
+                    path_prefix: None,
+                    // 账本 created_at 是毫秒；PersistentGrant.allowed_at 是 unix 秒
+                    allowed_at: row.created_at.max(0) as u64 / 1000,
+                    plugin_id,
+                    effect: row.effect,
+                    source: row.source,
+                })),
+                Err(e) => tracing::error!(error = %e, "egress: list grants from ledger failed"),
+            }
+        }
         grants
     }
 
@@ -584,7 +793,6 @@ impl EgressPolicy {
             .read()
             .unwrap()
             .iter()
-            .chain(self.persistent_grants.read().unwrap().iter())
             .map(|g| AuthRecord {
                 plugin_id: g.plugin_id.clone(),
                 effect: g.effect.clone(),
@@ -594,36 +802,23 @@ impl EgressPolicy {
                 created_at: g.allowed_at,
             })
             .collect();
+        if let Some(store) = self.store() {
+            match store.all_records() {
+                Ok(rows) => records.extend(rows.into_iter().map(|(plugin_id, row)| AuthRecord {
+                    plugin_id,
+                    effect: row.effect,
+                    target: row.target,
+                    path_prefix: None,
+                    source: row.source,
+                    // 账本 created_at 是毫秒；AuthRecord.created_at 是 unix 秒
+                    created_at: row.created_at.max(0) as u64 / 1000,
+                })),
+                Err(e) => tracing::error!(error = %e, "egress: list records from ledger failed"),
+            }
+        }
         // 稳定排序：插件 → 时间（设置页展示顺序稳定，不依赖 HashMap 遍历序）
         records.sort_by(|a, b| a.plugin_id.cmp(&b.plugin_id).then(a.created_at.cmp(&b.created_at)));
         records
-    }
-
-    /// 持久授权落盘（egress_grants.json；失败仅告警，不阻断放行）
-    fn save_persistent_grants(&self) {
-        let path = match self.grants_path.read().unwrap().clone() {
-            Some(p) => p,
-            None => return,
-        };
-        let store = PersistentGrantStore {
-            grants: self.persistent_grants.read().unwrap().clone(),
-        };
-        let content = match serde_json::to_string_pretty(&store) {
-            Ok(c) => c,
-            Err(e) => {
-                tracing::error!("egress: serialize grants failed: {}", e);
-                return;
-            }
-        };
-        if let Some(parent) = path.parent() {
-            if let Err(e) = std::fs::create_dir_all(parent) {
-                tracing::error!(error = %e, "egress: create grants dir failed");
-                return;
-            }
-        }
-        if let Err(e) = std::fs::write(&path, content) {
-            tracing::error!(error = %e, path = %path.display(), "egress: save grants failed");
-        }
     }
 
     // ---------- 弹窗桥 ----------
@@ -653,11 +848,23 @@ impl EgressPolicy {
             source = %request.source,
             "egress: consent requested"
         );
+        // 持久记录按 origin 落账（scheme + host + 端口），与桌面 network 记录同形；
+        // URL 不可解析时退回 host（本次判定已在上游解析成功，兜底只为形状完整）。
+        // 会话记录只认 host（与 `session_record_hit` 同形），因此按回执的
+        // `persist` 选择目标形状——不能把 origin 写进会话记录后永远匹配不上。
+        let persistent_target = parse_url_lite(&request.url)
+            .map(|url| origin_of(&url))
+            .unwrap_or_else(|| request.host.clone());
         match tokio::time::timeout(CONSENT_TIMEOUT, rx).await {
             Ok(Ok(verdict)) => {
                 if verdict.allow {
+                    let target = if verdict.persist {
+                        persistent_target
+                    } else {
+                        request.host.clone()
+                    };
                     self.record_grant(
-                        &request.host,
+                        &target,
                         None,
                         verdict.persist,
                         &request.source,
@@ -668,7 +875,7 @@ impl EgressPolicy {
                 } else if verdict.deny {
                     // 用户显式「以后都拒绝」→ 落 deny 记录（fail-safe：deny 优先于一切放行）
                     self.record_grant(
-                        &request.host,
+                        &persistent_target,
                         None,
                         true,
                         &request.source,
@@ -762,16 +969,12 @@ impl EgressPolicy {
         }
 
         // 策略归属：`plugin:{id}` 来源保留完整前缀（记录/档位存储口径 = 带 `plugin:` 前缀，
-        // 见 record_grant / set_plugin_strategy——此前 strip_prefix 去前缀导致记录永远匹配不上）；
-        // 其余（host / useUpdateChecker）归一为 GRANT_PLUGIN_HOST（宿主全局记录以 "host" 存储）
-        let plugin_id = if source.starts_with("plugin:") {
-            source
-        } else {
-            GRANT_PLUGIN_HOST
-        };
+        // 见 record_grant / set_plugin_strategy）；其余（host / useUpdateChecker）归一为
+        // GRANT_PLUGIN_HOST（宿主全局记录以 "host" 存储）
+        let plugin_id = strategy_owner(source);
 
         // 第 3 步：硬拒绝记录优先于一切放行路径
-        if self.record_hit(&parsed.host, &parsed.path, plugin_id, AUTH_EFFECT_DENY) {
+        if self.record_hit(&parsed, plugin_id, AUTH_EFFECT_DENY) {
             tracing::info!(
                 plugin_id = %plugin_id,
                 host = %parsed.host,
@@ -787,7 +990,7 @@ impl EgressPolicy {
             Tier::AutoAllow => {
                 debug_assert!(step.must_land_auto_allow(), "AutoAllow 档位字段丢失审计义务");
                 self.record_grant(
-                    &parsed.host,
+                    &origin_of(&parsed),
                     None,
                     true,
                     plugin_id,
@@ -808,7 +1011,7 @@ impl EgressPolicy {
         }
 
         // 第 5 步：allow 记录命中（**仅默认档读记录**——总是询问在此之前已跳过）
-        if step.reads_allow_records() && self.record_hit(&parsed.host, &parsed.path, plugin_id, AUTH_EFFECT_ALLOW) {
+        if step.reads_allow_records() && self.record_hit(&parsed, plugin_id, AUTH_EFFECT_ALLOW) {
             return EgressDecision::Allow(GrantSource::L3Memory);
         }
 
@@ -821,6 +1024,289 @@ impl EgressPolicy {
             source: source.to_string(),
         })
     }
+
+    // ---------- 批量授权 ----------
+
+    /// 单 URL 判定链的 L1 / L2 免询问前缀（批量与单 URL 同源）
+    ///
+    /// 顺序与 [`Self::decide`] 一致：L1 桌面目标 → L2 宿主内置声明 → L2 插件声明。
+    /// 这些目标本来就不会进入授权询问；批量入口若漏掉它们，已声明 URL 会被
+    /// 无谓地弹窗，用户拒绝后应用会放弃本应自动放行的目标。
+    pub(super) fn pre_consent_allow(&self, url: &LiteUrl, source: &str) -> bool {
+        // L1：桌面端目标（配对 / 会话内）
+        if let Some(port) = url.port {
+            if self.desktop_targets.read().unwrap().contains(&(url.host.clone(), port)) {
+                return true;
+            }
+        }
+        // L2：宿主内置声明
+        if HOST_BUILTIN_URL_PATTERNS
+            .iter()
+            .filter_map(|p| UrlPattern::parse(p))
+            .any(|p| p.matches(url))
+        {
+            return true;
+        }
+        // L2：插件 preauthUrls 声明（只认调用方自己的声明）
+        source
+            .strip_prefix("plugin:")
+            .and_then(|id| self.plugin_patterns.read().unwrap().get(id).cloned())
+            .map(|patterns| patterns.iter().any(|p| p.matches(url)))
+            .unwrap_or(false)
+    }
+
+    /// 批量出站授权提前询问（只询问、不发请求）
+    ///
+    /// 与单 URL 判定同源：L1/L2 放行、deny 记录优先、策略档与 allow 记录；未决
+    /// origin 去重后进入**一次**弹窗，应答按 origin 逐条落账。与单 URL 的差异：
+    /// 「总是询问」档整体返回 [`BatchOutcome::AlwaysAsk`]（批量与该档「每次都问」
+    /// 语义冲突）；无弹窗通道返回 [`BatchOutcome::Unavailable`]（不静默降级）。
+    ///
+    /// 返回的逐项裁决与 `urls` **等长且同序**；批量入口本身不发放越过 `fetch`
+    /// 判定链的通行证，实际出站仍逐次经过完整判定。
+    pub async fn authorize_batch(&self, app: &tauri::AppHandle, urls: &[String], source: &str) -> BatchOutcome {
+        let mut parsed = Vec::with_capacity(urls.len());
+        for url in urls {
+            let Some(target) = parse_url_lite(url) else {
+                return BatchOutcome::Internal("网络批量授权：URL 不可归一化，已拒绝".to_string());
+            };
+            parsed.push(target);
+        }
+        if parsed.is_empty() {
+            return BatchOutcome::Verdicts {
+                verdicts: Vec::new(),
+                dropped_records: 0,
+            };
+        }
+
+        let plugin_id = strategy_owner(source);
+        let rows = match self.store() {
+            Some(store) => match store.records(plugin_id) {
+                Ok(rows) => rows,
+                Err(e) => return BatchOutcome::StoreFailed(e),
+            },
+            None => return BatchOutcome::StoreFailed("egress: authorization ledger unavailable".to_string()),
+        };
+        let strategy = self.strategy_for(plugin_id);
+        let tier = StrategyStep::of(strategy).tier();
+        if matches!(tier, Tier::Ask) {
+            tracing::info!(
+                plugin_id = %plugin_id,
+                count = parsed.len(),
+                "egress: always-ask tier does not support batch pre-consent"
+            );
+            return BatchOutcome::AlwaysAsk;
+        }
+
+        let mut verdicts: Vec<Option<BatchOutcomeVerdict>> = vec![None; parsed.len()];
+        let mut pending: Vec<String> = Vec::new();
+        let mut pending_seen: HashSet<String> = HashSet::new();
+
+        for (index, url) in parsed.iter().enumerate() {
+            let origin = origin_of(url);
+            // L1/L2 免询问放行（与单 URL 判定同源）：批量只回传「是否已授权」，
+            // BatchAuthSource::Record 在批量面覆盖既有记录 / L1 / L2 三种来源，
+            // wire 取值不变，应用侧无需改解析。
+            if self.pre_consent_allow(url, source) {
+                verdicts[index] = Some(BatchOutcomeVerdict::Allowed {
+                    origin,
+                    source: BatchAuthSource::Record,
+                });
+                continue;
+            }
+            // 第 1 步：硬拒绝记录（L1/L2 已在前一步放行，与单 URL 顺序一致）
+            if rows
+                .iter()
+                .any(|row| row.effect == AUTH_EFFECT_DENY && record_covers(&row.target, url))
+            {
+                verdicts[index] = Some(BatchOutcomeVerdict::Denied {
+                    origin,
+                    source: BatchAuthSource::DenyRecord,
+                });
+                continue;
+            }
+
+            match tier {
+                // 第 2 步：「始终允许」免询问放行 + 留痕（不询问）
+                Tier::AutoAllow => {
+                    let landed = self
+                        .store()
+                        .map(|store| store.record(plugin_id, &origin, AUTH_EFFECT_ALLOW, "always_allow", false))
+                        .transpose();
+                    match landed {
+                        Ok(Some(false)) => {
+                            // 容量上限丢弃：放行方向不变（与桌面一致）
+                        }
+                        Ok(_) => {}
+                        Err(e) => tracing::warn!(
+                            plugin_id = %plugin_id,
+                            origin = %origin,
+                            error = %e,
+                            "egress: always-allow batch landing failed (allow decision unchanged)"
+                        ),
+                    }
+                    verdicts[index] = Some(BatchOutcomeVerdict::Allowed {
+                        origin,
+                        source: BatchAuthSource::AlwaysAllow,
+                    });
+                }
+                // 第 3 步：默认档读 allow 记录；未命中进入批量询问（同 origin 只占一行）
+                Tier::ConsultRecords => {
+                    if rows
+                        .iter()
+                        .any(|row| row.effect == AUTH_EFFECT_ALLOW && record_covers(&row.target, url))
+                    {
+                        verdicts[index] = Some(BatchOutcomeVerdict::Allowed {
+                            origin,
+                            source: BatchAuthSource::Record,
+                        });
+                    } else if pending_seen.insert(origin.clone()) {
+                        pending.push(origin);
+                    }
+                }
+                Tier::Ask => unreachable!("总是询问档已在批量询问前返回"),
+            }
+        }
+
+        let mut dropped_records = 0usize;
+        if !pending.is_empty() {
+            let reply = match self.batch_prompt(app, plugin_id, &pending).await {
+                Ok(reply) => reply,
+                Err(reason) => return BatchOutcome::Unavailable(reason),
+            };
+            match reply.decision {
+                BatchConsentDecision::Allow => {
+                    for origin in &pending {
+                        match self
+                            .store()
+                            .map(|store| store.record(plugin_id, origin, AUTH_EFFECT_ALLOW, "user", false))
+                            .transpose()
+                        {
+                            Ok(Some(true)) => {}
+                            Ok(Some(false)) => dropped_records += 1,
+                            Ok(None) => {}
+                            Err(e) => tracing::warn!(
+                                plugin_id = %plugin_id,
+                                origin = %origin,
+                                error = %e,
+                                "egress: batch user allow landing failed (allow decision unchanged)"
+                            ),
+                        }
+                    }
+                }
+                BatchConsentDecision::Deny => {}
+                BatchConsentDecision::DenyAlways => {
+                    for origin in &pending {
+                        if let Err(e) = self
+                            .store()
+                            .map(|store| store.record(plugin_id, origin, AUTH_EFFECT_DENY, "user_deny", false))
+                            .transpose()
+                        {
+                            tracing::warn!(
+                                plugin_id = %plugin_id,
+                                origin = %origin,
+                                error = %e,
+                                "egress: batch user deny landing failed (deny decision unchanged)"
+                            );
+                        }
+                    }
+                }
+            }
+            for (index, url) in parsed.iter().enumerate() {
+                if verdicts[index].is_some() {
+                    continue;
+                }
+                verdicts[index] = Some(match reply.decision {
+                    BatchConsentDecision::Allow => BatchOutcomeVerdict::Allowed {
+                        origin: origin_of(url),
+                        source: BatchAuthSource::User,
+                    },
+                    BatchConsentDecision::Deny => BatchOutcomeVerdict::Denied {
+                        origin: origin_of(url),
+                        source: BatchAuthSource::UserDenied,
+                    },
+                    BatchConsentDecision::DenyAlways => BatchOutcomeVerdict::Denied {
+                        origin: origin_of(url),
+                        source: BatchAuthSource::UserDeniedAlways,
+                    },
+                });
+            }
+        }
+
+        let verdicts: Vec<BatchOutcomeVerdict> = verdicts
+            .into_iter()
+            .map(|verdict| verdict.expect("批量目标在询问结束后必须有裁决"))
+            .collect();
+        let allowed = verdicts.iter().filter(|verdict| verdict.is_allowed()).count();
+        let denied = verdicts.len() - allowed;
+        tracing::info!(
+            plugin_id = %plugin_id,
+            requested = verdicts.len(),
+            pending = pending.len(),
+            allowed,
+            denied,
+            dropped_records,
+            "egress: batch authorization completed"
+        );
+        BatchOutcome::Verdicts {
+            verdicts,
+            dropped_records,
+        }
+    }
+
+    /// 发起一次批量询问并等待应答（超时 / 通道关闭按本次拒绝）
+    async fn batch_prompt(
+        &self,
+        app: &tauri::AppHandle,
+        plugin_id: &str,
+        origins: &[String],
+    ) -> std::result::Result<BatchReply, String> {
+        use tauri::Emitter;
+        let request_id = uuid::Uuid::new_v4().to_string();
+        let batch_id = uuid::Uuid::new_v4().to_string();
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.pending_batch_consents.lock().await.insert(request_id.clone(), tx);
+        let payload = serde_json::json!({
+            "requestId": request_id,
+            "batchId": batch_id,
+            "pluginId": plugin_id.strip_prefix("plugin:").unwrap_or(plugin_id),
+            "origins": origins,
+            "remembers": true,
+        });
+        if let Err(e) = app.emit(BATCH_CONSENT_EVENT, payload) {
+            self.pending_batch_consents.lock().await.remove(&request_id);
+            tracing::error!(plugin_id = %plugin_id, error = %e, "egress: batch prompt emit failed");
+            return Err(format!("batch prompt event delivery failed: {e}"));
+        }
+        tracing::info!(
+            plugin_id = %plugin_id,
+            request_id = %request_id,
+            origins = origins.len(),
+            "egress: batch consent requested"
+        );
+        match tokio::time::timeout(CONSENT_TIMEOUT, rx).await {
+            Ok(Ok(decision)) => Ok(BatchReply { decision }),
+            Ok(Err(_)) | Err(_) => {
+                self.pending_batch_consents.lock().await.remove(&request_id);
+                tracing::warn!(request_id = %request_id, "egress: batch consent timeout or channel closed");
+                Ok(BatchReply {
+                    decision: BatchConsentDecision::Deny,
+                })
+            }
+        }
+    }
+
+    /// 前端批量回执（egress_consent_resolve_batch 命令调用）；未知 request_id 返回 false
+    pub async fn resolve_batch_consent(&self, request_id: &str, decision: BatchConsentDecision) -> bool {
+        let mut pending = self.pending_batch_consents.lock().await;
+        match pending.remove(request_id) {
+            Some(tx) => {
+                let _ = tx.send(decision);
+                true
+            }
+            None => false,
+        }
+    }
 }
 
 // ==================== 全局单例 ====================
@@ -832,44 +1318,15 @@ pub fn policy() -> Arc<EgressPolicy> {
     EGRESS.get_or_init(|| Arc::new(EgressPolicy::new())).clone()
 }
 
-/// 初始化（lib.rs setup 调用）：设置持久层路径并加载既有授权
-pub fn init(app_data_dir: PathBuf) {
-    let p = policy();
-    let path = app_data_dir.join(GRANTS_FILE);
-    let loaded = match std::fs::read_to_string(&path) {
-        Ok(content) => match serde_json::from_str::<PersistentGrantStore>(&content) {
-            Ok(store) => store.grants,
-            Err(e) => {
-                tracing::warn!(error = %e, path = %path.display(), "egress: grants file malformed, start empty");
-                Vec::new()
-            }
-        },
-        Err(_) => Vec::new(),
-    };
-    *p.grants_path.write().unwrap() = Some(path);
-    *p.persistent_grants.write().unwrap() = loaded;
-
-    // 三档策略：egress_policy.json（`{ plugin_id: "always_ask" | "default" | "always_allow" }`）
-    let strategy_path = app_data_dir.join(STRATEGY_FILE);
-    let loaded_strategies = match std::fs::read_to_string(&strategy_path) {
-        Ok(content) => match serde_json::from_str::<HashMap<String, String>>(&content) {
-            Ok(map) => map
-                .into_iter()
-                // 读面：未知档位回落默认档（fail-safe，绝不猜成更宽松的档位）
-                .map(|(k, v)| (k, AuthStrategy::parse(&v)))
-                .collect(),
-            Err(e) => {
-                tracing::warn!(error = %e, path = %strategy_path.display(), "egress: strategy file malformed, start empty");
-                HashMap::new()
-            }
-        },
-        Err(_) => HashMap::new(),
-    };
-    *p.strategy_path.write().unwrap() = Some(strategy_path);
-    *p.plugin_strategies.write().unwrap() = loaded_strategies;
-    tracing::info!(
-        grants = %p.persistent_grants.read().unwrap().len(),
-        strategies = %p.plugin_strategies.read().unwrap().len(),
-        "egress: policy initialized"
-    );
+/// 初始化（lib.rs setup 调用）：注入主库账本并完成旧 JSON 一次性迁移
+pub fn init(db: Arc<Mutex<Database>>, app_data_dir: PathBuf) {
+    let store = Arc::new(EgressStore::new(db));
+    if let Err(e) = store.migrate_legacy(&app_data_dir) {
+        tracing::error!(
+            error = %e,
+            "egress: legacy json migration failed; legacy files are kept for next start"
+        );
+    }
+    policy().set_store(store);
+    tracing::info!("egress: policy initialized (host ledger)");
 }

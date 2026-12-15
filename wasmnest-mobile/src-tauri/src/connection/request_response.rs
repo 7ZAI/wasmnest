@@ -165,12 +165,11 @@ impl Default for RequestResponseManager {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::enums::SessionControlAction;
 
-    /// 构造指定 message_id 的会话控制消息（测试辅助）
+    /// 构造指定 message_id 的错误消息（测试辅助）
     /// with_request_id 会把 message_id 回填为给定值，模拟服务端响应携带请求 ID
-    fn control_with_id(id: &str) -> Message {
-        Message::session_control_with_response(SessionControlAction::ListSessions, None).with_request_id(id)
+    fn message_with_id(id: &str) -> Message {
+        Message::error_with_id(id, "E1", "probe")
     }
 
     /// 将消息编码为 Text 帧（测试辅助）
@@ -194,12 +193,12 @@ mod tests {
         // 普通响应：message_id 命中 pending，等待者收到消息且 pending 被移除
         let mgr = RequestResponseManager::new();
         let rx = mgr.register("m-1".to_string()).await;
-        let matched = mgr.try_match(text_frame(&control_with_id("m-1"))).await;
+        let matched = mgr.try_match(text_frame(&message_with_id("m-1"))).await;
         assert!(matches!(matched, MatchOutcome::Matched), "匹配成功时应裁决为 Matched");
         assert_eq!(mgr.pending_count().await, 0);
         let msg = rx.await.unwrap().unwrap();
         assert_eq!(msg.message_id(), Some("m-1"));
-        assert_eq!(msg.message_type(), Some("session_control"));
+        assert_eq!(msg.message_type(), Some("error"));
     }
 
     #[tokio::test]
@@ -225,7 +224,7 @@ mod tests {
     async fn test_try_match_unknown_id_returns_as_push() {
         // 未注册的 message_id：无法匹配，消息应原样返回给调用方（推送消息语义）
         let mgr = RequestResponseManager::new();
-        let result = mgr.try_match(text_frame(&control_with_id("ghost"))).await;
+        let result = mgr.try_match(text_frame(&message_with_id("ghost"))).await;
         match result {
             MatchOutcome::Push(m) => assert_eq!(m.message_id().map(|s| s.to_string()), Some("ghost".to_string())),
             other => panic!("expected Push(ghost), got {:?}", other),
@@ -249,7 +248,7 @@ mod tests {
         // 重复响应：第一次命中并移除，第二次因 pending 已空转为推送返回
         let mgr = RequestResponseManager::new();
         let _rx = mgr.register("m-1".to_string()).await;
-        let frame = text_frame(&control_with_id("m-1"));
+        let frame = text_frame(&message_with_id("m-1"));
         assert!(matches!(mgr.try_match(frame.clone()).await, MatchOutcome::Matched));
         let second = mgr.try_match(frame).await;
         match second {
@@ -265,7 +264,7 @@ mod tests {
         let _rx = mgr.register("m-1".to_string()).await;
         mgr.remove("m-1").await;
         assert_eq!(mgr.pending_count().await, 0);
-        let result = mgr.try_match(text_frame(&control_with_id("m-1"))).await;
+        let result = mgr.try_match(text_frame(&message_with_id("m-1"))).await;
         assert!(matches!(result, MatchOutcome::Push(_)));
     }
 
@@ -354,7 +353,7 @@ mod tests {
         // Binary 解码能力由 codec::decode 独立提供（见 codec 测试）
         let mgr = RequestResponseManager::new();
         let _rx = mgr.register("m-1".to_string()).await;
-        let json = control_with_id("m-1").to_json().unwrap();
+        let json = message_with_id("m-1").to_json().unwrap();
         let matched = mgr.try_match(WsMsg::Binary(json.into_bytes().into())).await;
         assert!(matches!(matched, MatchOutcome::Unroutable));
         assert_eq!(mgr.pending_count().await, 1);

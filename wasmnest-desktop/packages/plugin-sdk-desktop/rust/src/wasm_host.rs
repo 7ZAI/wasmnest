@@ -15,14 +15,17 @@
 //! trait 签名（`host/*` 定义）保持不变，插件业务代码零改动。
 
 use crate::host::{
+    AudioDeviceInfo, AudioLevelSnapshot, AudioRingFetch, BrowserCapturedPage, BrowserImageFormat,
     BrowserRenderRequest, BrowserRenderResponse, BrowserWaitUntil, ConfigKey, CryptoKeypair,
-    FsDirEntry, FsStat, HostApp, HostAuth, HostBrowser, HostBus, HostClipboard, HostConfig,
-    HostConnection, HostCrypto, HostError, HostEvents, HostFs, HostHttp, HostLog, HostMdns,
-    HostMetrics, HostNotify, HostPeer, HostPlatform, HostPluginDatabase, HostProcess, HostPty,
-    HostStorage, HostTask, HostTunnel, HostWebsocket, HostWorker, NotifyOptions, PeerNodeConfig,
-    PeerNodeInfo, ProcessSyncResult, PtyRingFetch, TunnelConfig, TunnelExposeConfig,
+    FsDirEntry, FsStat, HostApp, HostAudio, HostAuth, HostBrowser, HostBus, HostClipboard,
+    HostConfig, HostConnection, HostCrypto, HostError, HostEvents, HostFs, HostHttp, HostLog,
+    HostMdns, HostMetrics, HostNotify, HostPeer, HostPlatform, HostPluginDatabase, HostProcess,
+    HostPty, HostPtyStream, HostStorage, HostTask, HostTunnel, HostWebsocket, HostWorker,
+    NotifyOptions, PeerNodeConfig, PeerNodeInfo, ProcessSyncResult, PtyRingFetch, TunnelConfig,
+    TunnelExposeConfig,
 };
 use crate::wasm::wasmnest::app::host_app;
+use crate::wasm::wasmnest::audio::host_audio;
 use crate::wasm::wasmnest::auth_center::host_auth_center;
 use crate::wasm::wasmnest::browser::host_browser;
 use crate::wasm::wasmnest::clipboard::host_clipboard;
@@ -47,6 +50,7 @@ use crate::wasm::wasmnest::plugin::host_storage;
 use crate::wasm::wasmnest::plugin::host_worker;
 use crate::wasm::wasmnest::process::host_process;
 use crate::wasm::wasmnest::pty::host_pty;
+use crate::wasm::wasmnest::pty::host_pty_stream;
 use crate::wasm::wasmnest::task::host_task;
 use crate::wasm::wasmnest::timer::host_timer;
 use crate::wasm::wasmnest::tunnel::host_tunnel;
@@ -411,6 +415,18 @@ impl HostBrowser for WasmHost {
                 .map(|page| host_browser::PageSpec {
                     content: page.content.clone(),
                 }),
+            capture: request
+                .capture
+                .as_ref()
+                .map(|spec| host_browser::CaptureSpec {
+                    full_page: spec.full_page,
+                    width: spec.width,
+                    format: match spec.format {
+                        BrowserImageFormat::Png => host_browser::ImageFormat::Png,
+                        BrowserImageFormat::Jpeg => host_browser::ImageFormat::Jpeg,
+                    },
+                    quality: spec.quality,
+                }),
         };
         // 错误串原样回传，保留宿主侧的 `browser.*` 前缀，本层不重新分类
         let response = host_browser::fetch_rendered(&wit_request)
@@ -422,6 +438,12 @@ impl HostBrowser for WasmHost {
             text: response.text,
             content_text: response.content_text,
             truncated: response.truncated,
+            captured: response.captured.map(|page| BrowserCapturedPage {
+                image: page.image,
+                width: page.width,
+                height: page.height,
+                truncated: page.truncated,
+            }),
         })
     }
 }
@@ -898,6 +920,74 @@ impl HostWebsocket for WasmHost {
     }
 }
 
+// ==================== host-audio（v1 插件私有音频采集）====================
+
+impl HostAudio for WasmHost {
+    fn audio_list_devices(&self) -> Result<Vec<AudioDeviceInfo>, HostError> {
+        host_audio::list_devices()
+            .map(|devices| {
+                devices
+                    .into_iter()
+                    .map(|d| AudioDeviceInfo {
+                        id: d.id,
+                        name: d.name,
+                        is_default: d.is_default,
+                        max_input_channels: d.max_input_channels,
+                        sample_rates: d.sample_rates,
+                    })
+                    .collect()
+            })
+            .map_err(|e| host_err("audio_list_devices", e))
+    }
+
+    fn audio_status(&self, stream_id: &str) -> Result<String, HostError> {
+        host_audio::status(stream_id).map_err(|e| host_err("audio_status", e))
+    }
+
+    fn audio_open(&self, config_json: &str) -> Result<String, HostError> {
+        host_audio::open(config_json).map_err(|e| host_err("audio_open", e))
+    }
+
+    fn audio_start(&self, stream_id: &str) -> Result<(), HostError> {
+        host_audio::start(stream_id).map_err(|e| host_err("audio_start", e))
+    }
+
+    fn audio_stop(&self, stream_id: &str) -> Result<(), HostError> {
+        host_audio::stop(stream_id).map_err(|e| host_err("audio_stop", e))
+    }
+
+    fn audio_close(&self, stream_id: &str) -> Result<(), HostError> {
+        host_audio::close(stream_id).map_err(|e| host_err("audio_close", e))
+    }
+
+    fn audio_ring_fetch(
+        &self,
+        stream_id: &str,
+        from_offset: u64,
+        max_bytes: u32,
+    ) -> Result<AudioRingFetch, HostError> {
+        host_audio::ring_fetch(stream_id, from_offset, max_bytes)
+            .map(|r| AudioRingFetch {
+                data: r.data,
+                next_offset: r.next_offset,
+                truncated: r.truncated,
+            })
+            .map_err(|e| host_err("audio_ring_fetch", e))
+    }
+
+    fn audio_level(&self, stream_id: &str) -> Result<Option<AudioLevelSnapshot>, HostError> {
+        host_audio::level(stream_id)
+            .map(|level| {
+                level.map(|l| AudioLevelSnapshot {
+                    rms: l.rms,
+                    peak: l.peak,
+                    window_samples: l.window_samples,
+                })
+            })
+            .map_err(|e| host_err("audio_level", e))
+    }
+}
+
 // ==================== host-pty（ABI v16 插件私有伪终端）====================
 
 impl HostPty for WasmHost {
@@ -936,6 +1026,33 @@ impl HostPty for WasmHost {
 
     fn pty_is_running(&self, pty_id: &str) -> Result<bool, HostError> {
         host_pty::is_running(pty_id).map_err(|e| host_err("pty_is_running", e))
+    }
+}
+
+// ==================== host-pty-stream（PTY 输出到 WS 客户端的宿主侧搬运）====================
+
+impl HostPtyStream for WasmHost {
+    fn pty_stream_attach(
+        &self,
+        pty_id: &str,
+        endpoint_id: &str,
+        client_id: &str,
+        config_json: &str,
+    ) -> Result<String, HostError> {
+        host_pty_stream::attach(pty_id, endpoint_id, client_id, config_json)
+            .map_err(|e| host_err("pty_stream_attach", e))
+    }
+
+    fn pty_stream_ack(&self, stream_id: &str, acked_offset: u64) -> Result<(), HostError> {
+        host_pty_stream::ack(stream_id, acked_offset).map_err(|e| host_err("pty_stream_ack", e))
+    }
+
+    fn pty_stream_status(&self, stream_id: &str) -> Result<String, HostError> {
+        host_pty_stream::status(stream_id).map_err(|e| host_err("pty_stream_status", e))
+    }
+
+    fn pty_stream_detach(&self, stream_id: &str) -> Result<String, HostError> {
+        host_pty_stream::detach(stream_id).map_err(|e| host_err("pty_stream_detach", e))
     }
 }
 

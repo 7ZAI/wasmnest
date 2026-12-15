@@ -46,6 +46,7 @@ import {
   listAppSurfaces,
   mountAppBundle,
   presentAppSurfaceInPreview,
+  veilAppSurfaceSlot,
 } from '@/shell/mount/useAppMount'
 import { appSurfaces } from '@/shell/mount/appSurfaceRegistry'
 
@@ -196,6 +197,39 @@ describe('表面保活：首次建实例、切走保留、停用销毁', () => {
     expect(handleB).toBe(handleA)
     expect(invokeCount('plugin_surface_open'), '界面租约只 acquire 一次').toBe(1)
     expect(document.querySelectorAll('.app-instance-host'), '不得留下孤儿容器').toHaveLength(1)
+  })
+
+  it('staged 装载：先落进槽里布局但不可见，attach 后才转正（换应用不露壁纸）', async () => {
+    const appId = 'com.wasmnest.lifecycle.staged'
+    writeBundle(appId)
+    const slot = createSlot()
+
+    await mountAppBundle(slot, mountEnv(appId), { staged: true })
+
+    const host = slot.querySelector<HTMLElement>('.app-instance-host')
+    expect(host, '暂存实例已在槽里（按应用区尺寸布局）').toBeTruthy()
+    expect(host!.classList.contains('app-instance-staged'), '装载完成前不可见').toBe(true)
+    expect(host!.parentElement).toBe(slot)
+    expect(globalThis.__surfaceLifecycle.active, '暂存态不算前台').toEqual([])
+
+    expect(attachAppSurface(slot, appId)).toBe(true)
+    expect(host!.classList.contains('app-instance-staged'), 'attach = 就位').toBe(false)
+    expect(globalThis.__surfaceLifecycle.active).toEqual([`${appId}:true`])
+  })
+
+  it('veilAppSurfaceSlot 只在槽上加视觉类：实例 / 结构不变，关闭即恢复', async () => {
+    const appId = 'com.wasmnest.lifecycle.veil'
+    writeBundle(appId)
+    const slot = createSlot()
+    await mountAppBundle(slot, mountEnv(appId))
+    const host = slot.querySelector('.app-instance-host')
+
+    veilAppSurfaceSlot(true)
+    expect(slot.classList.contains('is-shell-veiled')).toBe(true)
+    expect(slot.querySelector('.app-instance-host'), '只动视觉，不搬 DOM').toBe(host)
+
+    veilAppSurfaceSlot(false)
+    expect(slot.classList.contains('is-shell-veiled')).toBe(false)
   })
 })
 

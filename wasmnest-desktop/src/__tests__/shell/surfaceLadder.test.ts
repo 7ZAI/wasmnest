@@ -57,9 +57,7 @@ describe('内容面：壁纸开启时轻透，不叠背景模糊', () => {
   it('设置卡片由 .shell-wall 门控，使用 --bg-veil', () => {
     const block = rule(read(CARD), '.shell-wall .shell-card')
     expect(block).toContain('var(--bg-veil)')
-    expect(block, '卡片背后只有柔和壁纸，blur 看不出差异，不要加').not.toContain(
-      'backdrop-filter',
-    )
+    expect(block, '卡片背后只有柔和壁纸，blur 看不出差异，不要加').not.toContain('backdrop-filter')
   })
 
   it('工具栏同样只轻透、不叠模糊', () => {
@@ -105,5 +103,23 @@ describe('决策面 / 密集数据面：保持实心，不接玻璃 token', () =
     expect(src).not.toContain('shell-glass')
     expect(src).not.toContain('--bg-glass')
     expect(src).not.toContain('--bg-veil')
+  })
+
+  it.each([
+    ['文件授权弹窗', FS_AUTH],
+    ['网络授权弹窗', NET_AUTH],
+    ['网络批量授权弹窗', NET_AUTH_BATCH],
+    ['通用弹窗', MODAL],
+    ['壳弹窗层', DIALOG_LAYER],
+  ])('%s 的遮罩不得使用 backdrop-filter（决策面不变量 + 全屏重采样闪烁）', (_name, file) => {
+    // WebKitGTK 下全屏 backdrop-filter 层在弹窗出现 / 淡入时要逐帧重采样背后的整个
+    // 应用画面（canvas / 终端 / 视频），实测会闪一下；决策面按 ADR 0059 本来就是
+    // 纯色实心档，遮罩不需要模糊。注释里提到该词不算违规（先剥注释）。
+    const src = read(file)
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/^\s*\/\/.*$/gm, '')
+    expect(src).not.toContain('backdrop-blur')
+    expect(src).not.toContain('backdrop-filter')
   })
 })
