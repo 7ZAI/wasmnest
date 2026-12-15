@@ -8,6 +8,70 @@
 - 对比口径：本版相对上一版 `v0.0.3`（2026-12-03）。
 - 结构参考 [Keep a Changelog 中文](https://keepachangelog.com/zh-CN/1.1.0/) / [Keep a Changelog EN](https://keepachangelog.com/en/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/)。
 
+## [0.0.5] - 2026-12-15
+
+### 中文
+
+#### 新增
+
+- 两段式启动：业务应用首次打开时按需编译，首次激活显示启动态并收敛等待，桌面 / 移动启动更快。
+- 浏览器渲染截图能力（`browser@0.0.2`）：news 阅读态原文快照、vision 图像识别接入。
+- 双端 WebSocket 客户端域与双端口发现；移动支持远程安装与运行中重载；出站授权账本落主库并支持批量授权；SDK 暴露 host-audio 音频采集面与 peer-node-info / relay 配置原语。
+- 应用更新判定下沉为 `wasmnest-app-update`，更新检查走宿主代理并接入出站授权。
+- 双端权限词汇并集；Windows 安装包随带 VC++ 运行库并合并安装钩子；dev 专用 Windows exe 手动构建 workflow。
+
+#### 变更
+
+- 双端宿主薄壳继续收口：移动端会话 / 任务等业务枚举与配置下沉应用，插件事件改为零解析原始帧透传；桌面拆分浏览器运行时与命令公共件并收紧模块依赖方向。
+- 内核去类型化：PTY 输出搬运下沉宿主，桌面本地 STT 域退役（语音识别统一走 speech 应用服务）。
+- Tailwind CSS 3 → 4（双端宿主 / SDK / dev-shell）；z-index 段位 token 与视觉一致性锁。
+- 内核路径迁移与系统配置下沉（双端）；多任务槽与卡片之间加缩放飞行；快捷设置面板常驻 DOM。
+- 能力仓 lib-v0.3.0、SDK 0.0.5、应用仓 apps-v0.0.6；契约维持 `wasmnest:plugin@0.1.0`（browser 0.0.2、http 0.0.2）。
+
+#### 修复
+
+- 应用切换不闪屏、壳标题栏单实例；首次启动装配未完成时主屏空清单自愈；首次激活等待收敛。
+- 快捷设置面板 top 过渡避免合成层闪烁；弹窗遮罩去模糊；设置入口卡头动作与系统页滚动复位；移动壁纸柔光与选中态。
+- 移动 dev 日志过滤 libp2p ping / stream 噪音；桌面 dev 日志文件层过滤传输栈噪音。
+- 发布链：补 wasip2 target、跨仓按 manifest 发布 tag 检出并对齐依赖版本；修复跨仓发布 tag 暴露的门禁漂移。
+
+#### 安全
+
+- 移动 egress 授权账本落主库，出站授权支持后台非弹窗裁决；审批哈希迁移保留批准时间与权限集。
+- 双端权限词汇并集与 bus → broadcast 迁移；SDK CLI 权限白名单同步真源。
+- 宿主面命令身份门禁与插件包路径校验收口（沿用 0.0.4 基线）。
+
+### English
+
+#### Added
+
+- Two-phase startup: business apps compile on first open; activation waits converge and show a startup state for faster desktop / mobile launch.
+- Browser render / screenshot capability (`browser@0.0.2`): news article snapshots and vision image-recognition integration.
+- WebSocket client domain and dual-port discovery on both ends; mobile remote install and in-place reload; egress authorization ledger in the host database with batch grants; SDK host-audio capture surface plus peer-node-info / relay primitives.
+- App-update decision logic moved down to `wasmnest-app-update`; update checks go through the host proxy and outbound authorization.
+- Permission vocabulary union across both ends; Windows installer bundles the VC++ runtime with a merged install hook; manual dev-only Windows exe build workflow.
+
+#### Changed
+
+- Host thin-shell cleanup continues: mobile session / task business enums and config moved into apps, plugin events forwarded as raw frames with zero parsing; desktop browser runtime and command helpers split with tightened module dependencies.
+- Kernel de-typing: PTY output transport moved into the host; desktop local STT domain retired (speech recognition now goes through the speech app service).
+- Tailwind CSS 3 → 4 (both hosts / SDK / dev-shell); z-index tier tokens and visual consistency locks.
+- Kernel path migration and system config fallback (both ends); scale-flight animation between task slots and cards; quick-settings panel kept mounted.
+- Capability repo lib-v0.3.0, SDK 0.0.5, apps apps-v0.0.6; contract stays `wasmnest:plugin@0.1.0` (browser 0.0.2, http 0.0.2).
+
+#### Fixed
+
+- App switching no longer flashes; single shell title bar; empty app list self-heals before first startup assembly completes; first-activation wait converges.
+- Quick-settings panel uses top transitions to avoid compositor flashes; dialog backdrop blur removed; settings entry action alignment and system-page scroll reset; mobile wallpaper glow and selected-state parity.
+- Mobile dev logs filter libp2p ping / stream noise; desktop dev log files filter transport-stack noise.
+- Release chain: wasip2 target added, cross-repo release tags resolved from the manifest with aligned dependency versions; gate drifts exposed by cross-repo tags fixed.
+
+#### Security
+
+- Mobile egress authorization ledger moved to the main database; outbound grants support background non-modal decisions; approval hash migration preserves grant time and permission set.
+- Permission vocabulary union with bus → broadcast migration; SDK CLI permission allowlist synced to the single source.
+- Host command identity gates and plugin package path validation tightened (carrying the 0.0.4 baseline).
+
 ## [0.0.4] - 2026-12-06
 
 ### 中文

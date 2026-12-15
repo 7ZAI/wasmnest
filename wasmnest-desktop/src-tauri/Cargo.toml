@@ -9,7 +9,7 @@
 # 安装通道 = crates.io：平台仓刻意无根 workspace，`cargo install --git` 无法定位本 crate。
 # 宿主不再依赖桌面 SDK，发布无 SDK 前置。
 name = "wasmnest-desktop-runtime"
-version = "0.0.4"
+version = "0.0.5"
 license = "MIT"
 description = "WasmNest Desktop runtime - Tauri shell + plugin host for wasm apps (generic, full WIT)"
 authors = ["binblink"]
