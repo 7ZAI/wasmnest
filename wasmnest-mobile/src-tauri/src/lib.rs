@@ -352,7 +352,6 @@ pub fn run() {
             commands::connection::ws_reconnect,
             commands::connection::set_auto_reconnect,
             commands::connection::get_ws_token,
-            commands::connection::get_ws_url,
             // 终端链路（协议客户端已迁插件 `com.wasmnest.bedcode`）：
             // terminal_subscribe / unsubscribe / unsubscribe_all / remove /
             // send_input / ack_rendered / get_history / get_state 八命令已随

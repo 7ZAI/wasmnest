@@ -6,7 +6,8 @@
 //! - ws_error: 错误
 //! - ws_auth_success / ws_auth_failed: 认证结果
 //! - ws_pairing_request / ws_pairing_verified / ws_paired: 配对流程
-//! - ws_sync_*: 会话同步事件
+//! - ws_plugin_event: 插件事件帧**零解析透传**（event 名 + 原始 payload；
+//!   事件语义归发送方 wasm 应用，宿主不定义业务载荷类型）
 
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -50,75 +51,6 @@ pub enum MobileEvent {
     Error { message: String },
     /// ACK 响应
     Ack { request_id: String },
-
-    // === 会话同步事件 ===
-    /// 会话创建
-    SyncSessionCreated {
-        session: crate::enums::SessionSummary,
-        source_device: String,
-    },
-    /// 会话状态变化
-    SyncSessionStatusChanged {
-        session_id: String,
-        old_status: String,
-        new_status: String,
-        session_name: String,
-    },
-    /// 会话停止
-    SyncSessionStopped { session_id: String, session_name: String },
-    /// 会话删除
-    SyncSessionRemoved { session_id: String, session_name: String },
-
-    // === 配置同步事件 ===
-    /// 配置创建
-    SyncConfigCreated {
-        config: crate::enums::SessionConfigSummary,
-        source_device: String,
-    },
-    /// 配置更新
-    SyncConfigUpdated {
-        config: crate::enums::SessionConfigSummary,
-        source_device: String,
-    },
-    /// 配置删除
-    SyncConfigRemoved { config_id: String, config_name: String },
-
-    // === 任务状态同步事件 ===
-    /// 任务状态变更
-    SyncTaskStatusChanged {
-        session_id: String,
-        task_status: String,
-        task_reason: Option<String>,
-        task_questions: Option<Vec<crate::enums::plugin::PluginQuestion>>,
-    },
-
-    // === 会话模式同步事件 ===
-    /// 会话自动授权模式变更
-    SyncSessionModeChanged { session_id: String, auto_approve: bool },
-
-    // === 任务队列同步事件 ===
-    /// 会话任务队列变更
-    SyncTaskQueueChanged {
-        session_id: String,
-        /// 变更后的待执行任务数量
-        queue_count: i64,
-        /// 触发动作：add / remove / clear / dequeue / done / update / reorder / cancel
-        action: String,
-        /// 关联的队列项 ID（done 广播携带，供预设任务完成匹配）
-        task_id: Option<String>,
-        /// 队列项状态（done 广播为 "done"）
-        status: Option<String>,
-    },
-
-    // === 定时自动任务同步事件 ===
-    /// 定时自动任务变更
-    SyncTaskScheduledChanged {
-        job_id: String,
-        /// 变更后的状态：pending / creating / executed / failed / missed
-        status: String,
-        /// 触发动作：create / delete / trigger / missed / failed
-        action: String,
-    },
 }
 
 // ==================== 事件转发 ====================
@@ -128,14 +60,10 @@ static OUTPUT_FORWARDING_STARTED: AtomicBool = AtomicBool::new(false);
 
 /// 启动事件转发任务
 ///
-/// 将 MobileEvent 转发为 Tauri 前端事件：
-/// - SyncSessionCreated → ws_sync_session_created
-/// - SyncSessionStatusChanged → ws_sync_session_status_changed
-/// - SyncSessionStopped → ws_sync_session_stopped
-/// - SyncSessionRemoved → ws_sync_session_removed
-/// - SyncConfigCreated → ws_sync_config_created
-/// - SyncConfigUpdated → ws_sync_config_updated
-/// - SyncConfigRemoved → ws_sync_config_removed
+/// 两路通道：
+/// - `MobileEvent`（连接/认证机制事件）→ `ws_link_crypto_pin` 等 Tauri 事件；
+/// - `PluginEventFrame`（插件原始事件帧）→ `ws_plugin_event`（`{event, payload}`，
+///   宿主零解析，业务语义由发送方应用前端消费）。
 pub fn start_event_forwarding(app_handle: AppHandle) {
     // 仅启动一次
     if OUTPUT_FORWARDING_STARTED.swap(true, Ordering::SeqCst) {
@@ -145,7 +73,9 @@ pub fn start_event_forwarding(app_handle: AppHandle) {
 
     let conn_fwd = get_connection_manager();
     let mut event_rx = conn_fwd.subscribe();
+    let mut plugin_event_rx = conn_fwd.subscribe_plugin_events();
     let app_clone = app_handle.clone();
+    let plugin_app = app_handle.clone();
 
     spawn_with_error_boundary("output_forwarder", async move {
         tracing::info!("[EventForwarder] Started forwarding output events");
@@ -164,204 +94,30 @@ pub fn start_event_forwarding(app_handle: AppHandle) {
 
         tracing::warn!("[EventForwarder] Event channel closed");
     });
+
+    // 插件原始事件帧旁路：不断链、不解析；消费端（应用前端）自行按 event 名处理
+    spawn_with_error_boundary("plugin_event_forwarder", async move {
+        tracing::info!("[EventForwarder] Started forwarding raw plugin events");
+        loop {
+            match plugin_event_rx.recv().await {
+                Ok(frame) => {
+                    let _ = plugin_app.emit("ws_plugin_event", &frame);
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
+                    tracing::warn!("[EventForwarder] Plugin event channel lagged by {}", n);
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                    tracing::warn!("[EventForwarder] Plugin event channel closed");
+                    break;
+                }
+            }
+        }
+    });
 }
 
-/// 转发单个事件到前端
+/// 转发单个机制事件到前端
 async fn forward_event(app: &AppHandle, event: MobileEvent) {
-    match event.clone() {
-        // 会话同步事件
-        MobileEvent::SyncSessionCreated { session, source_device } => {
-            tracing::info!(
-                "[EventForwarder] SyncSessionCreated: session_id={}, source={}",
-                session.id,
-                source_device
-            );
-            let _ = app.emit(
-                "ws_sync_session_created",
-                serde_json::json!({
-                    "session": session,
-                    "source_device": source_device,
-                }),
-            );
-        }
-
-        MobileEvent::SyncSessionStatusChanged {
-            session_id,
-            old_status,
-            new_status,
-            session_name,
-        } => {
-            tracing::info!(
-                "[EventForwarder] SyncSessionStatusChanged: session_id={}, {} -> {}",
-                session_id,
-                old_status,
-                new_status
-            );
-            let _ = app.emit(
-                "ws_sync_session_status_changed",
-                serde_json::json!({
-                    "session_id": session_id,
-                    "old_status": old_status,
-                    "new_status": new_status,
-                    "session_name": session_name,
-                }),
-            );
-        }
-
-        MobileEvent::SyncSessionStopped {
-            session_id,
-            session_name,
-        } => {
-            tracing::info!("[EventForwarder] SyncSessionStopped: session_id={}", session_id);
-            let _ = app.emit(
-                "ws_sync_session_stopped",
-                serde_json::json!({
-                    "session_id": session_id,
-                    "session_name": session_name,
-                }),
-            );
-        }
-
-        MobileEvent::SyncSessionRemoved {
-            session_id,
-            session_name,
-        } => {
-            tracing::info!("[EventForwarder] SyncSessionRemoved: session_id={}", session_id);
-            let _ = app.emit(
-                "ws_sync_session_removed",
-                serde_json::json!({
-                    "session_id": session_id,
-                    "session_name": session_name,
-                }),
-            );
-        }
-
-        // 配置同步事件
-        MobileEvent::SyncConfigCreated { config, source_device } => {
-            tracing::info!(
-                "[EventForwarder] SyncConfigCreated: config_id={}, source={}",
-                config.id,
-                source_device
-            );
-            let _ = app.emit(
-                "ws_sync_config_created",
-                serde_json::json!({
-                    "config": config,
-                    "source_device": source_device,
-                }),
-            );
-        }
-
-        MobileEvent::SyncConfigUpdated { config, source_device } => {
-            tracing::info!(
-                "[EventForwarder] SyncConfigUpdated: config_id={}, source={}",
-                config.id,
-                source_device
-            );
-            let _ = app.emit(
-                "ws_sync_config_updated",
-                serde_json::json!({
-                    "config": config,
-                    "source_device": source_device,
-                }),
-            );
-        }
-
-        MobileEvent::SyncConfigRemoved { config_id, config_name } => {
-            tracing::info!("[EventForwarder] SyncConfigRemoved: config_id={}", config_id);
-            let _ = app.emit(
-                "ws_sync_config_removed",
-                serde_json::json!({
-                    "config_id": config_id,
-                    "config_name": config_name,
-                }),
-            );
-        }
-
-        MobileEvent::SyncTaskStatusChanged {
-            session_id,
-            task_status,
-            task_reason,
-            task_questions,
-        } => {
-            tracing::info!(
-                "[EventForwarder] SyncTaskStatusChanged: session_id={}, status={}",
-                session_id,
-                task_status
-            );
-            let _ = app.emit(
-                "ws_sync_task_status_changed",
-                serde_json::json!({
-                    "session_id": session_id,
-                    "task_status": task_status,
-                    "task_reason": task_reason,
-                    "task_questions": task_questions,
-                }),
-            );
-        }
-
-        MobileEvent::SyncSessionModeChanged {
-            session_id,
-            auto_approve,
-        } => {
-            tracing::info!(
-                "[EventForwarder] SyncSessionModeChanged: session_id={}, auto_approve={}",
-                session_id,
-                auto_approve
-            );
-            let _ = app.emit(
-                "ws_sync_session_mode_changed",
-                serde_json::json!({
-                    "session_id": session_id,
-                    "auto_approve": auto_approve,
-                }),
-            );
-        }
-
-        MobileEvent::SyncTaskQueueChanged {
-            session_id,
-            queue_count,
-            action,
-            task_id,
-            status,
-        } => {
-            tracing::info!(
-                "[EventForwarder] SyncTaskQueueChanged: session_id={}, count={}, action={}, task_id={:?}, status={:?}",
-                session_id,
-                queue_count,
-                action,
-                task_id,
-                status
-            );
-            let _ = app.emit(
-                "ws_sync_task_queue_changed",
-                serde_json::json!({
-                    "session_id": session_id,
-                    "queue_count": queue_count,
-                    "action": action,
-                    "task_id": task_id,
-                    "status": status,
-                }),
-            );
-        }
-
-        MobileEvent::SyncTaskScheduledChanged { job_id, status, action } => {
-            tracing::info!(
-                "[EventForwarder] SyncTaskScheduledChanged: job_id={}, status={}, action={}",
-                job_id,
-                status,
-                action
-            );
-            let _ = app.emit(
-                "ws_sync_task_scheduled_changed",
-                serde_json::json!({
-                    "job_id": job_id,
-                    "status": status,
-                    "action": action,
-                }),
-            );
-        }
-
+    match event {
         MobileEvent::LinkCryptoPin {
             kd_public_b64,
             kd_fingerprint,
@@ -381,8 +137,7 @@ async fn forward_event(app: &AppHandle, event: MobileEvent) {
                 }),
             );
         }
-
-        // 其他事件不转发
+        // 认证/配对/连接事件由 handler/auth 与 command 层直接 emit；其余不转发
         _ => {}
     }
 }

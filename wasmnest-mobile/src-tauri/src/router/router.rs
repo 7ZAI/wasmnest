@@ -100,7 +100,7 @@ impl Default for ClientBusinessRouterBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::enums::control::SessionControlAction;
+
     use tokio::sync::broadcast;
 
     /// 测试用处理器：按名字记录调用，并可返回固定响应消息
@@ -163,21 +163,15 @@ mod tests {
     async fn route_dispatches_to_registered_handler() {
         let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
         // 返回固定响应，验证 route 结果透传 handler 返回值
-        let response = Message::ack("req-1");
+        let response = Message::ack("resp-1");
         let router = ClientBusinessRouter::builder()
-            .route(
-                "SessionControl",
-                handler("session-control", &calls, Some(response.clone())),
-            )
+            .route("Ack", handler("ack", &calls, Some(response.clone())))
             .context(context())
             .build()
             .unwrap();
 
-        let result = router
-            .route(Message::session_control(SessionControlAction::ListSessions, None))
-            .await
-            .expect("route 不应失败");
-        assert_eq!(calls.lock().unwrap().as_slice(), &["SessionControl"]);
+        let result = router.route(Message::ack("req-1")).await.expect("route 不应失败");
+        assert_eq!(calls.lock().unwrap().as_slice(), &["Ack"]);
         assert!(matches!(result, Some(Message::Ack { .. })));
     }
 
@@ -185,7 +179,7 @@ mod tests {
     async fn route_unknown_type_without_fallback_returns_none() {
         let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
         let router = ClientBusinessRouter::builder()
-            .route("SessionControl", handler("session-control", &calls, None))
+            .route("Ack", handler("ack", &calls, None))
             .context(context())
             .build()
             .unwrap();
@@ -203,22 +197,19 @@ mod tests {
     async fn fallback_handles_unregistered_types() {
         let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
         let router = ClientBusinessRouter::builder()
-            .route("SessionControl", handler("session-control", &calls, None))
+            .route("Ack", handler("ack", &calls, None))
             .fallback(handler("fallback", &calls, None))
             .context(context())
             .build()
             .unwrap();
 
         // 已注册类型不落入 fallback
-        router
-            .route(Message::session_control(SessionControlAction::ListSessions, None))
-            .await
-            .unwrap();
-        assert_eq!(calls.lock().unwrap().as_slice(), &["SessionControl"]);
+        router.route(Message::ack("r")).await.unwrap();
+        assert_eq!(calls.lock().unwrap().as_slice(), &["Ack"]);
 
         // 未注册类型落入 fallback
-        router.route(Message::ack("r")).await.unwrap();
-        assert_eq!(calls.lock().unwrap().as_slice(), &["SessionControl", "Ack"]);
+        router.route(Message::error("E1", "boom")).await.unwrap();
+        assert_eq!(calls.lock().unwrap().as_slice(), &["Ack", "Error"]);
     }
 
     #[test]

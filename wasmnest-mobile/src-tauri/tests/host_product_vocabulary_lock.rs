@@ -118,67 +118,34 @@ const WHITELIST: &[(&str, &[&str])] = &[
     ("src/commands/auth.rs", &["AuthCredentials", "session_token"]), // §4.1 commands/{connection,auth}.rs
     // --- connection 桶（§4.1：自研直连栈，wasmnest-ws-client-engine 替换后删） ---
     ("src/connection.rs", &["AuthRequest"]), // 桶 hub 再导出（记账形态）
-    ("src/connection/codec.rs", &["SessionControl"]),
     ("src/connection/event_ws.rs", &["MobileEvent"]),
     ("src/connection/manager.rs", &["MobileEvent", "session_token"]),
     (
         "src/connection/request.rs",
         &["AuthPayload", "AuthRequest", "AuthStage", "session_token"],
     ),
-    ("src/connection/request_response.rs", &["SessionControl"]),
     ("src/commands/connection.rs", &["session_token"]), // §4.1 commands/{connection,auth}.rs
     // --- enums 桶（§4.1：信封枚举 + hub 再导出行；#24 已删其中的 session.rs） ---
-    (
-        "src/enums.rs",
-        &[
-            "AuthPayload",
-            "AuthStage",
-            "SessionConfigSummary",
-            "SessionControl",
-            "SessionSummary",
-        ],
-    ),
+    ("src/enums.rs", &["AuthPayload", "AuthStage"]),
     (
         "src/enums/auth.rs",
         &["AuthPayload", "AuthStage", "pairing_code", "session_token"],
     ),
-    ("src/enums/control.rs", &["SessionControl"]),
-    ("src/enums/sumary.rs", &["SessionConfigSummary", "SessionSummary"]),
     // --- handler / router / model 桶（§4.1：随栈退役的路由 / 事件 / 信封面） ---
     ("src/handler/auth.rs", &["AuthStage", "MobileEvent", "session_token"]),
-    (
-        "src/handler/plugin_event.rs",
-        &["MobileEvent", "SessionSummary", "SyncSession", "TaskStatus"],
-    ),
     ("src/handler/system.rs", &["MobileEvent"]),
-    ("src/model/message/mod.rs", &["AuthPayload", "SessionControl"]),
+    ("src/model/message/mod.rs", &["AuthPayload"]),
     (
         "src/model/message/tests.rs",
-        &["AuthPayload", "AuthStage", "SessionControl", "session_token"],
+        &["AuthPayload", "AuthStage", "session_token"],
     ),
     ("src/router.rs", &["MobileEvent"]), // 桶 hub 再导出（记账形态）
     ("src/router/context.rs", &["MobileEvent", "session_token"]),
-    (
-        "src/router/event.rs",
-        &[
-            "MobileEvent",
-            "SessionConfigSummary",
-            "SessionSummary",
-            "SyncSession",
-            "session_token",
-        ],
-    ),
+    ("src/router/event.rs", &["MobileEvent", "session_token"]),
     (
         "src/router/registry.rs",
-        &[
-            "AuthPayload",
-            "AuthStage",
-            "SessionControl",
-            "pairing_code",
-            "session_token",
-        ],
+        &["AuthPayload", "AuthStage", "pairing_code", "session_token"],
     ),
-    ("src/router/router.rs", &["SessionControl"]),
     ("src/state.rs", &["AuthManager"]), // §4.1「state.rs 连接认证片段」——仅 AuthManager 注入面，其余行仍在锁面
     // --- §3 例外 / 端口投影 ---
     // 注：peer/* 无白名单行——其实测命中 `MobileEventSink` 是能力仓引擎的端口类型

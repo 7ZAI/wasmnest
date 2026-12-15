@@ -254,16 +254,8 @@ let unlistenError: UnlistenFn | null = null
 let unlistenServerClosed: UnlistenFn | null = null
 let unlistenUnexpectedDisconnect: UnlistenFn | null = null
 
-// 同步事件监听器
-let unlistenSyncSessionCreated: UnlistenFn | null = null
-let unlistenSyncSessionStatusChanged: UnlistenFn | null = null
-let unlistenSyncSessionStopped: UnlistenFn | null = null
-let unlistenSyncSessionRemoved: UnlistenFn | null = null
-let unlistenSyncConfigCreated: UnlistenFn | null = null
-let unlistenSyncConfigUpdated: UnlistenFn | null = null
-let unlistenSyncConfigRemoved: UnlistenFn | null = null
-let unlistenSyncTaskStatusChanged: UnlistenFn | null = null
-let unlistenSyncTaskQueueChanged: UnlistenFn | null = null
+// 插件原始事件监听器（宿主零解析；业务事件名由发送方应用定义）
+let unlistenPluginEvent: UnlistenFn | null = null
 
 /**
  * 同步事件回调接口
@@ -346,62 +338,70 @@ export async function initMobileEventListeners(callbacks: {
     })
   }
 
-  // 初始化同步事件监听
-  if (callbacks.onSyncSessionCreated) {
-    unlistenSyncSessionCreated = await listen<{ session: any; source_device: string }>('ws_sync_session_created', (event) => {
-      logger.debug('[MobileCommands] ws_sync_session_created:', event.payload.session.id, 'source:', event.payload.source_device)
-      callbacks.onSyncSessionCreated?.(event.payload)
-    })
-  }
-  if (callbacks.onSyncSessionStatusChanged) {
-    unlistenSyncSessionStatusChanged = await listen<{ session_id: string; old_status: string; new_status: string; session_name: string }>('ws_sync_session_status_changed', (event) => {
-      logger.debug('[MobileCommands] ws_sync_session_status_changed:', event.payload.session_id, event.payload.old_status, '->', event.payload.new_status)
-      callbacks.onSyncSessionStatusChanged?.(event.payload)
-    })
-  }
-  if (callbacks.onSyncSessionStopped) {
-    unlistenSyncSessionStopped = await listen<{ session_id: string; session_name: string }>('ws_sync_session_stopped', (event) => {
-      logger.debug('[MobileCommands] ws_sync_session_stopped:', event.payload.session_id, event.payload.session_name)
-      callbacks.onSyncSessionStopped?.(event.payload)
-    })
-  }
-  if (callbacks.onSyncSessionRemoved) {
-    unlistenSyncSessionRemoved = await listen<{ session_id: string; session_name: string }>('ws_sync_session_removed', (event) => {
-      logger.debug('[MobileCommands] ws_sync_session_removed:', event.payload.session_id, event.payload.session_name)
-      callbacks.onSyncSessionRemoved?.(event.payload)
-    })
-  }
-  if (callbacks.onSyncConfigCreated) {
-    unlistenSyncConfigCreated = await listen<{ config: any; source_device: string }>('ws_sync_config_created', (event) => {
-      logger.debug('[MobileCommands] ws_sync_config_created:', event.payload.config.id, 'source:', event.payload.source_device)
-      callbacks.onSyncConfigCreated?.(event.payload)
-    })
-  }
-  if (callbacks.onSyncConfigUpdated) {
-    unlistenSyncConfigUpdated = await listen<{ config: any; source_device: string }>('ws_sync_config_updated', (event) => {
-      logger.debug('[MobileCommands] ws_sync_config_updated:', event.payload.config.id, 'source:', event.payload.source_device)
-      callbacks.onSyncConfigUpdated?.(event.payload)
-    })
-  }
-  if (callbacks.onSyncConfigRemoved) {
-    unlistenSyncConfigRemoved = await listen<{ config_id: string; config_name: string }>('ws_sync_config_removed', (event) => {
-      logger.debug('[MobileCommands] ws_sync_config_removed:', event.payload.config_id, event.payload.config_name)
-      callbacks.onSyncConfigRemoved?.(event.payload)
-    })
-  }
-  if (callbacks.onSyncTaskStatusChanged) {
-    unlistenSyncTaskStatusChanged = await listen<{ session_id: string; task_status: string; task_reason?: string; task_questions?: Array<{ header: string; question: string; multi_select: boolean; options: Array<{ label: string; description: string }> }> }>('ws_sync_task_status_changed', (event) => {
-      logger.debug('[MobileCommands] ws_sync_task_status_changed:', event.payload.session_id, 'status:', event.payload.task_status, 'reason:', event.payload.task_reason ?? 'none')
-      callbacks.onSyncTaskStatusChanged?.(event.payload)
-    })
-  }
-
-  // 任务队列变更转发：无条件监听并转发为 window CustomEvent，供插件（任务域面板）
-  // 订阅完成广播（action='done' + task_id）更新预设任务执行状态。插件不直接依赖
-  // @tauri-apps/api，经宿主转发保持插件/宿主边界（dev-shell 可手动 dispatch 模拟）
-  unlistenSyncTaskQueueChanged = await listen<{ session_id: string; queue_count: number; action: string; task_id?: string | null; status?: string | null }>('ws_sync_task_queue_changed', (event) => {
-    logger.debug('[MobileCommands] ws_sync_task_queue_changed:', event.payload.session_id, 'action:', event.payload.action, 'task_id:', event.payload.task_id ?? 'none')
-    window.dispatchEvent(new CustomEvent('wasmnest:task_queue_changed', { detail: event.payload }))
+  // 插件原始事件 → 宿主旧前端回调（宿主 Rust 已零解析，事件名是桌面应用 wire）
+  unlistenPluginEvent = await listen<{ event: string; payload: any }>('ws_plugin_event', (event) => {
+    const name = event.payload?.event
+    const payload = event.payload?.payload
+    switch (name) {
+      case 'session:created':
+        logger.debug('[MobileCommands] session:created:', payload?.session?.id, 'source:', payload?.source_device)
+        callbacks.onSyncSessionCreated?.(payload)
+        break
+      case 'session:status-changed':
+        logger.debug(
+          '[MobileCommands] session:status-changed:',
+          payload?.session_id,
+          payload?.old_status,
+          '->',
+          payload?.new_status,
+        )
+        callbacks.onSyncSessionStatusChanged?.(payload)
+        break
+      case 'session:stopped':
+        logger.debug('[MobileCommands] session:stopped:', payload?.session_id, payload?.session_name)
+        callbacks.onSyncSessionStopped?.(payload)
+        break
+      case 'session:removed':
+        logger.debug('[MobileCommands] session:removed:', payload?.session_id, payload?.session_name)
+        callbacks.onSyncSessionRemoved?.(payload)
+        break
+      case 'config:created':
+        logger.debug('[MobileCommands] config:created:', payload?.config?.id, 'source:', payload?.source_device)
+        callbacks.onSyncConfigCreated?.(payload)
+        break
+      case 'config:updated':
+        logger.debug('[MobileCommands] config:updated:', payload?.config?.id, 'source:', payload?.source_device)
+        callbacks.onSyncConfigUpdated?.(payload)
+        break
+      case 'config:removed':
+        logger.debug('[MobileCommands] config:removed:', payload?.config_id, payload?.config_name)
+        callbacks.onSyncConfigRemoved?.(payload)
+        break
+      case 'task:status-changed':
+        logger.debug(
+          '[MobileCommands] task:status-changed:',
+          payload?.session_id,
+          'status:',
+          payload?.task_status,
+          'reason:',
+          payload?.task_reason ?? 'none',
+        )
+        callbacks.onSyncTaskStatusChanged?.(payload)
+        break
+      case 'task:queue-changed':
+        logger.debug(
+          '[MobileCommands] task:queue-changed:',
+          payload?.session_id,
+          'action:',
+          payload?.action,
+          'task_id:',
+          payload?.task_id ?? 'none',
+        )
+        window.dispatchEvent(new CustomEvent('wasmnest:task_queue_changed', { detail: payload }))
+        break
+      default:
+        break
+    }
   })
 }
 
@@ -420,16 +420,8 @@ export function cleanupMobileEventListeners() {
   unlistenError?.()
   unlistenServerClosed?.()
   unlistenUnexpectedDisconnect?.()
-  // 清理同步事件监听
-  unlistenSyncSessionCreated?.()
-  unlistenSyncSessionStatusChanged?.()
-  unlistenSyncSessionStopped?.()
-  unlistenSyncSessionRemoved?.()
-  unlistenSyncConfigCreated?.()
-  unlistenSyncConfigUpdated?.()
-  unlistenSyncConfigRemoved?.()
-  unlistenSyncTaskStatusChanged?.()
-  unlistenSyncTaskQueueChanged?.()
+  // 清理插件原始事件监听
+  unlistenPluginEvent?.()
 }
 
 // ==================== Mobile Commands Composable ====================

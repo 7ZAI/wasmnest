@@ -179,7 +179,7 @@ impl EgressStore {
                 );
                 Ok(false)
             }
-            EditOutcome::Removed(_) => Err("egress ledger: record 编辑会话返回 Removed".to_string()),
+            EditOutcome::Removed(_) => Err("egress ledger: record 编辑分支返回 Removed".to_string()),
         }
     }
 

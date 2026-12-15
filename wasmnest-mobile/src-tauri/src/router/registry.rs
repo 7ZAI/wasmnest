@@ -28,7 +28,6 @@ pub fn message_type_key(msg: &Message) -> &'static str {
         Message::ServerClosed { .. } => "ServerClosed",
         Message::Error { .. } => "Error",
         Message::Ack { .. } => "Ack",
-        Message::SessionControl { .. } => "SessionControl",
     }
 }
 
@@ -74,7 +73,7 @@ impl Default for ClientRouteRegistry {
 mod tests {
     use super::*;
     use crate::enums::auth::{AuthPayload, AuthStage};
-    use crate::enums::control::SessionControlAction;
+
     use tokio::sync::broadcast;
 
     /// 测试用处理器：记录收到消息的 message_type_key，供断言分发路径
@@ -102,7 +101,7 @@ mod tests {
         })
     }
 
-    /// 构建 5 种 Message 变体 + 期望的 message_type_key，覆盖全枚举
+    /// 构建全部 Message 变体 + 期望的 message_type_key，覆盖全枚举
     fn all_variant_messages() -> Vec<(Message, &'static str)> {
         vec![
             (
@@ -129,10 +128,6 @@ mod tests {
             (Message::server_closed("bye", false), "ServerClosed"),
             (Message::error("E1", "boom"), "Error"),
             (Message::ack("req-1"), "Ack"),
-            (
-                Message::session_control(SessionControlAction::ListSessions, None),
-                "SessionControl",
-            ),
         ]
     }
 
@@ -221,14 +216,12 @@ mod tests {
         // 注册表 + 真实 handle 调用链：验证注册的处理器能收到消息
         let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
         let mut registry = ClientRouteRegistry::new();
-        registry.route("SessionControl", handler("sc", &calls));
+        registry.route("Ack", handler("ack", &calls));
 
-        let h = registry.get("SessionControl").cloned().unwrap();
+        let h = registry.get("Ack").cloned().unwrap();
         let (tx, _rx) = broadcast::channel(16);
         let ctx = ClientRouteContext::new(tx);
-        h.handle(Message::session_control(SessionControlAction::ListSessions, None), &ctx)
-            .await
-            .expect("handle 不应失败");
-        assert_eq!(calls.lock().unwrap().as_slice(), &["SessionControl"]);
+        h.handle(Message::ack("req-1"), &ctx).await.expect("handle 不应失败");
+        assert_eq!(calls.lock().unwrap().as_slice(), &["Ack"]);
     }
 }

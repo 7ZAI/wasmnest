@@ -419,7 +419,7 @@ fn test_sdk_macro_component_loads_and_activates() {
         // 生产 manifest 权限集（activate 期 ws 属主 topic 订阅 + 认证状态探测按声明放行）
         let granted: HashSet<String> = [
             wasmnest_plugin_api_mobile::permission::PERMISSION_AUTH,
-            wasmnest_plugin_api_mobile::permission::PERMISSION_BUS,
+            wasmnest_plugin_api_mobile::permission::PERMISSION_BROADCAST,
             wasmnest_plugin_api_mobile::permission::PERMISSION_SESSION_READ,
             wasmnest_plugin_api_mobile::permission::PERMISSION_STORAGE,
             wasmnest_plugin_api_mobile::permission::PERMISSION_TERMINAL_OUTPUT,

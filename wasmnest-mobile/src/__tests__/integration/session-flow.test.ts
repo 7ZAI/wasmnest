@@ -74,7 +74,25 @@ const DEVICE: RemoteDevice = {
 
 type ConnectionModule = typeof import('@/composables/useMobileConnection')
 
+/** 旧测试事件名 → 插件原始事件名（宿主 Rust 已零解析，业务事件走 ws_plugin_event） */
+const PLUGIN_EVENT_BY_SYNC_NAME: Record<string, string> = {
+  ws_sync_session_created: 'session:created',
+  ws_sync_session_status_changed: 'session:status-changed',
+  ws_sync_session_stopped: 'session:stopped',
+  ws_sync_session_removed: 'session:removed',
+  ws_sync_config_created: 'config:created',
+  ws_sync_config_updated: 'config:updated',
+  ws_sync_config_removed: 'config:removed',
+}
+
 async function emit(name: string, payload?: unknown): Promise<void> {
+  const pluginEvent = PLUGIN_EVENT_BY_SYNC_NAME[name]
+  if (pluginEvent) {
+    for (const handler of eventHandlers['ws_plugin_event'] || []) {
+      await handler({ payload: { event: pluginEvent, payload } })
+    }
+    return
+  }
   for (const handler of eventHandlers[name] || []) {
     await handler({ payload })
   }

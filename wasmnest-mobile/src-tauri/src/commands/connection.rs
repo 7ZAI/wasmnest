@@ -178,24 +178,6 @@ pub async fn get_ws_token(app_handle: AppHandle, webview: tauri::Webview, creden
     Ok(get_global_token())
 }
 
-/// 获取常驻事件 WS 的完整 URL（`ws://{address}:{port}/ws/plugin/com.wasmnest.bedcode/session-control`）
-///
-/// 事件通道建连地址（自 `/ws/event` 迁往桌面插件端点）：目标设备未保存（未 connect）时报错。
-#[tauri::command]
-pub async fn get_ws_url() -> Result<String> {
-    let conn = get_connection_manager();
-    let target = conn
-        .get_target()
-        .await
-        .ok_or_else(|| crate::AppError::Auth("No target device".to_string()))?;
-    Ok(format!(
-        "ws://{}:{}{}",
-        target.address,
-        target.port,
-        crate::system::constants::connection::WS_PLUGIN_SESSION_CONTROL_PATH
-    ))
-}
-
 // ==================== Token 命令 ====================
 
 /// 设置全局 Token（前端启动时从 localStorage 读取并调用）

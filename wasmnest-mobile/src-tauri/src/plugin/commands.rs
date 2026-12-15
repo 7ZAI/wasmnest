@@ -79,7 +79,7 @@ pub async fn plugin_channel_token(
         tracing::warn!(
             webview = %webview.label(),
             plugin_id = %plugin_id,
-            "[API] plugin_channel_token: loader 会话凭证无效"
+            "[API] plugin_channel_token: loader 通道凭证无效"
         );
         return Err(crate::AppError::Plugin(
             "invalid frontend loader session credential".to_string(),

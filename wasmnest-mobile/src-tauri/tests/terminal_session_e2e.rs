@@ -10,7 +10,7 @@ use fixtures::build_test_component;
 use wasmnest_wasm_core::test_support::{test_engine, TEST_PLUGIN_ID};
 use wasmtime::component::Component;
 
-use wasmnest_plugin_api_mobile::permission::{PERMISSION_BUS, PERMISSION_TERMINAL_OUTPUT, PERMISSION_WS_CLIENT};
+use wasmnest_plugin_api_mobile::permission::{PERMISSION_BROADCAST, PERMISSION_TERMINAL_OUTPUT, PERMISSION_WS_CLIENT};
 
 use wasmnest_wasm_core::test_support::{build_host_ctx_with, MockPorts};
 
@@ -94,7 +94,7 @@ fn terminal_session_domain_full_loop_with_real_component() {
             TEST_PLUGIN_ID,
             &[
                 PERMISSION_WS_CLIENT.to_string(),
-                wasmnest_plugin_api_mobile::permission::PERMISSION_BUS.to_string(),
+                wasmnest_plugin_api_mobile::permission::PERMISSION_BROADCAST.to_string(),
                 wasmnest_plugin_api_mobile::permission::PERMISSION_TERMINAL_OUTPUT.to_string(),
             ],
         );
