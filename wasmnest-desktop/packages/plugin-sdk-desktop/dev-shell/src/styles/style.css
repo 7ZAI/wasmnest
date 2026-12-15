@@ -1,5 +1,5 @@
-/* source(none)：v4 默认会从 cwd 自动探测源文件并扫描 src-tauri/target 等大目录（实测直接把
-   构建挂死），content 范围只认本目录的 @config。 */
+/* source(none)：content 范围完全由 @config 的 JS 配置决定；不开自动探测，
+   否则 v4 会从 cwd 扫描 src-tauri/target 等大目录（实测直接把构建挂死）。 */
 @import "tailwindcss" source(none);
 @config "../../tailwind.config.js";
 
