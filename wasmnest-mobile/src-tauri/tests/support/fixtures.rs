@@ -36,6 +36,21 @@ fn fixture_target_dir() -> PathBuf {
 static COMPONENT_CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, Vec<u8>>>> =
     std::sync::OnceLock::new();
 
+/// 夹具构建互斥锁
+///
+/// `build_test_component` 对不同 features 编出的 core module **同名**（都落在
+/// `target/fixtures/wasm32-unknown-unknown/release/wasmnest_plugin_component_test.wasm`），
+/// 而测试用例并行跑：A 线程 build `spin-loop` 后尚未读走，B 线程 build 默认 feature
+/// 就覆写了同名文件，A 读到的成了无死循环的默认组件（CI 实证 `spin` 返回 JSON 而非
+/// trap）。锁住「build → 读产物 → 编码 → 回填缓存」整段；bedcode 共用同一 target
+/// 目录，一并入锁避免与其它夹具并发争用。命中缓存的快路径不取锁。
+static FIXTURE_BUILD_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// 夹具构建互斥锁的守卫（中毒后取回内部值继续）
+fn lock_fixture_build() -> std::sync::MutexGuard<'static, ()> {
+    FIXTURE_BUILD_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// 构建真实插件组件：SDK `wasm_entry!` 宏产物（样本 = 合并后的
 /// `com.wasmnest.bedcode`（终端域 + 任务域））
 ///
@@ -45,6 +60,12 @@ static COMPONENT_CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::H
 pub fn build_terminal_session_component() -> Vec<u8> {
     let cache = COMPONENT_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
     const KEY: &str = "bedcode";
+    if let Some(bytes) = cache.lock().unwrap().get(KEY) {
+        return bytes.clone();
+    }
+
+    let _guard = lock_fixture_build();
+    // 取锁后重新确认一次缓存：等锁期间可能已有别的线程编好了同一产物
     if let Some(bytes) = cache.lock().unwrap().get(KEY) {
         return bytes.clone();
     }
@@ -106,6 +127,12 @@ pub fn build_test_component(features: &[&str]) -> Vec<u8> {
     } else {
         features.join("+")
     };
+    if let Some(bytes) = cache.lock().unwrap().get(&key) {
+        return bytes.clone();
+    }
+
+    let _guard = lock_fixture_build();
+    // 取锁后重新确认一次缓存：等锁期间可能已有别的线程编好了同一 features
     if let Some(bytes) = cache.lock().unwrap().get(&key) {
         return bytes.clone();
     }
