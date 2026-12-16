@@ -12,7 +12,10 @@
 use std::sync::Arc;
 
 use wasmnest_desktop_lib::wasm_core::runtime::LoadedWasmPlugin;
-use wasmnest_desktop_lib::wasm_core::test_support::{hold_registry_desk, setup_wasm_runtime};
+mod support;
+use support::setup_wasm_runtime;
+
+use wasmnest_desktop_lib::wasm_core::test_support::hold_registry_desk;
 
 /// 执行命令并解析 JSON（探针统一收口）
 fn run_command(plugin: &mut LoadedWasmPlugin, name: &str, args: &str) -> serde_json::Value {

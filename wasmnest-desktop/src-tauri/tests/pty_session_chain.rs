@@ -28,7 +28,7 @@ use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message as WsMsg;
 use tokio_tungstenite::WebSocketStream;
 use wasmnest_desktop_lib::db::Database;
-use wasmnest_desktop_lib::server::composition::start_http_server;
+use wasmnest_desktop_lib::server::composition::{start_http_server, start_websocket_server};
 use wasmnest_desktop_lib::system::app_context::AppContext;
 use wasmnest_desktop_lib::system::app_context::AppContextBuilder;
 use wasmnest_desktop_lib::system::info::SystemInfo;
@@ -80,12 +80,22 @@ fn pick_free_port() -> u16 {
     listener.local_addr().expect("read probed port failed").port()
 }
 
-/// 启动测试服务器：真实 `start_http_server` + 默认网络配置（端口显式传入）
-async fn spawn_test_server(port: u16) -> std::io::Result<(ServerHandle, tokio::task::JoinHandle<std::io::Result<()>>)> {
+/// 启动测试服务器：HTTP / WS 两个独立面各起一个实例（端口显式传入）
+async fn spawn_test_server(
+    http_port: u16,
+    ws_port: u16,
+) -> std::io::Result<(
+    ServerHandle,
+    tokio::task::JoinHandle<std::io::Result<()>>,
+    ServerHandle,
+    tokio::task::JoinHandle<std::io::Result<()>>,
+)> {
     let config = AppConfig::default().network;
-    let (handle, server) = start_http_server(port, &config).await?;
-    let server_task = tokio::spawn(server);
-    Ok((handle, server_task))
+    let (http_handle, http_server) = start_http_server(http_port, &config).await?;
+    let http_task = tokio::spawn(http_server);
+    let (ws_handle, ws_server) = start_websocket_server(ws_port, &config).await?;
+    let ws_task = tokio::spawn(ws_server);
+    Ok((http_handle, http_task, ws_handle, ws_task))
 }
 
 /// 组装真实服务 AppContext（app_handle=None 无头模式），每个测试进程只 init 一次
@@ -349,14 +359,17 @@ async fn pty_session_chain_flow() {
     // 都会调用 AppContext::global()（未初始化即 panic）
     init_test_app_context().await;
 
-    let port = pick_free_port();
-    let (handle, server_task) = spawn_test_server(port).await.expect("test server must start");
+    let http_port = pick_free_port();
+    let ws_port = pick_free_port();
+    let (http_handle, http_task, ws_handle, ws_task) = spawn_test_server(http_port, ws_port)
+        .await
+        .expect("test server must start");
 
     // ==================== 场景 1：插件端点背书的全链路：配对 → 会话创建 ====================
 
     // HTTP 配对（插件端点）拿 JWT，连 session-control 端点首消息 JWT 认证
-    let token = http_pair_and_get_token(port, "pty-001").await;
-    let (mut control_sink, mut control_stream, _addr_a) = connect_ws(port, SESSION_CONTROL_PATH).await;
+    let token = http_pair_and_get_token(http_port, "pty-001").await;
+    let (mut control_sink, mut control_stream, _addr_a) = connect_ws(ws_port, SESSION_CONTROL_PATH).await;
     authenticate_endpoint(&mut control_sink, &mut control_stream, &token).await;
 
     // 1a. 播种插件私有库配置（互调 config-upsert；无头集成测试无前端命令通道，
@@ -415,7 +428,7 @@ async fn pty_session_chain_flow() {
 
     // 移动端直连 `/ws/plugin/.../terminal`：JWT 认证 → subscribe → 写输入 →
     // 收二进制输出帧（插件经 host-pty.ring-fetch 按每连接游标拉取）
-    let (mut term_sink, mut term_stream, _addr_t) = connect_ws(port, TERMINAL_PATH).await;
+    let (mut term_sink, mut term_stream, _addr_t) = connect_ws(ws_port, TERMINAL_PATH).await;
     authenticate_endpoint(&mut term_sink, &mut term_stream, &token).await;
 
     // 2a. subscribe → subscribed 回包（插件协议：sessionId + mode 缺省 live）
@@ -448,7 +461,7 @@ async fn pty_session_chain_flow() {
     // 2c. HTTP 一次性历史：GET /api/sessions/{id}/history → 插件 session-history
     // 互调 api（宿主不再持有会话输出环直读映射，spec §2.4 / §4.3）
     let client = reqwest::Client::new();
-    let base = format!("http://127.0.0.1:{port}");
+    let base = format!("http://127.0.0.1:{http_port}");
     let hist_resp: serde_json::Value = client
         .get(format!("{base}/api/sessions/{session_id}/history"))
         .header("Authorization", format!("Bearer {token}"))
@@ -536,8 +549,8 @@ async fn pty_session_chain_flow() {
     // 提供任何旧协议业务入口：请求得到通用 404，不提供 alias 或 fallback
     // （spec §2.1 / §8.2 结构锁：旧路由串只允许出现在迁移说明/测试反例）。
     for legacy in [
-        format!("ws://127.0.0.1:{port}/ws/event"),
-        format!("ws://127.0.0.1:{port}/ws/terminal/session/{session_id}"),
+        format!("ws://127.0.0.1:{ws_port}/ws/event"),
+        format!("ws://127.0.0.1:{ws_port}/ws/terminal/session/{session_id}"),
     ] {
         let err = tokio_tungstenite::connect_async(&legacy).await;
         assert!(
@@ -546,7 +559,7 @@ async fn pty_session_chain_flow() {
         );
     }
     // 未注册插件端点路径同样 404（同口径）
-    let unregistered = format!("ws://127.0.0.1:{port}/ws/plugin/{SESSION_PLUGIN_ID}/no-such-endpoint");
+    let unregistered = format!("ws://127.0.0.1:{ws_port}/ws/plugin/{SESSION_PLUGIN_ID}/no-such-endpoint");
     let err = tokio_tungstenite::connect_async(&unregistered).await;
     assert!(err.is_err(), "未注册端点必须拒绝（404 无升级），不得静默放行: {err:?}");
 
@@ -559,13 +572,20 @@ async fn pty_session_chain_flow() {
     }
     tokio::time::sleep(Duration::from_millis(200)).await;
 
-    tokio::time::timeout(Duration::from_secs(10), handle.stop(true))
+    tokio::time::timeout(Duration::from_secs(10), http_handle.stop(true))
         .await
-        .expect("graceful stop must complete within timeout");
-    server_task
+        .expect("graceful http stop must complete within timeout");
+    tokio::time::timeout(Duration::from_secs(10), ws_handle.stop(true))
         .await
-        .expect("server task must not panic")
-        .expect("server must exit Ok after graceful stop");
+        .expect("graceful ws stop must complete within timeout");
+    http_task
+        .await
+        .expect("http server task must not panic")
+        .expect("http server must exit Ok after graceful stop");
+    ws_task
+        .await
+        .expect("ws server task must not panic")
+        .expect("ws server must exit Ok after graceful stop");
 
     // 清理临时用户插件目录（随包产物目录 resources/plugins/desktop 不得触碰）
     let user_plugins_dir = std::env::temp_dir().join(format!("wasmnest-itest-userplugins-{}", std::process::id()));

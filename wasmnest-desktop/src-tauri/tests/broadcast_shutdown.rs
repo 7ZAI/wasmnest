@@ -27,7 +27,7 @@ use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message as WsMsg;
 use tokio_tungstenite::WebSocketStream;
 use wasmnest_desktop_lib::db::Database;
-use wasmnest_desktop_lib::server::composition::start_http_server;
+use wasmnest_desktop_lib::server::composition::{start_http_server, start_websocket_server};
 use wasmnest_desktop_lib::system::app_context::AppContextBuilder;
 use wasmnest_desktop_lib::system::info::SystemInfo;
 use wasmnest_desktop_lib::wasm_core::PluginHost;
@@ -93,12 +93,22 @@ fn pick_free_port() -> u16 {
     listener.local_addr().expect("read probed port failed").port()
 }
 
-/// 启动测试服务器：真实 `start_http_server` + 默认网络配置（端口显式传入）
-async fn spawn_test_server(port: u16) -> std::io::Result<(ServerHandle, tokio::task::JoinHandle<std::io::Result<()>>)> {
+/// 启动测试服务器：HTTP / WS 两个独立面各起一个实例（端口显式传入）
+async fn spawn_test_server(
+    http_port: u16,
+    ws_port: u16,
+) -> std::io::Result<(
+    ServerHandle,
+    tokio::task::JoinHandle<std::io::Result<()>>,
+    ServerHandle,
+    tokio::task::JoinHandle<std::io::Result<()>>,
+)> {
     let config = AppConfig::default().network;
-    let (handle, server) = start_http_server(port, &config).await?;
-    let server_task = tokio::spawn(server);
-    Ok((handle, server_task))
+    let (http_handle, http_server) = start_http_server(http_port, &config).await?;
+    let http_task = tokio::spawn(http_server);
+    let (ws_handle, ws_server) = start_websocket_server(ws_port, &config).await?;
+    let ws_task = tokio::spawn(ws_server);
+    Ok((http_handle, http_task, ws_handle, ws_task))
 }
 
 /// 组装真实服务 AppContext（app_handle=None 无头模式），每个测试进程只 init 一次
@@ -301,17 +311,20 @@ async fn connection_cleanup_and_shutdown_flow() {
         tracing::debug!("setup phase logged {setup_error_baseline} error(s) (baseline excluded)");
     }
 
-    let port = pick_free_port();
-    let (handle, server_task) = spawn_test_server(port).await.expect("test server must start");
+    let http_port = pick_free_port();
+    let ws_port = pick_free_port();
+    let (http_handle, http_task, ws_handle, ws_task) = spawn_test_server(http_port, ws_port)
+        .await
+        .expect("test server must start");
 
     // ==================== 场景 1：两客户端接入插件端点并认证 ====================
-    let token_a = http_pair_and_get_token(port, "itest-device-a-04", "ITest A-04", "fp-itest-a-04").await;
-    let (mut sink_a, mut stream_a, addr_a) = connect_ws(port, SESSION_CONTROL_PATH).await;
+    let token_a = http_pair_and_get_token(http_port, "itest-device-a-04", "ITest A-04", "fp-itest-a-04").await;
+    let (mut sink_a, mut stream_a, addr_a) = connect_ws(ws_port, SESSION_CONTROL_PATH).await;
     let client_id_a = addr_a.to_string();
     authenticate_endpoint(&mut sink_a, &mut stream_a, &token_a).await;
 
-    let token_b = http_pair_and_get_token(port, "itest-device-b-04", "ITest B-04", "fp-itest-b-04").await;
-    let (mut sink_b, mut stream_b, addr_b) = connect_ws(port, SESSION_CONTROL_PATH).await;
+    let token_b = http_pair_and_get_token(http_port, "itest-device-b-04", "ITest B-04", "fp-itest-b-04").await;
+    let (mut sink_b, mut stream_b, addr_b) = connect_ws(ws_port, SESSION_CONTROL_PATH).await;
     let client_id_b = addr_b.to_string();
     authenticate_endpoint(&mut sink_b, &mut stream_b, &token_b).await;
 
@@ -389,32 +402,41 @@ async fn connection_cleanup_and_shutdown_flow() {
     drop(stream_a);
     tokio::time::sleep(Duration::from_millis(200)).await;
 
-    tokio::time::timeout(Duration::from_secs(10), handle.stop(true))
+    tokio::time::timeout(Duration::from_secs(10), http_handle.stop(true))
         .await
-        .expect("graceful stop must complete within timeout");
-    server_task
+        .expect("graceful http stop must complete within timeout");
+    tokio::time::timeout(Duration::from_secs(10), ws_handle.stop(true))
         .await
-        .expect("server task must not panic")
-        .expect("server must exit Ok after graceful stop");
+        .expect("graceful ws stop must complete within timeout");
+    http_task
+        .await
+        .expect("http server task must not panic")
+        .expect("http server must exit Ok after graceful stop");
+    ws_task
+        .await
+        .expect("ws server task must not panic")
+        .expect("ws server must exit Ok after graceful stop");
 
     // 3a. 新连接被拒：connect 最终失败且错误为 ConnectionRefused。
     // Windows TCP 栈对刚关闭的监听端口需要约 2s 才返回 RST（SYN 重传行为），
     // 故超时放宽到 10s——断言核心是连接最终被拒而非无限挂起
-    let refused = tokio::time::timeout(Duration::from_secs(10), TcpStream::connect(("127.0.0.1", port))).await;
-    match refused {
-        Ok(Err(e)) => assert_eq!(
-            e.kind(),
-            std::io::ErrorKind::ConnectionRefused,
-            "new connection must be refused after server stop, got: {e}"
-        ),
-        Ok(Ok(_)) => panic!("new connection must be rejected after server stop"),
-        Err(_) => panic!("connect to stopped server must be refused, not hang forever"),
-    }
+    for port in [http_port, ws_port] {
+        let refused = tokio::time::timeout(Duration::from_secs(10), TcpStream::connect(("127.0.0.1", port))).await;
+        match refused {
+            Ok(Err(e)) => assert_eq!(
+                e.kind(),
+                std::io::ErrorKind::ConnectionRefused,
+                "new connection to stopped server port {port} must be refused, got: {e}"
+            ),
+            Ok(Ok(_)) => panic!("new connection to stopped server port {port} must be rejected"),
+            Err(_) => panic!("connect to stopped server port {port} must be refused, not hang forever"),
+        }
 
-    // 3b. 端口释放：同端口可重新绑定（OS 不再占用）
-    let listener = std::net::TcpListener::bind(("127.0.0.1", port))
-        .expect("port must be released and rebindable after server stop");
-    drop(listener);
+        // 3b. 端口释放：同端口可重新绑定（OS 不再占用）
+        let listener = std::net::TcpListener::bind(("127.0.0.1", port))
+            .expect("port must be released and rebindable after server stop");
+        drop(listener);
+    }
 
     // ==================== 场景 4：停机无孤儿客户端残留 + 无 error 级日志 ====================
 

@@ -16,6 +16,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 
 use serde_json::json;
+use wasmnest_desktop_lib::wasm_core::host_api::auth_center as auth_center_registry;
 use wasmnest_desktop_lib::wasm_core::manager::host::PluginHost;
 use wasmnest_desktop_lib::wasm_core::manifest::PluginState;
 
@@ -51,6 +52,12 @@ fn sqlite_parts(
 /// 读到的值来自系统组件实例私有 KV 而非宿主 SQLite（证明转发到达组件实例）
 #[tokio::test(flavor = "multi_thread")]
 async fn test_system_component_capability_routing_end_to_end() {
+    // L2 服务型 auth-center 随 setup_host 自动激活并写进程级认证中心注册表；
+    // 本二进制所有会触发它的用例统一持注册表闸门串行，防并发清台/抢先登记。
+    let _permit = auth_center_registry::registry_gate()
+        .acquire()
+        .await
+        .expect("registry test gate");
     let tmp_dir = tempfile::TempDir::new().unwrap();
     let host = setup_host().await;
     let sys_id = setup_system_component(host.as_ref(), &tmp_dir).await;
@@ -485,6 +492,10 @@ fn test_auth_center_deny_kinds_are_distinguishable() {
 /// 依赖缺失：应用插件声明未知能力名 → 激活失败，错误信息指明能力名
 #[tokio::test(flavor = "multi_thread")]
 async fn test_activation_fails_with_missing_dependency_named() {
+    let _permit = auth_center_registry::registry_gate()
+        .acquire()
+        .await
+        .expect("registry test gate");
     let tmp_dir = tempfile::TempDir::new().unwrap();
     let host = setup_host().await;
     let app_id = setup_wasm_plugin(host.as_ref(), &tmp_dir).await;
@@ -532,6 +543,10 @@ async fn test_activation_fails_with_missing_dependency_named() {
 /// Err 返回（应用插件实例不中毒、可继续调用），能力回落宿主原语
 #[tokio::test(flavor = "multi_thread")]
 async fn test_system_component_trap_isolated_and_reverts_to_host() {
+    let _permit = auth_center_registry::registry_gate()
+        .acquire()
+        .await
+        .expect("registry test gate");
     let tmp_dir = tempfile::TempDir::new().unwrap();
     let host = setup_host().await;
     let sys_id = setup_system_component(host.as_ref(), &tmp_dir).await;
@@ -585,6 +600,10 @@ async fn test_system_component_trap_isolated_and_reverts_to_host() {
 /// 注：**不**涉及「只停不删」——按 kind 拒绝卸载的守卫尚未实现（本用例只覆盖停用路径）
 #[tokio::test(flavor = "multi_thread")]
 async fn test_deactivate_system_component_reverts_capability() {
+    let _permit = auth_center_registry::registry_gate()
+        .acquire()
+        .await
+        .expect("registry test gate");
     let tmp_dir = tempfile::TempDir::new().unwrap();
     let host = setup_host().await;
     let sys_id = setup_system_component(host.as_ref(), &tmp_dir).await;

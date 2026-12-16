@@ -30,7 +30,7 @@ use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message as WsMsg;
 use tokio_tungstenite::WebSocketStream;
 use wasmnest_desktop_lib::db::Database;
-use wasmnest_desktop_lib::server::composition::start_http_server;
+use wasmnest_desktop_lib::server::composition::{start_http_server, start_websocket_server};
 use wasmnest_desktop_lib::system::app_context::AppContextBuilder;
 use wasmnest_desktop_lib::system::info::SystemInfo;
 use wasmnest_desktop_lib::wasm_core::PluginHost;
@@ -81,12 +81,22 @@ fn pick_free_port() -> u16 {
     listener.local_addr().expect("read probed port failed").port()
 }
 
-/// 启动测试服务器：真实 `start_http_server` + 默认网络配置（端口显式传入）
-async fn spawn_test_server(port: u16) -> std::io::Result<(ServerHandle, tokio::task::JoinHandle<std::io::Result<()>>)> {
+/// 启动测试服务器：HTTP / WS 两个独立面各起一个实例（端口显式传入）
+async fn spawn_test_server(
+    http_port: u16,
+    ws_port: u16,
+) -> std::io::Result<(
+    ServerHandle,
+    tokio::task::JoinHandle<std::io::Result<()>>,
+    ServerHandle,
+    tokio::task::JoinHandle<std::io::Result<()>>,
+)> {
     let config = AppConfig::default().network;
-    let (handle, server) = start_http_server(port, &config).await?;
-    let server_task = tokio::spawn(server);
-    Ok((handle, server_task))
+    let (http_handle, http_server) = start_http_server(http_port, &config).await?;
+    let http_task = tokio::spawn(http_server);
+    let (ws_handle, ws_server) = start_websocket_server(ws_port, &config).await?;
+    let ws_task = tokio::spawn(ws_server);
+    Ok((http_handle, http_task, ws_handle, ws_task))
 }
 
 /// 组装真实服务 AppContext（app_handle=None 无头模式），每个测试进程只 init 一次
@@ -271,13 +281,16 @@ async fn http_pair_and_get_token(port: u16, device_id: &str, device_name: &str, 
 async fn ws_auth_gate_rules() {
     init_test_app_context().await;
 
-    let port = pick_free_port();
-    let (handle, server_task) = spawn_test_server(port).await.expect("test server must start");
+    let http_port = pick_free_port();
+    let ws_port = pick_free_port();
+    let (http_handle, http_task, ws_handle, ws_task) = spawn_test_server(http_port, ws_port)
+        .await
+        .expect("test server must start");
 
     // ==================== 场景 1：未认证业务帧被丢弃 + 10s 认证超时闭合 ====================
     // 插件端点 `auth:"jwt"`：未认证期业务帧丢弃 + warn（不缓存，spec §4.3），
     // 连接静默挂到认证超时 → 服务端 close 4001
-    let (mut sink1, mut stream1, _addr1) = connect_ws(port, SESSION_CONTROL_PATH).await;
+    let (mut sink1, mut stream1, _addr1) = connect_ws(ws_port, SESSION_CONTROL_PATH).await;
 
     sink1
         .send(WsMsg::Text(r#"{"type":"list_sessions"}"#.into()))
@@ -301,7 +314,7 @@ async fn ws_auth_gate_rules() {
     drop(stream1);
 
     // ==================== 场景 2：无效 JWT token → close 4001 ====================
-    let (mut sink2, mut stream2, _addr2) = connect_ws(port, SESSION_CONTROL_PATH).await;
+    let (mut sink2, mut stream2, _addr2) = connect_ws(ws_port, SESSION_CONTROL_PATH).await;
 
     sink2
         .send(WsMsg::Text(r#"{"type":"auth","token":"garbage-token"}"#.into()))
@@ -318,8 +331,8 @@ async fn ws_auth_gate_rules() {
     drop(stream2);
 
     // ==================== 场景 3：HTTP 配对拿 token → JWT 认证 → 业务帧放行 ====================
-    let token = http_pair_and_get_token(port, "itest-device-rules-3", "ITest R3", "fp-auth-rules-3").await;
-    let (mut sink3, mut stream3, _addr3) = connect_ws(port, SESSION_CONTROL_PATH).await;
+    let token = http_pair_and_get_token(http_port, "itest-device-rules-3", "ITest R3", "fp-auth-rules-3").await;
+    let (mut sink3, mut stream3, _addr3) = connect_ws(ws_port, SESSION_CONTROL_PATH).await;
 
     // 3a. 首消息 JWT 认证（插件端点固定形状 {"type":"auth","token":...}）
     sink3
@@ -345,7 +358,7 @@ async fn ws_auth_gate_rules() {
     drop(stream3);
 
     // ==================== 场景 4：10s 认证超时（无任何首消息）→ 服务端主动关闭 ====================
-    let (mut sink4, mut stream4, _addr4) = connect_ws(port, SESSION_CONTROL_PATH).await;
+    let (mut sink4, mut stream4, _addr4) = connect_ws(ws_port, SESSION_CONTROL_PATH).await;
 
     let started = Instant::now();
     let closed = wait_for_close(&mut stream4, Duration::from_secs(14)).await;
@@ -363,13 +376,20 @@ async fn ws_auth_gate_rules() {
     drop(stream4);
 
     // ==================== 收尾：停机释放 ====================
-    tokio::time::timeout(Duration::from_secs(10), handle.stop(true))
+    tokio::time::timeout(Duration::from_secs(10), http_handle.stop(true))
         .await
-        .expect("graceful stop must complete within timeout");
-    server_task
+        .expect("graceful http stop must complete within timeout");
+    tokio::time::timeout(Duration::from_secs(10), ws_handle.stop(true))
         .await
-        .expect("server task must not panic")
-        .expect("server must exit Ok after graceful stop");
+        .expect("graceful ws stop must complete within timeout");
+    http_task
+        .await
+        .expect("http server task must not panic")
+        .expect("http server must exit Ok after graceful stop");
+    ws_task
+        .await
+        .expect("ws server task must not panic")
+        .expect("ws server must exit Ok after graceful stop");
 
     // 清理临时插件目录与私有库根
     let plugins_dir = std::env::temp_dir().join(format!("wasmnest-itest-plugins-{}", std::process::id()));

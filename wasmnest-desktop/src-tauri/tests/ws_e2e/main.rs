@@ -2,8 +2,9 @@
 //!
 //! **wasm-core 纯净性收口票 05c（2026-10-06）迁入宿主侧**：原
 //! `manager/runtime/tests/ws_e2e.rs`。脚手架经 `wasmnest_wasm_core::test_support`；
-//! HTTP 服务器起生产 `wasmnest_desktop_lib::server::composition::start_http_server`
-//! （wasm-core 内 `cfg(test)` 的 `host_harness` 是同一薄壳，lib 侧用生产入口）。
+//! 入站服务器分 HTTP 面（`start_http_server`，`network.port`）与 WS 面
+//! （`start_websocket_server`，`network.ws_port`）两个独立端口/实例；纯 WS 用例
+//! 只起 WS 面，需要 HTTP 配对的用例才同时起两面（lib 侧用生产入口）。
 
 use std::collections::HashMap;
 use std::sync::Arc;

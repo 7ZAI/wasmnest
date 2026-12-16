@@ -11,6 +11,10 @@
 //! 只扫接收构件 + 接收快照桥接（2026-10-14 模块化后 `src/peer/` 下原
 //! `peer_net.rs` 拆为 net / ports / seam，扫描面按内容并集保持）。
 //!
+//! A 刀（移动端 peer/mdns 脱绑到能力 lib `common-host`）之后，宿主 `src/peer/`
+//! 下纯委托的 `receive.rs` / `remote.rs` 整文件删除，扫描面随之收窄为现存的
+//! net / ports / seam / transfer，退役针脚不放松。
+//!
 //! 两条 fail-visible 保险：
 //! - 本锁（结构面）：源码里不得再出现接收编排构件的定义或调用；
 //! - topic 桥接锁：已退役的快照 topic 不得再被映射进插件总线（残留映射会把
@@ -49,11 +53,10 @@ fn retired_mobile_receive_orchestration_is_not_reintroduced() {
     let mut violations: Vec<String> = Vec::new();
 
     for rel in [
-        "src/peer/receive.rs",
-        "src/peer/remote.rs",
         "src/peer/net.rs",
         "src/peer/ports.rs",
         "src/peer/seam.rs",
+        "src/peer/transfer.rs",
     ] {
         let path = mobile_src_root().join(rel);
         let content = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("读取 {rel} 失败：{e}"));
@@ -110,7 +113,7 @@ fn retired_receive_snapshot_event_is_no_longer_bridged_to_plugin_bus() {
         "src/peer/net.rs",
         "src/peer/ports.rs",
         "src/peer/seam.rs",
-        "src/peer/receive.rs",
+        "src/peer/transfer.rs",
     ] {
         let path = mobile_src_root().join(rel);
         let content = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("读取 {rel} 失败：{e}"));

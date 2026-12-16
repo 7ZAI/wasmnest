@@ -12,8 +12,9 @@
 //! 控制路径（客户端真源在插件，宿主侧第二份 = 双真源）。
 //!
 //! 结构锁迁移：原 `src/session/http.rs` 的三个全 src 结构锁（旧 WS 信封命令名
-//! 零残留 / WS 帧级加密零残留 / 控制面迁移文件无信封引用）随文件删除迁入本
-//! 文件，覆盖不缩水。
+//! 零残留 / 旧事件通道帧级加密符号零残留 / 控制面迁移文件无信封引用）随文件
+//! 删除迁入本文件，覆盖不缩水。链路加密于 747d2ab1 以能力 crate
+//! `wasmnest_server_link_crypto` 合法回归（`ClientWsCrypto` 不再是退役符号）。
 //!
 //! 保留面（反向断言钉住）：host-http `jwtAuth` 代注裁决、
 //! 插件 session 域五命令 + manifest `network:http`、前端 `sessionCommands.ts`。
@@ -102,8 +103,12 @@ const RETIRED_ENVELOPE_COMMAND_NAMES: [&str; 8] = [
     "ws_send_and_wait",
 ];
 
-/// WS 帧级链路加密退役符号（票 06；原锁存于 `session/http.rs`，随迁本文件）
-const RETIRED_WS_CRYPTO: [&str; 8] = [
+/// 旧事件通道帧级链路加密退役符号（票 06；原锁存于 `session/http.rs`，随迁本文件）
+///
+/// `ClientWsCrypto` 已随 747d2ab1 链路加密回归（能力 crate
+/// `wasmnest_server_link_crypto`）合法复用于 WS 帧加解密，不再列为退役符号；
+/// 其余旧宿主事件通道加密针脚继续零残留。
+const RETIRED_WS_CRYPTO: [&str; 7] = [
     "install_link_crypto",
     "install_event_crypto",
     "extract_crypto_echo",
@@ -111,7 +116,6 @@ const RETIRED_WS_CRYPTO: [&str; 8] = [
     "LINK_CRYPTO_CHANNEL_EVENT",
     "is_event_encryption_active",
     "encrypt_ws_event",
-    "ClientWsCrypto",
 ];
 
 /// 会话控制新面必须仍在（迁移正确性 + fail-visible 的前提）。
@@ -296,15 +300,15 @@ fn retired_envelope_command_names_have_no_production_hits() {
 }
 
 #[test]
-fn ws_link_crypto_has_no_production_residue() {
-    // WS 帧级链路加密退役后（票 06），生产 src/ 下不得回接任何加密符号/通道名。
+fn ws_event_link_crypto_retired_symbols_have_no_production_residue() {
+    // 旧事件通道帧级链路加密退役后（票 06），生产 src/ 下不得回接旧宿主加密针脚。
     let files = collect_rs_files();
     let checked = files.len();
     let violations = scan_files(&files, &RETIRED_WS_CRYPTO);
     assert!(checked > 50, "结构锁扫描范围异常：仅扫到 {checked} 个 .rs 文件");
     assert!(
         violations.is_empty(),
-        "WS 帧级加密已退役，出现回接：\n{}",
+        "旧事件通道 WS 帧级加密已退役，出现回接：\n{}",
         violations.join("\n")
     );
 }

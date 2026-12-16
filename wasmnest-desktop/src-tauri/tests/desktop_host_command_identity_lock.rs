@@ -47,7 +47,7 @@ const HOST_GATED: [(&str, &str, &str); 9] = [
     // 宿主 UI 职权：退出 / 更新安装 / 日志级别与容量（应用前端可裸 invoke 时
     // 任意应用能退宿主、触发安装、写盘 DoS）
     ("confirm_window_close", "src/commands.rs", "begin_graceful_shutdown"),
-    ("install_update", "src/commands.rs", "updater()"),
+    ("install_update", "src/commands.rs", "build_updater(&app_handle"),
     ("save_log_settings", "src/commands.rs", "config.save"),
     ("set_log_level", "src/commands.rs", "file_level_reload"),
 ];
