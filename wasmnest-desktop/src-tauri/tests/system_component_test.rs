@@ -687,9 +687,7 @@ async fn test_boot_activates_system_components_before_app_plugins() {
             abi: wasmnest_wasm_core::runtime::AbiPolicy {
                 form: Some(wasmnest_desktop_lib::wasm_core::runtime::FORM_COMPONENT),
             },
-            host_facts: std::sync::Arc::new(
-                wasmnest_desktop_lib::plugin::host_facts::DesktopHostFacts,
-            ),
+            host_facts: std::sync::Arc::new(wasmnest_desktop_lib::plugin::host_facts::DesktopHostFacts),
             platform_picker: None,
             service_registry: None,
         },
@@ -815,9 +813,7 @@ async fn setup_three_layer_host(tmp_dir: &tempfile::TempDir, l2_manifest_extra: 
             abi: wasmnest_wasm_core::runtime::AbiPolicy {
                 form: Some(wasmnest_desktop_lib::wasm_core::runtime::FORM_COMPONENT),
             },
-            host_facts: std::sync::Arc::new(
-                wasmnest_desktop_lib::plugin::host_facts::DesktopHostFacts,
-            ),
+            host_facts: std::sync::Arc::new(wasmnest_desktop_lib::plugin::host_facts::DesktopHostFacts),
             platform_picker: None,
             service_registry: None,
         },

@@ -71,6 +71,15 @@ jobs:
       - name: 安装平台仓依赖（pnpm 一律 frozen-lockfile）
         run: pnpm install --frozen-lockfile
 
+      # package-sdks 在两端 SDK 目录直接构建 / 单测（tsup / vitest 依赖各自目录安装）。
+      - name: 安装桌面端依赖（SDK 构建依赖）
+        working-directory: wasmnest-desktop
+        run: pnpm install --frozen-lockfile
+
+      - name: 安装移动 SDK 依赖（独立 workspace）
+        working-directory: wasmnest-mobile/packages/plugin-sdk-mobile
+        run: pnpm install --frozen-lockfile
+
       - name: 构建 + 单测 + 打包 + 发布内容断言（双端）
         # --target all：双端一起打，避免「只发桌面」的历史缺口（移动 Rust crate 曾因此长期
         #   没有发布物，apps 只能 path 依赖平台工作树）。

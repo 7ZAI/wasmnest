@@ -174,7 +174,7 @@ sysinfo = "0.33"
 #   tauri-compat → From<tauri::Error> for AppError
 #   mdns         → MdnsPort / MdnsTypeSubscription / ServerPorts.mdns
 #   system-info  → SystemInfo::collect() / local_ipv4_addresses()
-# wasmnest-base = { version = "0.1.1", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1", features = ["tauri-compat", "mdns", "system-info"] }
+# wasmnest-base = { version = "0.3.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.3.0", features = ["tauri-compat", "mdns", "system-info"] }
 wasmnest-base = { path = "../../../wasmnest-lib/wasmnest-base", features = ["tauri-compat", "mdns", "system-info"] }
 
 # 插件宿主机制内核（能力仓 `../wasmnest-lib`，双端共享锚点）：插件实例状态
@@ -182,43 +182,45 @@ wasmnest-base = { path = "../../../wasmnest-lib/wasmnest-base", features = ["tau
 # 它必须独立于宿主 bin crate —— 否则能力 crate 无法命名 `WasmPluginState`
 # （`add_to_linker::<S,D>` 是单态）⇒ 与宿主构成 Cargo 环。
 # StoreLimits / PluginMetrics / WasmPluginState 由 wasm_core 迁入，宿主留转发。
-# wasmnest-host-kit = { version = "0.1.1", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1" }
+# wasmnest-host-kit = { version = "0.3.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.3.0" }
 wasmnest-host-kit = { path = "../../../wasmnest-lib/wasmnest-host-kit" }
 
 # 插件机制整核：wasm_core 整目录 + 引擎面（db/pty/enums/system 部分）+ 宿主胶水。
 # lib.rs 经 `pub use wasmnest_wasm_core as wasm_core` 垫片保持既有
 # `crate::wasm_core::*` 路径零改动；整核本体与能力域同落能力仓，经 git tag 消费。
-# wasmnest-wasm-core = { version = "0.1.2", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1" }
+# wasmnest-wasm-core = { version = "0.3.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.3.0" }
 wasmnest-wasm-core = { path = "../../../wasmnest-lib/wasmnest-wasm-core" }
 
 # 应用更新判定的共享纯逻辑（自 wasm-core `app_update.rs` 下沉；零内部依赖，错误类型
-# 归该 crate，宿主在边界映射回本端信封）。发布形态的 git tag 行随下一次 lib tag 补上。
+# 归该 crate，宿主在边界映射回本端信封）。
+# wasmnest-app-update = { version = "0.3.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.3.0" }
 wasmnest-app-update = { path = "../../../wasmnest-lib/wasmnest-app-update" }
 
 # 主库 / 插件私有库的唯一 SQLite 实现（能力仓 T04 / wasmnest-lib#24）：
 # 连接加固 + schema.sql 单一真源 + 幂等迁移。桌面宿主在组合根直接开库
 # （`bootstrap/run.rs`），不再经 wasm-core 的 `db` 垫片间接取实现。
+# wasmnest-host-sqlite = { version = "0.3.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.3.0" }
 wasmnest-host-sqlite = { path = "../../../wasmnest-lib/wasmnest-host-sqlite" }
 
 # 插件安装包读取/展开唯一共享实现（T14）：zip 格式安全（路径穿越 / 符号链接 /
 # 条目与体积上限 / 损坏包）只在能力仓一份，桌面宿主不再自持解压逻辑
-# wasmnest-plugin-archive = { version = "0.0.1", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1" }
+# wasmnest-plugin-archive = { version = "0.3.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.3.0" }
 wasmnest-plugin-archive = { path = "../../../wasmnest-lib/wasmnest-plugin-archive" }
 
 # PTY 能力域：引擎面 + host-pty WIT 接线整面迁入能力 crate，宿主直接消费，
 # 端口 adapter + 强制引用行 + 白名单条目同落 `src/plugin/pty.rs`（wasm_core 已不再
 # 依赖本 crate，也不再出现它的任何路径）。
 # lib 声明使宿主清单覆盖全部拆分产物（pty-engine 已登记在 SPLIT_CRATES）。
-# wasmnest-pty-engine = { version = "0.1.1", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1", features = ["common-host"] }
+# wasmnest-pty-engine = { version = "0.3.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.3.0", features = ["common-host"] }
 wasmnest-pty-engine = { path = "../../../wasmnest-lib/wasmnest-pty-engine", features = ["common-host"] }
 
 # 组播发现能力域（mDNS）：引擎 + 宿主绑定层 + 自动注册，宿主直接消费，
 # 端口 adapter 在 `src/plugin/mdns.rs`；wasm_core 已不再依赖本 crate，
 # `host_context_registry` 随其退役。
-# wasmnest-discovery-engine = { version = "0.1.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1", features = ["common-host"] }
+# wasmnest-discovery-engine = { version = "0.3.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.3.0", features = ["common-host"] }
 wasmnest-discovery-engine = { path = "../../../wasmnest-lib/wasmnest-discovery-engine", features = ["common-host"] }
 
-# wasmnest-crypto-engine = { version = "0.1.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1" }
+# wasmnest-crypto-engine = { version = "0.3.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.3.0" }
 wasmnest-crypto-engine = { path = "../../../wasmnest-lib/wasmnest-crypto-engine" }
 
 # 传输面组合契约已并入 wasmnest-base 的 `transport` feature（上面已显式开启），
@@ -226,32 +228,33 @@ wasmnest-crypto-engine = { path = "../../../wasmnest-lib/wasmnest-crypto-engine"
 
 # 链路加密宿主域（应用策略 / 身份 / 会话密码 / 过滤执行）：http 与 websocket
 # 直接依赖。宿主清单显式声明，满足拆分产物全图断言。
+# wasmnest-server-link-crypto = { version = "0.3.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.3.0" }
 wasmnest-server-link-crypto = { path = "../../../wasmnest-lib/wasmnest-server-link-crypto" }
 
 # 浏览器渲染能力域（host-browser：协议闸门 / 固定提取脚本 / 上限与稳定错误码）
-# wasmnest-server-browser = { version = "0.1.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1", features = ["common-host"] }
+# wasmnest-server-browser = { version = "0.3.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.3.0", features = ["common-host"] }
 wasmnest-server-browser = { path = "../../../wasmnest-lib/wasmnest-server-browser", features = ["common-host"] }
 
 # HTTP 传输面（registry/gateway/controllers/middleware/dtos + HttpTransportFace）
-# wasmnest-server-http = { version = "0.2.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1", features = ["common-host"] }
+# wasmnest-server-http = { version = "0.3.1", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.3.0", features = ["common-host"] }
 wasmnest-server-http = { path = "../../../wasmnest-lib/wasmnest-server-http", features = ["common-host"] }
 
 # WebSocket 传输面（conn/channel/registry/endpoint/routes/manager + 服务端域引擎 API）
-# wasmnest-server-websocket = { version = "0.1.1", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1", features = ["common-host"] }
+# wasmnest-server-websocket = { version = "0.3.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.3.0", features = ["common-host"] }
 wasmnest-server-websocket = { path = "../../../wasmnest-lib/wasmnest-server-websocket", features = ["common-host"] }
 
 # WS 出站客户端能力域（host-websocket 客户端 5 原语 + 心跳 / 重连 / 帧信封）。
 # client-wss 为桌面出站连接启用 TLS（系统根证书，与旧 server-websocket 客户端段语义一致）。
-# wasmnest-ws-client-engine = { version = "0.0.1", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1", features = ["client-wss"] }
+# wasmnest-ws-client-engine = { version = "0.3.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.3.0", features = ["client-wss"] }
 wasmnest-ws-client-engine = { path = "../../../wasmnest-lib/wasmnest-ws-client-engine", features = ["client-wss"] }
 
 # 对等网络引擎域（节点身份/节点与发现守护生命周期/host-peer 引擎转发）
-# wasmnest-server-peer-net = { version = "0.1.1", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1", features = ["common-host", "relay"] }
+# wasmnest-server-peer-net = { version = "0.3.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.3.0", features = ["common-host", "relay"] }
 wasmnest-server-peer-net = { path = "../../../wasmnest-lib/wasmnest-server-peer-net", features = ["common-host", "relay"] }
 
 # 音频采集能力域（host-audio）：设备枚举 / 会话 / PCM 归一 / 帧环 / 电平。
 # backend-cpal 是 native 后端（Linux 需 libasound2-dev），由宿主显式开启。
-# wasmnest-audio-engine = { version = "0.1.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.1.1", features = ["common-host", "backend-cpal"] }
+# wasmnest-audio-engine = { version = "0.3.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.3.0", features = ["common-host", "backend-cpal"] }
 wasmnest-audio-engine = { path = "../../../wasmnest-lib/wasmnest-audio-engine", features = ["common-host", "backend-cpal"] }
 
 inventory = "0.3"
@@ -307,6 +310,7 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 # 只在测试构建带入：内核已把它们从 `desktop-assembly` 的生产编译面摘除（收窄到
 # `test-support`），宿主 `src/` 内的 `#[cfg(test)]` 单测与 `tests/` 集成测试经本 dev
 # 依赖的 feature 拿到——cargo 在测试构建里合并 dev 依赖的 feature，生产构建不受影响。
+# wasmnest-wasm-core = { version = "0.3.0", git = "https://github.com/7ZAI/wasmnest-lib", tag = "lib-v0.3.0", features = ["test-support"] }
 wasmnest-wasm-core = { path = "../../../wasmnest-lib/wasmnest-wasm-core", features = ["test-support"] }
 
 [profile.release]

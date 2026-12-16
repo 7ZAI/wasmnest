@@ -112,8 +112,10 @@ describe('crate 身份（发布名与二进制名解耦）', () => {
       manifest.match(
         /^#\s*wasmnest-[\w-]+\s*=\s*\{[^}]*\bgit\s*=\s*"https:\/\/github\.com\/7ZAI\/wasmnest-lib"[^}]*\}\s*$/gm,
       ) ?? []
-    expect(activePaths).toHaveLength(EXPECTED_LIB_CRATES.length)
-    expect(commentedGit).toHaveLength(EXPECTED_LIB_CRATES.length)
+    const activeNames = activePaths.map((line) => line.match(/^wasmnest-[\w-]+/)![0])
+    const commentedNames = commentedGit.map((line) => line.match(/^#\s*(wasmnest-[\w-]+)/)![1])
+    expect([...new Set(activeNames)].sort()).toEqual([...EXPECTED_LIB_CRATES].sort())
+    expect([...activeNames].sort()).toEqual([...commentedNames].sort())
     // 钉版真源 = release-manifest.json 的 repos.lib.tag（动态读取，随发布线演进）
     const escapedTag = LIB_TAG.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     expect(manifest).toMatch(new RegExp(`^#\\s*wasmnest-[\\w-]+\\s*=\\s*\\{[^}]*tag\\s*=\\s*"${escapedTag}"`, 'm'))

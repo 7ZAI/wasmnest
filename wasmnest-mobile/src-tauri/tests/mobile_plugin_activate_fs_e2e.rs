@@ -15,8 +15,10 @@
 //!    就是 panic → wasm `unreachable` → 真机 trap 未被处理 → SIGILL。现在应返回
 //!    带上下文的错误。
 //!
-//! 产物依赖：`resources/plugins/mobile/**` 由 `pnpm run plugins:build` 生成
-//! （CI 的 rust-mobile job 在 `cargo test` 前会跑），缺失即显性失败、不静默跳过。
+//! 产物依赖：ai-chatbox 属 `unbundledApps`，默认 `pnpm run plugins:build` 不构建；
+//! 需显式 `node scripts/plugin-build.js --plugin com.wasmnest.ai-chatbox`（在
+//! wasmnest-mobile 目录执行；CI 的 rust-full mobile 在 `cargo test` 前显式补建），
+//! 缺失即显性失败、不静默跳过。
 
 use std::sync::Arc;
 
@@ -24,10 +26,10 @@ use wasmnest_mobile_lib as _;
 use wasmnest_mobile_lib::plugin::guest_events::MobileGuestEvents;
 use wasmnest_mobile_lib::plugin::host_ports::HostPorts;
 use wasmnest_mobile_lib::plugin::manager::mobile_core_config;
-use wasmnest_wasm_core::runtime::AbiPolicy;
 use wasmnest_wasm_core::permission::{
     PERMISSION_FS_READ, PERMISSION_FS_WRITE, PERMISSION_NETWORK_HTTP, PERMISSION_STORAGE,
 };
+use wasmnest_wasm_core::runtime::AbiPolicy;
 use wasmnest_wasm_core::test_support::{build_host_ctx_with, runtime_engine, setup_headless_runtime_with_config};
 use wasmtime::component::Component;
 
@@ -92,7 +94,7 @@ impl Fixture {
     /// 实例化真产物（每次新建实例：插件实例不可跨用例复用，Store 状态会被前一个用例污染）
     fn instantiate(&self) -> wasmnest_wasm_core::runtime::LoadedWasmPlugin {
         let component = Component::from_file(runtime_engine(&self.runtime), WASM_REL)
-            .expect("ai-chatbox 产物缺失或不可编译：先跑 `pnpm run plugins:build`");
+            .expect("ai-chatbox 产物缺失或不可编译：先在 wasmnest-mobile 目录跑 `node scripts/plugin-build.js --plugin com.wasmnest.ai-chatbox`");
         self.runtime
             .instantiate_component(&component, PLUGIN_ID, self.host_ctx.clone(), &[], None)
             .expect("instantiate ai-chatbox plugin")

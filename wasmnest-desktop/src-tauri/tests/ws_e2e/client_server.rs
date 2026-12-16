@@ -866,10 +866,9 @@ fn test_ws_two_plugin_isolation() {
             let config = wasmnest_desktop_lib::system::config::AppConfig::default().network;
             let port = ws_pick_free_port();
             // WS 端点路由只注册在 WS face（HTTP 与 WS 各自独立端口）
-            let (handle, server) =
-                wasmnest_desktop_lib::server::composition::start_websocket_server(port, &config)
-                    .await
-                    .expect("start host ws server");
+            let (handle, server) = wasmnest_desktop_lib::server::composition::start_websocket_server(port, &config)
+                .await
+                .expect("start host ws server");
             (handle, tokio::spawn(server), port)
         };
 
@@ -912,10 +911,8 @@ fn test_ws_two_plugin_isolation() {
             Arc::new(wasmnest_desktop_lib::plugin::ws::HostWsPorts::from_ctx(ctx_a.clone()));
         let ports_b: Arc<dyn ws::ports::WsPorts> =
             Arc::new(wasmnest_desktop_lib::plugin::ws::HostWsPorts::from_ctx(ctx_b.clone()));
-        let client_ports_a =
-            wasmnest_desktop_lib::plugin::ws::HostWsClientPorts::from_ctx(ctx_a.clone(), PLUGIN_A);
-        let client_ports_b =
-            wasmnest_desktop_lib::plugin::ws::HostWsClientPorts::from_ctx(ctx_b.clone(), PLUGIN_B);
+        let client_ports_a = wasmnest_desktop_lib::plugin::ws::HostWsClientPorts::from_ctx(ctx_a.clone(), PLUGIN_A);
+        let client_ports_b = wasmnest_desktop_lib::plugin::ws::HostWsClientPorts::from_ctx(ctx_b.clone(), PLUGIN_B);
         assert_eq!(
             ws::ws_list_endpoints(&ports_b, PLUGIN_B).unwrap(),
             "[]",

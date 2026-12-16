@@ -100,8 +100,10 @@ describe('manifestPublishabilityIssues', () => {
     const commented = MANIFEST_TEXT.match(
       /^#\s*wasmnest-[\w-]+\s*=\s*\{[^}]*\bgit\s*=\s*"https:\/\/github\.com\/7ZAI\/wasmnest-lib"[^}]*\}\s*$/gm,
     ) ?? []
-    assert.equal(active.length, EXPECTED_LIB_CRATES.length)
-    assert.equal(commented.length, EXPECTED_LIB_CRATES.length)
+    const activeNames = active.map((line) => line.match(/^wasmnest-[\w-]+/)[0])
+    const commentedNames = commented.map((line) => line.match(/^#\s*(wasmnest-[\w-]+)/)[1])
+    assert.deepEqual([...new Set(activeNames)].sort(), [...EXPECTED_LIB_CRATES].sort())
+    assert.deepEqual([...activeNames].sort(), [...commentedNames].sort())
     assert.doesNotMatch(RELEASE_MANIFEST_TEXT, /^\s*[\w-]+\s*=\s*\{[^}]*\bpath\s*=\s*"[^"]*wasmnest-lib/m)
     assert.match(
       RELEASE_MANIFEST_TEXT,

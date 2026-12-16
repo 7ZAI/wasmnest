@@ -128,16 +128,18 @@ fn rel_key(path: &std::path::Path) -> String {
 ///   `src/utils/auth/test_tokens.rs` 随域迁宿主 lib（条目同改）；
 ///   `src/manager/runtime/component.rs` 的 `host-auth` 接线随迁后不再命中 needle
 ///   （条目删除）；
-/// - `src/test_support/common.rs`：票 05b 上提的常编译测试基建（非 `tests/` 目录、
-///   非 `_test.rs`，扫描器按生产代码对待）；票 06 批次 03 的 test-support 收口把
-///   原 `src/test_support.rs` 拆成壳（仅 `mod` 声明，不命中）+ 宿主本体 `common.rs`
+/// - `src/test_support.rs` + `src/test_support/common.rs`：票 05b 上提的常编译测试
+///   基建（非 `tests/` 目录、非 `_test.rs`，扫描器按生产代码对待）；票 06 批次 03
+///   的 test-support 收口把原 `src/test_support.rs` 拆成转发壳 + 宿主本体 `common.rs`
 ///   + 非默认形态本体 `bare.rs`——`pub use crate::host_api::auth_center::…` re-export 与
-///   `lock_auth_center_desk` 随之落 `common.rs`，条目跟着真源走（悬空/漏登都被
-///   本锁的双向断言抓红）。消费的是**注册表机制面**（test_support 即协调层，
-///   非 L2 业务读取），登记并注释理由。
+///   `lock_auth_center_desk` 随之落 `common.rs`，而 `test_support.rs` 的
+///   `pub use common::{…}` 重导出同样带 `lock_auth_center_desk` 字面量，两个文件
+///   都登记（悬空/漏登都被本锁的双向断言抓红）。消费的是**注册表机制面**
+///   （test_support 即协调层，非 L2 业务读取），登记并注释理由。
 const L2_CONSUMER_ALLOWLIST: &[&str] = &[
     "wasmnest-desktop/src-tauri/src/utils/auth/auth_center.rs",
     "wasmnest-desktop/src-tauri/src/utils/session_gateway.rs",
+    "../wasmnest-lib/wasmnest-wasm-core/src/test_support.rs",
     "../wasmnest-lib/wasmnest-wasm-core/src/test_support/common.rs",
     "wasmnest-desktop/src-tauri/src/utils/auth/test_tokens.rs",
     "../wasmnest-lib/wasmnest-server-http/src/middleware/auth_gateway.rs",

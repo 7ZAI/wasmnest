@@ -50,27 +50,32 @@ const RELEASE_MANIFEST = resolve(DESKTOP_ROOT, '..', 'release-manifest.json')
 
 /**
  * 能力仓依赖的默认固定 tag（兜底常量；CLI 实际以 release-manifest.json 为准）。
- * 发布线 = `lib-v0.1.1`。
+ * 发布线 = `lib-v0.3.0`。
  */
-export const EXPECTED_LIB_TAG = 'lib-v0.1.1'
+export const EXPECTED_LIB_TAG = 'lib-v0.3.0'
 
 /**
- * 宿主直接消费的能力仓 crate 清单（14 条；`wasmnest-server-peer-net-base` 已并入
+ * 宿主直接消费的能力仓 crate 清单（16 条；`wasmnest-server-peer-net-base` 已并入
  * `wasmnest-server-peer-net`，音频 / 浏览器渲染为新增能力域；
  * `wasmnest-server-core` / `wasmnest-server-transport-api` 已并入 `wasmnest-base`；
  * T03/T09/T14 新增 `wasmnest-host-sqlite`（主库唯一实现）/
  * `wasmnest-plugin-archive`（安装包解包唯一实现）/
- * `wasmnest-server-link-crypto`（链路加密协议与宿主域））。
+ * `wasmnest-server-link-crypto`（链路加密协议与宿主域）；随后新增
+ * `wasmnest-app-update`（应用更新判定共享纯逻辑）/
+ * `wasmnest-ws-client-engine`（WS 出站客户端能力域）。
  * 增删拆分 crate 时同步本清单——清单外/缺失都会转红。
  *
  * 注：清单里的 crate 目前在 `src-tauri/Cargo.toml` 只有 path 形态（dev），发布形态的
  * `version + git tag` 注释行与 `release-manifest.json` 的 `repos.lib.tag` 同批补
  * （发布动作，见 docs/public/versioning.md §1：协作者不自行 bump tag）。
+ * `[dev-dependencies]` 为测试启用 `test-support` 时会对 `wasmnest-wasm-core`
+ * 再声明一条同名 path 行——它同样保留成对注释发布行（数量按声明行核对）。
  */
 export const EXPECTED_LIB_CRATES = [
   'wasmnest-base',
   'wasmnest-host-kit',
   'wasmnest-wasm-core',
+  'wasmnest-app-update',
   'wasmnest-host-sqlite',
   'wasmnest-plugin-archive',
   'wasmnest-pty-engine',
@@ -80,6 +85,7 @@ export const EXPECTED_LIB_CRATES = [
   'wasmnest-server-browser',
   'wasmnest-server-http',
   'wasmnest-server-websocket',
+  'wasmnest-ws-client-engine',
   'wasmnest-server-peer-net',
   'wasmnest-audio-engine',
 ]
@@ -89,17 +95,12 @@ const LIB_GIT_URL = 'https://github.com/7ZAI/wasmnest-lib'
 /**
  * 按 crate 的预期版本覆盖（发布线事实，非默认推导）。
  *
- * 默认预期 = tag 去掉 `lib-v` 前缀的版本（lib-v0.1.1 → 0.1.1）；下列 crate 在
- * lib-v0.1.1 走独立版本线，按 crate 覆盖；能力仓各 crate 版本 bump 后同步这里与
+ * 默认预期 = tag 去掉 `lib-v` 前缀的版本（lib-v0.3.0 → 0.3.0）；下列 crate 在
+ * lib-v0.3.0 走独立版本线，按 crate 覆盖；能力仓各 crate 版本 bump 后同步这里与
  * Cargo.toml 的注释行（发布门禁逐条对账）。
  */
 export const LIB_CRATE_VERSION_OVERRIDES = {
-  'wasmnest-wasm-core': '0.1.2',
-  'wasmnest-discovery-engine': '0.1.0',
-  'wasmnest-crypto-engine': '0.1.0',
-  'wasmnest-server-browser': '0.1.0',
-  'wasmnest-server-http': '0.2.0',
-  'wasmnest-audio-engine': '0.1.0',
+  'wasmnest-server-http': '0.3.1',
 }
 
 /**

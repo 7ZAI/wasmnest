@@ -14,8 +14,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::Emitter;
-use wasmnest_wasm_core::manager::host::PluginHost;
 use wasmnest_base::constants::{PLUGIN_DEV_RELOAD, PLUGIN_RELOAD_DEBOUNCE_MS};
+use wasmnest_wasm_core::manager::host::PluginHost;
 
 /// 插件开发文件监听器
 ///

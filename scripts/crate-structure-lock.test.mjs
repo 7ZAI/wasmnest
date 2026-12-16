@@ -23,9 +23,8 @@
  * （`wasmnest-wasm-core/fixtures/**`）按设计绑定父 crate 的 `wit/core.wit`，属于
  * 同一棵 crate 树；按最近 manifest 判定会把这条合法形态误报成逃逸。
  *
- * 已知例外只有一条（见 `BINDGEN_ESCAPE_ALLOWLIST`）：它是既有 ADR 裁决，不是本次
- * 新增的逃逸。例外条目必须仍被扫描命中（反向自检），删掉代码却留条目同样红——
- * 否则登记表会悬空，新违规会被静默放行。
+ * 例外登记表见 `BINDGEN_ESCAPE_ALLOWLIST`（当前无例外）。例外条目必须仍被扫描
+ * 命中（反向自检），删掉代码却留条目同样红——否则登记表会悬空，新违规会被静默放行。
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -47,19 +46,13 @@ const COMPOSE_MANIFESTS = [
 ];
 
 /**
- * `bindgen!` 跨 crate 的唯一合法既有例外。
+ * `bindgen!` 跨 crate 的既有例外登记表（当前为空）。
  *
- * `wasmnest-server-websocket` 的客户端 provider 直接绑定共享契约真源
- * `wasmnest-ws-client-engine/wit/ws.wit`（ADR 0052 D2/D4）：该目录就是分片的唯一
- * 真源，再复制一份进本 crate 才是漂移源；回接端 SDK 生成物目录仍由桌面宿主锁禁止。
- * 条目按「文件 + path 值」精确匹配，不做按目录的宽豁免。
+ * `wasmnest-server-websocket` 的客户端 WIT 绑定已退役（出站客户端机制迁入
+ * `wasmnest-ws-client-engine`），原 `../wasmnest-ws-client-engine/wit/ws.wit`
+ * 例外条目随之删除。条目按「文件 + path 值」精确匹配，不做按目录的宽豁免。
  */
-const BINDGEN_ESCAPE_ALLOWLIST = [
-  {
-    file: "wasmnest-server-websocket/src/plugin_binding.rs",
-    spec: "../wasmnest-ws-client-engine/wit/ws.wit",
-  },
-];
+const BINDGEN_ESCAPE_ALLOWLIST = [];
 
 /** 递归收集文件（跳过构建产物 / 版本控制目录） */
 function walkFiles(dir, out = []) {

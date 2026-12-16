@@ -35,13 +35,13 @@
 use std::any::Any;
 use std::sync::Arc;
 
+use crate::system::config::AppConfig;
 use wasmnest_host_kit::ports::{downcast_host, HostPorts};
 use wasmnest_pty_engine::plugin_binding::ports::{BoxedBlocked, BoxedTask, PtyHostConfig, PtyPorts, PtyStreamPorts};
 use wasmnest_pty_engine::PtyEngineConfig;
 use wasmnest_server_websocket::plugin_binding::ports::WsPorts;
 use wasmnest_wasm_core::host_api::check_permission;
 use wasmnest_wasm_core::host_api::context::WasmHostContext;
-use crate::system::config::AppConfig;
 
 // 能力模块白名单条目与强制引用行**必须同处**（本文件），两者不漂移——漏引用 ⇒
 // 该 crate 的 inventory 自报静态不进最终二进制（装载期 missing 方向点名）；漏白名单
