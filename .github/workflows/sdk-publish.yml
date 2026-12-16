@@ -90,6 +90,12 @@ jobs:
         working-directory: wasmnest-mobile/packages/plugin-sdk-mobile
         run: pnpm install --frozen-lockfile
 
+      # dev-shell 是 SDK 仓库内的独立 workspace（自带 lockfile），其测试会直接
+      # 导入 vue-i18n / pinia / vue-router 等自身依赖；不装会在 mobile SDK vitest 红。
+      - name: 安装移动 SDK dev-shell 依赖
+        working-directory: wasmnest-mobile/packages/plugin-sdk-mobile/dev-shell
+        run: pnpm install --frozen-lockfile
+
       - name: 构建 + 单测 + 打包 + 发布内容断言（双端）
         # --target all：双端一起打，避免「只发桌面」的历史缺口（移动 Rust crate 曾因此长期
         #   没有发布物，apps 只能 path 依赖平台工作树）。
