@@ -173,7 +173,7 @@ fn mobile_terminal_plugin_pipe_contracts() {
             PLUGIN_ID,
             &[
                 "auth".to_string(),
-                "bus".to_string(),
+                "broadcast".to_string(),
                 "network:http".to_string(),
                 "session:read".to_string(),
                 "storage".to_string(),

@@ -62,6 +62,16 @@ jobs:
           # setup-node 写出 .npmrc（引用 NODE_AUTH_TOKEN），npm publish 靠它认证
           registry-url: https://registry.npmjs.org
 
+      # 根 .cargo/config.toml 把能力仓依赖 patch 到 sibling `../wasmnest-lib`；
+      # SDK Rust check/package 从仓根跑 cargo，fresh checkout 必须有该目录（同 CI 口径）。
+      - name: 检出能力仓（根 cargo patch 目标）
+        run: |
+          set -euo pipefail
+          LIB_REF="${WASMNEST_LIB_REF:-$(node -p 'require("./release-manifest.json").repos.lib.tag')}"
+          git clone --depth 1 --branch "$LIB_REF" \
+            https://github.com/7ZAI/wasmnest-lib.git ../wasmnest-lib
+          echo "wasmnest-lib @ $LIB_REF"
+
       - name: 安装 Rust
         uses: dtolnay/rust-toolchain@stable
 

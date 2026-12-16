@@ -186,7 +186,7 @@ fn merged_task_domain_and_plugin_retirement_stay() {
     for needle in [
         "\"com.wasmnest.bedcode\"",
         "\"auth\"",
-        "\"bus\"",
+        "\"broadcast\"",
         "\"session:read\"",
         "\"storage\"",
         "\"terminal:output\"",
