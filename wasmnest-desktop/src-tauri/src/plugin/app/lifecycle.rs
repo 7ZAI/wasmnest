@@ -425,7 +425,7 @@ pub async fn plugin_uninstall(
     keep_data: Option<bool>,
     manager: State<'_, Arc<PluginLifecycleManager>>,
 ) -> Result<()> {
-    super::require_host_frontend(
+    crate::plugin::require_host_frontend(
         manager.host().as_ref(),
         webview.label(),
         &credential,
@@ -492,7 +492,7 @@ pub async fn plugin_set_enabled(
     credential: String,
     manager: State<'_, Arc<PluginLifecycleManager>>,
 ) -> Result<()> {
-    super::require_host_frontend(
+    crate::plugin::require_host_frontend(
         manager.host().as_ref(),
         webview.label(),
         &credential,
@@ -519,7 +519,7 @@ pub async fn plugin_set_autostart(
     credential: String,
     manager: State<'_, Arc<PluginLifecycleManager>>,
 ) -> Result<()> {
-    super::require_host_frontend(
+    crate::plugin::require_host_frontend(
         manager.host().as_ref(),
         webview.label(),
         &credential,

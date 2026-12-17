@@ -7,15 +7,15 @@
 //! 仅在 debug 构建启用（`#[cfg(debug_assertions)]`）。`notify` 与 Tauri 事件
 //! 都属桌面宿主平台驱动，因此实现住宿主；内核不再持有文件监听依赖。
 
-use crate::plugin::host_app::CtxAppHandle;
+use crate::plugin::host::host_app::CtxAppHandle;
 use notify::{Event, EventKind, RecursiveMode, Watcher};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::Emitter;
-use wasmnest_wasm_core::manager::host::PluginHost;
 use wasmnest_base::constants::{PLUGIN_DEV_RELOAD, PLUGIN_RELOAD_DEBOUNCE_MS};
+use wasmnest_wasm_core::manager::host::PluginHost;
 
 /// 插件开发文件监听器
 ///

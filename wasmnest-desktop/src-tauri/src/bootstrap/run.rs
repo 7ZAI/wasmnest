@@ -459,7 +459,7 @@ pub fn run() {
             // app_handle_arc 需在 plugin_host 之前创建，因为 PluginHost::new() 需要它构建 HostContextFns
             let app_handle_arc = Arc::new(app_handle.clone());
     // T10：宿主句柄登记（核心零 Tauri；宿主 adapter 经 CtxAppHandle 取用）
-    crate::plugin::host_app::install(app_handle_arc.clone());
+    crate::plugin::host::host_app::install(app_handle_arc.clone());
 
             // mDNS 广播句柄：**必须早于 `PluginHost::new` 创建并托管**——传输面
             // 服务可能在基础服务 / 内部业务组件激活期（new 内部）被 acquire，supervisor
@@ -511,7 +511,7 @@ pub fn run() {
                     std::sync::Arc::new(wasmnest_server_peer_net::tunnel::PeerCtxEngine::new(
                         crate::server::peer_net_cmds::peer_ctx(&app_handle),
                     )),
-                    std::sync::Arc::new(crate::plugin::tunnel::DesktopPeerFaceStarter::new(
+                    std::sync::Arc::new(crate::plugin::domains::tunnel::DesktopPeerFaceStarter::new(
                         wasmnest_base::config::NetworkConfig::default(),
                         crate::server::composition::transport_faces(),
                     )),
@@ -520,7 +520,7 @@ pub fn run() {
                 )
                 .expect("assemble tunnel manager (management ports must be real)"),
             );
-            crate::plugin::tunnel::install_manager(std::sync::Arc::clone(&tunnel_manager));
+            crate::plugin::domains::tunnel::install_manager(std::sync::Arc::clone(&tunnel_manager));
             wasmnest_server_peer_net::tunnel::TunnelService::register(&service_registry, tunnel_manager)
                 .expect("register net.tunnel service (duplicate key = assembly bug)");
 
@@ -528,17 +528,17 @@ pub fn run() {
             // 对等网络上下文装配端口：核心不再持 provider 槽 / `PeerCtx` 类型，本宿主在
             // 装配期登记（peer_net_cmds::peer_ctx 读 tauri managed state + server 端口
             // 装配）。未登记（无头 / 单测）→ 能力域报 HEADLESS_UNAVAILABLE。
-            let peer_ctx_provider: Arc<crate::plugin::peer_ctx::PeerCtxProvider> = {
+            let peer_ctx_provider: Arc<crate::plugin::host::peer_ctx::PeerCtxProvider> = {
                 let handle = app_handle_arc.clone();
                 Arc::new(move || crate::server::peer_net_cmds::peer_ctx(&handle))
             };
-            crate::plugin::peer_ctx::install(peer_ctx_provider);
+            crate::plugin::host::peer_ctx::install(peer_ctx_provider);
             // 第一方免弹窗归属清单（产品数据）由 lib 装配时注入——
             // 判定逻辑在 wasm-core（机制），清单真源在本文件即可（first_party_dirs.rs）
             let first_party_dirs = crate::first_party_dirs::first_party_dirs();
             // 应用整包目录（= 插件目录）：路径真源与 PluginHost 装配无关，提前托管——
             // 图标 / 整包路径命令在后台装配期间即可用。
-            app.manage(plugin::assets::AppAssetsDir::new(
+            app.manage(plugin::app::assets::AppAssetsDir::new(
                 plugins_dir.clone(),
                 user_plugins_dir.clone(),
             ));
@@ -667,31 +667,31 @@ pub fn run() {
             bench_channel::bench_channel_stream_text,
             #[cfg(debug_assertions)]
             bench_channel::bench_channel_stream_raw,
-            // Plugin（命令定义在 plugin/api_bridge.rs；注册面直接写真实归属，
+            // Plugin（命令定义在 plugin/commands/；注册面直接写真实归属，
             // 不经 commands 再导出——避免「注册在 commands、定义在 api_bridge」的
             // 归属误导，也避免 glob 再导出的静默遮蔽）
-            plugin::api_bridge::plugin_list_loaded,
-            plugin::api_bridge::plugin_get_info,
+            plugin::commands::registry::plugin_list_loaded,
+            plugin::commands::registry::plugin_get_info,
             // 应用整包目录（壳装载独立构建的 app 前端，路径真源在宿主）
-            plugin::assets::plugin_get_asset_dir,
+            plugin::app::assets::plugin_get_asset_dir,
             // 应用包内文本资源（SVG 图标内联，绕过 WebKitGTK 自定义协议不渲染 SVG 图片）
-            plugin::assets::plugin_get_asset_text,
+            plugin::app::assets::plugin_get_asset_text,
             // 外部应用包选取与识别（安装前半程：原生对话框 + peek plugin.json id；
-            // 安装本体 = plugin_install_from_file，宿主面凭证门在 api_bridge）
-            plugin::install_picker::plugin_pick_app_package,
+            // 安装本体 = plugin_install_from_file，宿主面凭证门在 plugin::commands::install）
+            plugin::commands::install_picker::plugin_pick_app_package,
             // app 前端 env.invoke 白名单查询（真源 = commands.rs
             // APP_FRONTEND_INVOKE_WHITELIST，前端白名单代理启动时取用）
             commands::plugin_frontend_invoke_whitelist,
-            plugin::api_bridge::plugin_preauthorize,
-            plugin::api_bridge::plugin_activate,
-            plugin::api_bridge::plugin_deactivate,
-            plugin::api_bridge::plugin_approve,
-            plugin::api_bridge::plugin_get_activated_state,
-            plugin::api_bridge::plugin_frontend_loader_session,
-            plugin::api_bridge::plugin_channel_token,
-            plugin::api_bridge::plugin_install_from_file,
+            plugin::commands::activation::plugin_preauthorize,
+            plugin::commands::activation::plugin_activate,
+            plugin::commands::activation::plugin_deactivate,
+            plugin::commands::activation::plugin_approve,
+            plugin::commands::activation::plugin_get_activated_state,
+            plugin::commands::identity::plugin_frontend_loader_session,
+            plugin::commands::identity::plugin_channel_token,
+            plugin::commands::install::plugin_install_from_file,
             // 卸载覆盖 api_bridge 裸臂：带 keepData 数据保留策略
-            plugin::lifecycle::plugin_uninstall,
+            plugin::app::lifecycle::plugin_uninstall,
             // 应用更新链路（plugin_updates.rs：GitHub Release 检查 + 校验下载；
             // 安装复用 plugin_install_from_file 升级模式，兼容判断在壳前端）
             plugin_updates::plugin_check_app_update,
@@ -702,32 +702,32 @@ pub fn run() {
             // 选包能力仍由 `state.installApp()` 那条主链路提供（走原生对话框 + 安装命令）。
             // 插件自报面（#48）：身份门在命令体内（插件令牌只能标自己），
             // 不用 api_bridge 的无凭证版本
-            plugin::lifecycle::plugin_mark_error,
-            plugin::api_bridge::plugin_frontend_load_report,
+            plugin::app::lifecycle::plugin_mark_error,
+            plugin::commands::diagnostics::plugin_frontend_load_report,
             // 生命周期偏好/状态（桌面补移动端同款缺失臂，语义逐字一致；编排层在
-            // plugin/lifecycle.rs，与 api_bridge 的清单/启停/审批/卸载臂并存）
+            // plugin/app/lifecycle.rs，与 api_bridge 的清单/启停/审批/卸载臂并存）
             // 壳主屏清单（注册表投影 + enabled/autostart 同位，一次 IPC 取齐）；
             // 应用前端消费的 plugin_list_loaded 形状不变
-            plugin::lifecycle::plugin_list_with_prefs,
-            plugin::lifecycle::plugin_is_enabled,
-            plugin::lifecycle::plugin_set_enabled,
-            plugin::lifecycle::plugin_is_autostart,
-            plugin::lifecycle::plugin_set_autostart,
-            plugin::lifecycle::plugin_is_running,
-            plugin::lifecycle::plugin_is_activated,
-            plugin::api_bridge::plugin_storage_get,
-            plugin::api_bridge::plugin_storage_set,
-            plugin::api_bridge::plugin_storage_delete,
+            plugin::app::lifecycle::plugin_list_with_prefs,
+            plugin::app::lifecycle::plugin_is_enabled,
+            plugin::app::lifecycle::plugin_set_enabled,
+            plugin::app::lifecycle::plugin_is_autostart,
+            plugin::app::lifecycle::plugin_set_autostart,
+            plugin::app::lifecycle::plugin_is_running,
+            plugin::app::lifecycle::plugin_is_activated,
+            plugin::commands::storage::plugin_storage_get,
+            plugin::commands::storage::plugin_storage_set,
+            plugin::commands::storage::plugin_storage_delete,
             // `plugin_terminal_send_input` 已注销：终端输入改走插件
             // 命令通道 `session.input`（宿主不再替插件导流输入）
-            plugin::api_bridge::plugin_invoke,
-            plugin::api_bridge::plugin_fs_auth_respond,
-            plugin::api_bridge::plugin_network_auth_respond,
-            plugin::api_bridge::plugin_network_auth_batch_respond,
-            plugin::api_bridge::plugin_auth_overview,
-            plugin::api_bridge::plugin_auth_set_strategy,
-            plugin::api_bridge::plugin_auth_revoke,
-            plugin::api_bridge::plugin_auth_remove_record,
+            plugin::commands::invoke::plugin_invoke,
+            plugin::commands::auth::plugin_fs_auth_respond,
+            plugin::commands::auth::plugin_network_auth_respond,
+            plugin::commands::auth::plugin_network_auth_batch_respond,
+            plugin::commands::auth::plugin_auth_overview,
+            plugin::commands::auth::plugin_auth_set_strategy,
+            plugin::commands::auth::plugin_auth_revoke,
+            plugin::commands::auth::plugin_auth_remove_record,
             // Server（启停 / 重启 / 自启动命令已退役：服务由应用引用记账驱动，
             // 命令面不得创建无属主服务；保留只读与纯配置）
             commands::get_server_status,
@@ -822,13 +822,13 @@ fn assemble_plugin_host(assembly: HostAssembly) {
             // **必须在 PluginHost::new 之前**：wasm-core 会按系统分区 `activation_state`
             // 跑 `auto_activate_from_persisted_state`，把上次运行过的业务应用复活。
             // 桌面「打开」是会话级动作（persist=false），boot 启动唯一来源是
-            // `plugin.autostart.{id}`（见 plugin/lifecycle.rs 模块头契约）；清掉历史
+            // `plugin.autostart.{id}`（见 plugin/app/lifecycle.rs 模块头契约）；清掉历史
             // 快照后，升级前留下的「没打开却运行中」状态也不会再出现。
             let plugin_storage = std::sync::Arc::new(wasm_core::storage::PluginStorage::from_ports(
                 std::sync::Arc::new(wasmnest_host_sqlite::SqliteKvRepository::new(db.clone())),
                 std::sync::Arc::new(wasmnest_host_sqlite::SqliteAuthLedger::new(db.clone())),
             ));
-            plugin::lifecycle::clear_persisted_activation_snapshot(&plugin_storage).await?;
+            plugin::app::lifecycle::clear_persisted_activation_snapshot(&plugin_storage).await?;
 
             // 宿主持久化装配面（T09）：核心不再持主库连接；KV / 账本 / 设置项 /
             // 密钥 / 私有库工厂都绑定同一份主库与同一把锁。
@@ -838,13 +838,15 @@ fn assemble_plugin_host(assembly: HostAssembly) {
                 secrets: std::sync::Arc::new(wasmnest_host_sqlite::SqliteSecretsStore::new(db.clone())),
                 plugin_db_factory: std::sync::Arc::new(wasmnest_host_sqlite::SqlitePluginDbFactory::new()),
                 plugin_db_root: Some(user_plugins_dir.clone()),
-                events: Some(std::sync::Arc::new(crate::plugin::host_adapters::AppEventSink::new(
+                events: Some(std::sync::Arc::new(
+                    crate::plugin::host::host_adapters::AppEventSink::new(app_handle_arc.clone()),
+                )),
+                prompts: Some(std::sync::Arc::new(
+                    crate::plugin::host::host_adapters::AppPromptSink::new(app_handle_arc.clone()),
+                )),
+                paths: std::sync::Arc::new(crate::plugin::host::host_adapters::AppHostPaths::new(
                     app_handle_arc.clone(),
-                ))),
-                prompts: Some(std::sync::Arc::new(crate::plugin::host_adapters::AppPromptSink::new(
-                    app_handle_arc.clone(),
-                ))),
-                paths: std::sync::Arc::new(crate::plugin::host_adapters::AppHostPaths::new(app_handle_arc.clone())),
+                )),
             };
 
             // PluginHost::scan 只扫描清单（两段式启动第一段）：不编译任何 wasm，
@@ -864,12 +866,12 @@ fn assemble_plugin_host(assembly: HostAssembly) {
                     },
                     // 桌面端事实（平台标识 / 入站服务器端口；单形态收口后从 wasm-core
                     // 迁出的端差异实现——file-transfer 在激活期经 platform() 探测端值）
-                    host_facts: std::sync::Arc::new(crate::plugin::host_facts::DesktopHostFacts),
+                    host_facts: std::sync::Arc::new(crate::plugin::host::host_facts::DesktopHostFacts),
                     // 桌面平台选择器（host-platform.pick-* 的桌面对话框实现；同样从
                     // 内核迁出的端差异——移动侧是 SAF 端口，经 EnginePortsPlatformPicker
                     // 在 `new_with_ports` 装配）
                     platform_picker: Some(std::sync::Arc::new(
-                        crate::plugin::platform_picker::DesktopPlatformPicker::new((*app_handle_arc).clone()),
+                        crate::plugin::host::platform_picker::DesktopPlatformPicker::new((*app_handle_arc).clone()),
                     )),
                     // 应用作用域服务注册表：new 内基础服务 / 内部业务激活期即可 acquire
                     service_registry: Some(service_registry.clone()),
@@ -931,7 +933,7 @@ fn assemble_plugin_host(assembly: HostAssembly) {
             // 被用户显式关闭自启时停用本会话实例）。历史「上次运行快照」已在上方创建
             // `PluginHost` 之前清空，故这里是业务应用唯一的 boot 启动源（用户
             // 2026-10-20 裁决）。
-            let lifecycle = Arc::new(plugin::lifecycle::PluginLifecycleManager::new(plugin_host.clone()));
+            let lifecycle = Arc::new(plugin::app::lifecycle::PluginLifecycleManager::new(plugin_host.clone()));
             app_handle.manage(lifecycle.clone());
             // 两段式启动第二段：先编译并激活角色驱动层（L1 基础服务 → L2 内部业务），
             // 认证 / 网关面必须先于业务应用就绪；业务应用（L3）清单已可见，首次打开时
@@ -954,7 +956,7 @@ fn assemble_plugin_host(assembly: HostAssembly) {
             #[cfg(debug_assertions)]
             {
                 let runtime_handle = tokio::runtime::Handle::current();
-                let _dev_watcher = crate::plugin::dev_watcher::PluginDevWatcher::start(
+                let _dev_watcher = crate::plugin::app::dev_watcher::PluginDevWatcher::start(
                     plugins_dir.to_path_buf(),
                     runtime_handle,
                     // 监听实现住宿主：bootstrap 注入 PluginHost 弱引用（plugin_host
@@ -972,7 +974,7 @@ fn assemble_plugin_host(assembly: HostAssembly) {
             system::lifecycle::register_core_lifecycle_hooks();
             system::lifecycle::register_window_close_hooks();
             // 浏览器 sidecar 回收钩子由插件域自注册（system 不反向依赖 plugin）
-            plugin::browser::register_shutdown_hook();
+            plugin::domains::browser::register_shutdown_hook();
             register_main_window_close_guard(&app_handle);
 
             // 触发 Startup 钩子

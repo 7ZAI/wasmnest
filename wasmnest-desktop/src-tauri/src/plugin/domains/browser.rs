@@ -24,7 +24,7 @@ use crate::browser_runtime::{BrowserRenderService, BrowserRuntime};
 static BROWSER_RUNTIME: std::sync::OnceLock<Arc<BrowserRuntime>> = std::sync::OnceLock::new();
 
 wasmnest_host_kit::expect_host_module!(wasmnest_server_browser::MODULE_NAME);
-use crate::plugin::host_app::CtxAppHandle;
+use crate::plugin::host::host_app::CtxAppHandle;
 use wasmnest_server_browser as _;
 
 /// 宿主闸门：权限判定与出站授权。

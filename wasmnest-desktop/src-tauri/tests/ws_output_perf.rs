@@ -261,7 +261,7 @@ fn perf_ws_terminal_output_throughput() {
                 // 帧投递窄端口：能力域适配器把 WsPorts 包成中立 EndpointFrameSink
                 //（与生产 `HostWsPorts::bus_port` 同形；必须与本总线同源）
                 wasmnest_server_websocket::plugin_binding::endpoint_frame_sink(Arc::new(
-                    wasmnest_desktop_lib::plugin::ws::HostWsPorts::from_bus(host_ctx.message_bus.clone()),
+                    wasmnest_desktop_lib::plugin::domains::ws::HostWsPorts::from_bus(host_ctx.message_bus.clone()),
                 )),
             )),
         )

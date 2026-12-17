@@ -142,7 +142,7 @@ Rust 后端逻辑、真实 HTTP 端点、系统文件选择需在真实宿主验
 | SDK 命令行 | `wasmnest-desktop/packages/plugin-sdk-desktop/bin/cli.js` |
 | SDK 模板 | `wasmnest-desktop/packages/plugin-sdk-desktop/template/` |
 | SDK 浏览器开发环境 | `wasmnest-desktop/packages/plugin-sdk-desktop/dev-shell/` |
-| 插件宿主（Rust） | `wasmnest-desktop/src-tauri/src/plugin/`（端差异域的 WIT 绑定 + Host impl：api_call / app / auth / bindings / connection / crypto / fs / guest_events / host_facts / http / mdns / notify / peer / platform / platform_picker / process / pty / task / timer / ws；机制整核在 `../wasmnest-lib/wasmnest-wasm-core`） |
+| 插件宿主（Rust） | `wasmnest-desktop/src-tauri/src/plugin/`（2026-12-17 二级分层：`app/` 生命周期编排、`domains/` 端差异域 WIT 绑定 + Host impl（api_call / app / audio / auth / browser / clipboard / connection / crypto / fs / http / mdns / notify / peer / platform / process / pty / task / timer / tunnel / ws）、`commands/` 前端命令面、`host/` 平台缝；`bindings` / `guest_events` / `test_ctx` 在根；机制整核在 `../wasmnest-lib/wasmnest-wasm-core`） |
 | 前端插件运行时 | 旧仓 `src/plugin/`（context / registry / loader / contributionKinds 等贡献面）——已随桌面挂载包形态退役，宿主壳经 `src/shell/` 运行时装载（见头部说明） |
 | 内置 wasm 应用 | 应用仓 `../wasmnest-apps/apps/{bedcode,file-transfer,news,lanbitou}` + `servers/{monitor,speech,assistant,auth-center,net-config}`（`ai-chatbox` 为开发范例、不随包） |
 | 机制整核与能力域 crate | 能力仓 `../wasmnest-lib/wasmnest-wasm-core`（机制内核）与 `../wasmnest-lib/wasmnest-*`（能力域 / 传输面 / 引擎） |

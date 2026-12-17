@@ -6,14 +6,14 @@
 //! 文件选择的发起权留在 Rust（能力面口径，同 `platform_picker.rs`），识别对象
 //! 天然限定为「用户刚选中的那个包」，前端不经手任意路径读取面。
 //!
-//! 安装本体不在这里：`plugin_install_from_file`（宿主 `plugin/api_bridge`）带宿主面
+//! 安装本体不在这里：`plugin_install_from_file`（`plugin::commands::install`）带宿主面
 //! 凭证门。前端拿到识别结果后按注册表现状裁决：新 id 直接安装；同 id 已装且
 //! 可升级（user-installed、未运行）经壳确认弹窗走 `upgrade = true` 的就地升级
 //! （升级保数据，安装清数据，两条语义不混用——宿主 install.rs 头注释）。
 //!
-//! 门控口径：desktop 本地命令臂（同 `plugin/lifecycle.rs` 六臂）不带凭证门——
+//! 门控口径：desktop 本地命令臂（同 `app/lifecycle.rs` 六臂）不带凭证门——
 //! 本命令只开一个对话框、读用户刚选的包，并查询该 id 是否留有旧数据（只读判定）；
-//! 有安全边界的安装 / 卸载仍在 `plugin/api_bridge` 凭证门内。
+//! 有安全边界的安装 / 卸载仍在 `plugin::commands::install` / `app::lifecycle` 凭证门内。
 
 use serde::Serialize;
 use std::sync::Arc;
@@ -61,7 +61,7 @@ pub async fn plugin_pick_app_package(
     let Some(file_path) = selection else {
         return Ok(None); // 用户取消选择（与「被拒」可区分：None，不回错误）
     };
-    let path = super::platform_picker::path_to_string(file_path)?;
+    let path = crate::plugin::host::platform_picker::path_to_string(file_path)?;
     let plugin_id = wasmnest_wasm_core::manager::downloader::PluginDownloader::peek_plugin_id_with_archive(
         &wasmnest_plugin_archive::ZipPluginArchive::new(),
         std::path::Path::new(&path),

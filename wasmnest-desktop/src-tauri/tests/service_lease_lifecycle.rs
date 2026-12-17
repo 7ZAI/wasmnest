@@ -33,7 +33,7 @@ use support::sdk_fixture_artifact_bytes;
 use wasmnest_base::service::TRANSPORT_SERVICE_KEY;
 use wasmnest_base::service::{AcquireOutcome, ReleaseOutcome, ServiceRegistry};
 use wasmnest_desktop_lib::db::Database;
-use wasmnest_desktop_lib::plugin::services::{acquire_for_surface, plugin_uses_transport, release_for_surface};
+use wasmnest_desktop_lib::plugin::app::services::{acquire_for_surface, plugin_uses_transport, release_for_surface};
 use wasmnest_desktop_lib::server::composition::install_server_ports;
 use wasmnest_desktop_lib::server::supervisor::ServerSupervisor;
 use wasmnest_desktop_lib::server::transport_service::TransportService;
@@ -141,7 +141,7 @@ async fn service_lease_lifecycle_flow() {
             abi: wasmnest_desktop_lib::wasm_core::runtime::AbiPolicy {
                 form: Some(wasmnest_desktop_lib::wasm_core::runtime::FORM_COMPONENT),
             },
-            host_facts: Arc::new(wasmnest_desktop_lib::plugin::host_facts::DesktopHostFacts),
+            host_facts: Arc::new(wasmnest_desktop_lib::plugin::host::host_facts::DesktopHostFacts),
             platform_picker: None,
             service_registry: Some(registry.clone()),
         },
@@ -286,7 +286,7 @@ async fn service_lease_lifecycle_flow() {
     // ==================== 8. backgroundTransport：租约跟运行期，不跟界面 ====================
     // 服务端型应用：启动成功即持有传输面；界面打开 / 关闭都不改变租约，
     // 停用由内核 `release_all_for` 统一回收。
-    let lifecycle = wasmnest_desktop_lib::plugin::lifecycle::PluginLifecycleManager::new(plugin_host.clone());
+    let lifecycle = wasmnest_desktop_lib::plugin::app::lifecycle::PluginLifecycleManager::new(plugin_host.clone());
     lifecycle
         .activate_after_preauth(BG_HTTP_PLUGIN_ID)
         .await

@@ -23,7 +23,7 @@ use wasmnest_wasm_core::host_api::context::WasmHostContext;
 use wasmnest_wasm_core::permission::PERMISSION_NOTIFY;
 
 use crate::plugin::bindings::wasmnest;
-use crate::plugin::host_app::CtxAppHandle;
+use crate::plugin::host::host_app::CtxAppHandle;
 
 // 能力模块白名单条目（宿主自报；生效白名单 = 内核 IN_CRATE ∪ 宿主自报）。直连绑定域
 // 的自报静态住在本 crate（宿主 lib 即最终二进制）⇒ 无需强制引用行。

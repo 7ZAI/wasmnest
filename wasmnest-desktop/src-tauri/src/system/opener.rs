@@ -3,7 +3,7 @@
 //! 「在系统文件管理器中打开所在目录并选中目标」的桌面实现本体（Windows Shell
 //! COM / macOS `open -R` / Linux `xdg-open`）。两个消费方共用同一份平台实现：
 //! - `commands::open_log_dir`（宿主设置页「打开日志目录」）
-//! - `plugin::platform::platform_reveal_in_dir`
+//! - `plugin::domains::platform::platform_reveal_in_dir`
 //!   （插件原语 `host-platform.reveal-in-dir`，ABI v22）
 //!
 //! 平台细节与历史注释（Windows `\\?\` verbatim 前缀、`SHOpenFolderAndSelectItems`

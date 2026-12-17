@@ -204,7 +204,7 @@ fn host_whitelist_matches_collected_capability_modules() {
     }
     assert!(
         whitelist.contains(&"pty"),
-        "pty 必须由宿主适配器声明进白名单（src/plugin/pty.rs）：{whitelist:?}"
+        "pty 必须由宿主适配器声明进白名单（src/plugin/domains/pty.rs）：{whitelist:?}"
     );
 
     registry.verify_whitelist(&whitelist).unwrap_or_else(|e| {
@@ -227,6 +227,6 @@ fn host_declared_pty_module_has_a_ports_installer() {
     assert!(
         domain_ports.is_some(),
         "装配链必须遍历到宿主自报的 pty 端口装配器\
-         （src/plugin/pty.rs 的 submit_domain_ports_installer!）：取不到 pty 实例级域端口"
+         （src/plugin/domains/pty.rs 的 submit_domain_ports_installer!）：取不到 pty 实例级域端口"
     );
 }

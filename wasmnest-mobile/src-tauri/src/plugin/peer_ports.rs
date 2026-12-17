@@ -5,7 +5,7 @@
 //! 的 `common-host` 绑定层；宿主经依赖导入获得该接口实现，**自身零 WIT 代码**。
 //! 本文件是宿主侧仅剩的一半——注入 lib 定义的平台差异端口，lib 经
 //! `plugin_binding::ports::ports()` 取用（桌面同构先例
-//! `wasmnest-desktop/src-tauri/src/plugin/peer.rs`）。
+//! `wasmnest-desktop/src-tauri/src/plugin/domains/peer.rs`）。
 //!
 //! 三个端口方法即「离宿主无法实现」的三件事：
 //!

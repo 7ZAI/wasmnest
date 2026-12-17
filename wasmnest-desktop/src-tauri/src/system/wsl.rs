@@ -3,7 +3,7 @@
 //! **只提供平台事实：已安装发行版**，不执行命令、不做路径转换。
 //!
 //! v36 交集接口切片：自 wasm-core `system/wsl.rs` 迁入（host-platform
-//! 桌面扩展 4 函数随 WIT impl 落宿主 `src-tauri/src/plugin/platform.rs`，本模块为其
+//! 桌面扩展 4 函数随 WIT impl 落宿主 `src-tauri/src/plugin/domains/platform.rs`，本模块为其
 //! 支撑——内核不再持有 WSL 发行版列举这一桌面平台语义）。
 //!
 //! 曾同时承载「在 WSL 中执行命令」与「Windows → WSL 路径转换」——两者都是

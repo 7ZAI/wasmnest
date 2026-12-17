@@ -11,9 +11,9 @@
 //! `FrontendChannelRegistry` 的单测覆盖，这里只管「接没接、在不在副作用之前」。
 //!
 //! 未纳入本锁的面（显式登记，防「以为锁住了」）：
-//! - `plugin_mark_error` 已按 #48 收口：桌面版本改为 `src/plugin/lifecycle.rs`
+//! - `plugin_mark_error` 已按 #48 收口：桌面版本改为 `src/plugin/app/lifecycle.rs`
 //!   的插件自报面（插件令牌只能标自己），归 `PLUGIN_GATED` 表锁形状；命令桥已
-//!   整体迁宿主 `src/plugin/api_bridge.rs`，桥内裸臂已删除，注册的只有生命周期
+//!   整体迁宿主 `src/plugin/commands/`，桥内裸臂已删除，注册的只有生命周期
 //!   面的身份门版本；
 //! - `update_server_{port,network_config}` / `reset_server_network_config`——当前由
 //!   bedcode 应用前端直接调用（#45），改宿主门会破坏应用，需先裁决归属
@@ -36,10 +36,14 @@ const HOST_GATED: [(&str, &str, &str); 9] = [
     ("plugin_surface_open", "src/commands.rs", "acquire_for_surface"),
     ("plugin_surface_close", "src/commands.rs", "release_for_surface"),
     // #48：启停 / 自启偏好（宿主界面职权，持久化）
-    ("plugin_set_enabled", "src/plugin/lifecycle.rs", "manager.set_enabled"),
+    (
+        "plugin_set_enabled",
+        "src/plugin/app/lifecycle.rs",
+        "manager.set_enabled",
+    ),
     (
         "plugin_set_autostart",
-        "src/plugin/lifecycle.rs",
+        "src/plugin/app/lifecycle.rs",
         "manager.set_autostart",
     ),
     // #45：整份 AppConfig 写入口（含 network / ui / terminal / log）
@@ -47,7 +51,7 @@ const HOST_GATED: [(&str, &str, &str); 9] = [
     // 宿主 UI 职权：退出 / 更新安装 / 日志级别与容量（应用前端可裸 invoke 时
     // 任意应用能退宿主、触发安装、写盘 DoS）
     ("confirm_window_close", "src/commands.rs", "begin_graceful_shutdown"),
-    ("install_update", "src/commands.rs", "updater()"),
+    ("install_update", "src/commands.rs", "build_updater("),
     ("save_log_settings", "src/commands.rs", "config.save"),
     ("set_log_level", "src/commands.rs", "file_level_reload"),
 ];
@@ -57,7 +61,7 @@ const HOST_GATED: [(&str, &str, &str); 9] = [
 /// 与宿主门分开判：这里的门是 `FrontendChannelRegistry::authorize`（插件令牌的
 /// 目标必须等于自己；宿主凭证可代报任意目标），不是 `require_host_frontend`。
 const PLUGIN_GATED: [(&str, &str, &str); 2] = [
-    ("plugin_mark_error", "src/plugin/lifecycle.rs", "mark_error("),
+    ("plugin_mark_error", "src/plugin/app/lifecycle.rs", "mark_error("),
     // 链路加密策略按应用：own-token 目标必须等于自己；副作用先落策略表再落库
     (
         "set_app_link_crypto_policy",
@@ -149,15 +153,15 @@ fn read_source(relative: &str) -> String {
 #[test]
 fn plugin_gated_commands_authorize_before_side_effects() {
     // 旧实现在 wasm-core（跨 crate），桌面经 glob 再导出且直接注册；现在注册的
-    // 是 `src/plugin/lifecycle.rs` 的身份门版本。这条锁防「注册路径改回去 / 本地
+    // 是 `src/plugin/app/lifecycle.rs` 的身份门版本。这条锁防「注册路径改回去 / 本地
     // 定义被删」后命令面静默落回无门版本。
     let bootstrap = read_source("src/bootstrap/run.rs");
     assert!(
-        bootstrap.contains("plugin::lifecycle::plugin_mark_error"),
+        bootstrap.contains("plugin::app::lifecycle::plugin_mark_error"),
         "bootstrap 未注册 identity-gated 的 plugin_mark_error（注册路径改回去了？）"
     );
     assert!(
-        !bootstrap.contains("commands::plugin_mark_error"),
+        !bootstrap.contains("plugin::commands::plugin_mark_error"),
         "bootstrap 仍注册 api_bridge 的无凭证 plugin_mark_error（#48 回接）"
     );
 

@@ -299,7 +299,7 @@ mod tests {
     ///
     /// 能力域 crate 的 provider 侧 `bindgen!` 不得指回端 SDK 生成物目录：
     /// 共享交集域的绑定源必须是**能力域自己的契约文件**（`<crate>/wit/<domain>.wit`）。
-    /// WS 客户端是特例：绑定唯一落点已迁**宿主装配面**（`src/plugin/ws.rs`，
+    /// WS 客户端是特例：绑定唯一落点已迁**宿主装配面**（`src/plugin/domains/ws.rs`，
     /// 指向共享契约真源 `wasmnest-ws-client-engine/wit/ws.wit`），能力域 crate
     /// 不再自报客户端 WIT 模块（D06b）。
     /// 回接形态 = path 又指回端生成物目录（`plugin-sdk-desktop/rust/wit`）或 world 用
@@ -372,7 +372,7 @@ mod tests {
         }
 
         // D06b：WS 客户端绑定唯一落点是宿主装配面，能力域不再自报客户端 WIT 模块
-        let host_ws_path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/plugin/ws.rs");
+        let host_ws_path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/plugin/domains/ws.rs");
         let host_ws_src =
             std::fs::read_to_string(&host_ws_path).unwrap_or_else(|e| panic!("不可读 {}: {e}", host_ws_path.display()));
         let host_ws_code: Vec<&str> = host_ws_src

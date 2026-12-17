@@ -35,13 +35,13 @@
 use std::any::Any;
 use std::sync::Arc;
 
+use crate::system::config::AppConfig;
 use wasmnest_host_kit::ports::{downcast_host, HostPorts};
 use wasmnest_pty_engine::plugin_binding::ports::{BoxedBlocked, BoxedTask, PtyHostConfig, PtyPorts, PtyStreamPorts};
 use wasmnest_pty_engine::PtyEngineConfig;
 use wasmnest_server_websocket::plugin_binding::ports::WsPorts;
 use wasmnest_wasm_core::host_api::check_permission;
 use wasmnest_wasm_core::host_api::context::WasmHostContext;
-use crate::system::config::AppConfig;
 
 // 能力模块白名单条目与强制引用行**必须同处**（本文件），两者不漂移——漏引用 ⇒
 // 该 crate 的 inventory 自报静态不进最终二进制（装载期 missing 方向点名）；漏白名单
@@ -68,14 +68,15 @@ impl HostPtyPorts {
     pub fn from_ctx(ctx: Arc<WasmHostContext>) -> Self {
         // `Arc<WasmHostContext>` → `Arc<dyn HostPorts>`：上下文实现 HostPorts（机制内核的
         // 类型擦除通道），此处只做一次 unsize 转型
-        let ws_ports: Arc<dyn WsPorts> = Arc::new(crate::plugin::ws::HostWsPorts::from_ctx(Arc::clone(&ctx)));
+        let ws_ports: Arc<dyn WsPorts> = Arc::new(crate::plugin::domains::ws::HostWsPorts::from_ctx(Arc::clone(&ctx)));
         let ctx: Arc<dyn HostPorts> = ctx;
         Self { ctx, ws_ports }
     }
 
     /// 装配路径：宿主只交出擦除后的上下文
     pub fn from_erased(ctx: Arc<dyn HostPorts>) -> Self {
-        let ws_ports: Arc<dyn WsPorts> = Arc::new(crate::plugin::ws::HostWsPorts::from_erased(Arc::clone(&ctx)));
+        let ws_ports: Arc<dyn WsPorts> =
+            Arc::new(crate::plugin::domains::ws::HostWsPorts::from_erased(Arc::clone(&ctx)));
         Self { ctx, ws_ports }
     }
 

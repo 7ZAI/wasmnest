@@ -583,7 +583,7 @@ fn test_ws_endpoint_server_domain_roundtrip() {
         assert_eq!(clients.len(), 1, "client C 已登记");
         let client_c_id = clients[0]["clientId"].as_str().expect("clientId").to_string();
 
-        wasmnest_desktop_lib::plugin::ws::purge_for_plugin(PLUGIN_ID);
+        wasmnest_desktop_lib::plugin::domains::ws::purge_for_plugin(PLUGIN_ID);
 
         match ws_client_recv(&mut client_c, std::time::Duration::from_secs(5)).await {
             Some(Message::Close(Some(frame))) => {
@@ -866,10 +866,9 @@ fn test_ws_two_plugin_isolation() {
             let config = wasmnest_desktop_lib::system::config::AppConfig::default().network;
             let port = ws_pick_free_port();
             // WS 端点路由只注册在 WS face（HTTP 与 WS 各自独立端口）
-            let (handle, server) =
-                wasmnest_desktop_lib::server::composition::start_websocket_server(port, &config)
-                    .await
-                    .expect("start host ws server");
+            let (handle, server) = wasmnest_desktop_lib::server::composition::start_websocket_server(port, &config)
+                .await
+                .expect("start host ws server");
             (handle, tokio::spawn(server), port)
         };
 
@@ -908,14 +907,16 @@ fn test_ws_two_plugin_isolation() {
         // 时用与生产同形状的**实例级端口**（每个宿主上下文一份 ⇒ 权限/总线各归其主）
         use wasmnest_server_websocket::plugin_binding as ws;
         use wasmnest_ws_client_engine::engine as ws_client;
-        let ports_a: Arc<dyn ws::ports::WsPorts> =
-            Arc::new(wasmnest_desktop_lib::plugin::ws::HostWsPorts::from_ctx(ctx_a.clone()));
-        let ports_b: Arc<dyn ws::ports::WsPorts> =
-            Arc::new(wasmnest_desktop_lib::plugin::ws::HostWsPorts::from_ctx(ctx_b.clone()));
+        let ports_a: Arc<dyn ws::ports::WsPorts> = Arc::new(
+            wasmnest_desktop_lib::plugin::domains::ws::HostWsPorts::from_ctx(ctx_a.clone()),
+        );
+        let ports_b: Arc<dyn ws::ports::WsPorts> = Arc::new(
+            wasmnest_desktop_lib::plugin::domains::ws::HostWsPorts::from_ctx(ctx_b.clone()),
+        );
         let client_ports_a =
-            wasmnest_desktop_lib::plugin::ws::HostWsClientPorts::from_ctx(ctx_a.clone(), PLUGIN_A);
+            wasmnest_desktop_lib::plugin::domains::ws::HostWsClientPorts::from_ctx(ctx_a.clone(), PLUGIN_A);
         let client_ports_b =
-            wasmnest_desktop_lib::plugin::ws::HostWsClientPorts::from_ctx(ctx_b.clone(), PLUGIN_B);
+            wasmnest_desktop_lib::plugin::domains::ws::HostWsClientPorts::from_ctx(ctx_b.clone(), PLUGIN_B);
         assert_eq!(
             ws::ws_list_endpoints(&ports_b, PLUGIN_B).unwrap(),
             "[]",

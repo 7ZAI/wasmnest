@@ -281,9 +281,7 @@ async fn init_test_app_context() {
                     form: Some(wasmnest_desktop_lib::wasm_core::runtime::FORM_COMPONENT),
                 },
                 // 桌面端事实（宿主注入；内核零端名）
-                host_facts: std::sync::Arc::new(
-                    wasmnest_desktop_lib::plugin::host_facts::DesktopHostFacts,
-                ),
+                host_facts: std::sync::Arc::new(wasmnest_desktop_lib::plugin::host::host_facts::DesktopHostFacts),
                 // 平台选择器：无头夹具不开系统对话框（内核缺省 fail-visible 选择器）
                 platform_picker: None,
                 service_registry: None,

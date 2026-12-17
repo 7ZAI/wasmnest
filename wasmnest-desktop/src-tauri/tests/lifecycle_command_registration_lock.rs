@@ -62,7 +62,7 @@ fn lifecycle_commands_are_registered_in_the_invoke_handler() {
             block.contains(&format!("::{}", name)),
             "命令 {name} 未在 bootstrap/run.rs generate_handler! 注册——\
              壳 invoke 会得到 \"command not found\"，而 Rust 侧照常编译通过。\
-             修法：bootstrap/run.rs 注册 `plugin::lifecycle::{name}`,"
+             修法：bootstrap/run.rs 注册 `plugin::app::lifecycle::{name}`,"
         );
     }
     assert!(
@@ -73,7 +73,7 @@ fn lifecycle_commands_are_registered_in_the_invoke_handler() {
 
 #[test]
 fn lifecycle_commands_are_declared_with_tauri_command_attr() {
-    let lifecycle = read_file("src/plugin/lifecycle.rs");
+    let lifecycle = read_file("src/plugin/app/lifecycle.rs");
     for name in LIFECYCLE_COMMANDS.iter().chain([&SHELL_LIST_COMMAND]) {
         // 声明形态：`#[tauri::command]` 之后 `pub async fn <name>`
         let attr = lifecycle
@@ -90,7 +90,7 @@ fn lifecycle_commands_are_declared_with_tauri_command_attr() {
 #[test]
 fn the_lifecycle_command_face_is_non_empty() {
     // 防判据自身失效：扫描写法坏了会空跑成全绿
-    let lifecycle = read_file("src/plugin/lifecycle.rs");
+    let lifecycle = read_file("src/plugin/app/lifecycle.rs");
     let declared = LIFECYCLE_COMMANDS
         .iter()
         .filter(|name| lifecycle.contains(&format!("pub async fn {name}(")))

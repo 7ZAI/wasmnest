@@ -98,14 +98,14 @@ wasmnest-mobile/src-tauri/resources/plugins/mobile/<id>/     { 同上 }
 | --- | --- |
 | `lib.rs` | crate 入口：模块声明、整核抽出垫片、bench_channel（`#[cfg(debug_assertions)]`）、PluginDevWatcher（emit `plugin:dev-reload`） |
 | `browser_runtime.rs` + `browser_runtime/` | 桌面浏览器运行时（组件分发 / sidecar 生命周期 / CDP 渲染）；子模块 `component_store`（锁 / 下载 / 解包）、`sidecar`（进程生命周期）、`cdp`（协议客户端） |
-| `commands.rs` + `commands/` | 宿主命令面（按域分组；`config_path` / `image_picker` 公共件）；插件命令定义在 `plugin/api_bridge.rs`，注册面直接写真实路径 |
+| `commands.rs` + `commands/` | 宿主命令面（按域分组；`config_path` / `image_picker` 公共件）；插件命令定义在 `plugin/commands/`（按域分文件），注册面直接写真实路径 |
 | `system.rs` · `server.rs` | 系统面（配置 / 日志）/ 服务器（peer 网络命令）；`system/` 与 `server/` 不得反向依赖 `plugin/`（`crate_boundary_lock` 钉住方向） |
-| `plugin.rs` | 宿主侧插件能力面总入口（各域实现汇入 Linker，AbiPolicy 注入） |
-| `plugin/*.rs` | ★ **插件域接线解密入口**：每域一个文件（api_call / app / assets / auth / bindings / connection / crypto / fs / guest_events / host_facts / http / install_picker / lifecycle / mdns / notify / peer / platform / platform_picker / process / pty / task / timer / ws）。**端口 adapter + 白名单条目同处，先读文件头注释** |
-| `assets.rs` | `plugin_get_asset_dir`（启动装配解析的唯一 plugins_dir，含 dev 回退） |
-| `crypto.rs` | 宿主加密引擎（无业务语义的中性原语） |
+| `plugin.rs` | 宿主侧插件能力面总入口（二级分层声明 + `require_host_frontend` 宿主门 + AbiPolicy 注入） |
+| `plugin/{app,domains,commands,host}/` | ★ **插件域接线解密入口**（2026-12-17 二级分层）：`app/` 应用生命周期编排与装配（lifecycle / services / assets / dev_watcher）；`domains/` 能力域接线每域一文件（api_call / app / audio / auth / browser / clipboard / connection / crypto / fs / http / mdns / notify / peer / platform / process / pty / task / timer / tunnel / ws，端口 adapter + 白名单条目同处）；`commands/` 前端 invoke 命令面（identity / registry / activation / diagnostics / storage / invoke / auth / install / install_picker）；`host/` 平台缝（host_adapters / host_app / host_facts / peer_ctx / platform_picker）；根保留 `bindings` / `guest_events` / `test_ctx`。**先读文件头注释** |
+| `plugin/app/assets.rs` | `plugin_get_asset_dir`（启动装配解析的唯一 plugins_dir，含 dev 回退） |
+| `plugin/domains/crypto.rs` | 宿主加密引擎（无业务语义的中性原语） |
 | `first_party_dirs.rs` | 第一方免弹窗归属清单 |
-| `mdns.rs` · `server/` | mDNS 发现 / 服务器实现 |
+| `plugin/domains/mdns.rs` · `server/` | mDNS 发现 / 服务器实现 |
 | `system/logging.rs` | tracing 装配（reload filter / 前端落盘） |
 | `tests/` | 集成测试 + 大量锁：`capabilities_lock.rs`（CSP 三层封锁，见 docs/frontend.md §2.2）、`capability_crates_no_product_ids.rs`（宿主零业务类型）、`capability_crates_unit_tests_only.rs`、`hot_path_logging_lock.rs`、`component_e2e.rs`、`domain_contract_structure_locks.rs`、`empty_dir_lock.rs`、`production_artifacts_probe.rs` 等（头注释各自点名锁什么） |
 
@@ -196,7 +196,7 @@ wasmnest-mobile/src-tauri/resources/plugins/mobile/<id>/     { 同上 }
 | 改多任务卡片（真实实例 / 卡片尺寸） | `wasmnest-desktop/src/shell/components/ShellTaskSwitcher.vue` + `src/shell/mount/{AppSurfaceTile.vue,appSurfaceRegistry.ts,appSurfaceFlight.ts,useAppMount.ts}`（`attachPreview` / `fitPreview` / `detachPreview` = 实例搬运与缩放（contain 等比缩小到整幅可见；2026-11-04 取代 cover 裁切；2026-11-06 起 `attachPreview` / `fitPreview` 可传显式盒子尺寸 `PreviewBoxSize`，由 `recentsThumbSize` 解算、首帧即准）；`returnAppSurfaceToSlot` = 普通收起送回挂载槽；**2026-12-13 槽 ↔ 卡改缩放飞行**（`flyAppSurfaceToPreview` / `flyAppSurfaceToSlot` / `whenAppSurfaceLanded`）：前台实例入场时飞进自己的卡、收起 / 切换时该回槽的实例飞回槽，层的进出场由 `entering` / `leaving` 驱动并在淡出期间保持卡片挂载（`<Transition>` 会在离场开始时就卸载卡片组件、实例被提前摘走）；**飞行与层淡入淡出逐帧写 `transform` / `opacity`、不挂 CSS 过渡 / 动画**（WebKitGTK 2.54 合成器动画结束帧回放：CSS transition / WAAPI / @keyframes 均复现，逐帧写 0/3），层淡入淡出见 `mount/layerFade.ts`、时长 / 曲线见 `mount/motion.ts`）+ `src/shell/composables/recentsLayout.ts`（卡片尺寸 = 高度优先（行高 × 0.94 夹 `[300, 620]`）+ 卡宽 = 缩略区宽（由卡高按应用区比例反解）+ 描边；横向放不下按列宽等比收窄。2026-11-07 撤除外框收缩系数：它让缩略区比例变 `0.88 × aspect`、contain 必然留边，与「铺满」互斥；`RecentsCardMetrics` / `recentsThumbSize`）；卡片 = 保活实例本身（2026-10-30 起不再有应用自绘预览面）；应用侧内容裁决在 `../wasmnest-apps`；跑桌面 `test:run` + 真实 `tauri:dev` 目验（多实例实时渲染成本） |
 | 改移动宿主壳 / 运行面 / 注册表 / 多任务卡 / 快捷卡片 | `wasmnest-mobile/src/shell/registry.ts`（职责边界：只注册不决策）+ `surfaceAppRegistry.ts`（每应用独立 Vue 应用；`attach` / `detach` / `attachPreview` / `fitPreview` / `detachPreview` / `dispose`）+ `surfaceRuntime.ts`（注册表单例 + 对账 + 卡片搬运包装）+ `surfaceIntent.ts`（快捷卡片 → 运行面的入口意图通道：按 appId 排队 / 订阅补投 / 停用清空）+ `components/screens/ShellSwitcherScreen.vue` / `components/ShellSurfaceTile.vue`（运行中卡展示真实实例，未运行卡回退图标 + 元信息）+ 快捷卡片面 `slotCards.ts`（展示上限）+ `composables/useSlotCarousel.ts`（自动轮播）+ SDK `src/ui/QuickCard.vue`（公共外观）+ 移动 SDK `src/types.ts`（`UIRegistry`）+ 悬浮导航（App 根装配，`components/ShellFloatingNav.vue`；返回键与系统返回同源：壳内 `composables/useShellSystemBack.ts` 的 `useShellBackAction`，壳外整页路由 `router/standaloneBack.ts`；壳内屏栈见 `composables/useShellNavigation.ts`）+ docs/architecture.md §2；优先移动 SDK dev-shell 预览，真机 `tauri:android:dev` 验证 |
 | 改前端动效 / 过渡 / 手势反馈 | `docs/frontend.md` §4.3（7 个动效 skill 的分工与本仓硬边界：无动效运行时依赖 / 单文件产物 / 禁止常驻动画 / 必须 reduced-motion / detach 不卸载）+ 现有取值真源与锁：桌面 `src/utils/pageTransition.ts` + `src/style.css` 的 `.page-*` / `.page-swap` 段 + `src/__tests__/style/pageTransition.test.ts`（时长 token 单一来源 + reduce 分支）；动效编排先例 `useSlotCarousel`（切后台 / reduced motion 停走）；含动效改动必须显式 `/skill:review-animations` 审；跑该端 `test:run` + 真实 webview 目验（桌面 `tauri:dev` / 移动真机） |
-| 改插件机制 / 生命周期 / 能力接线（Rust） | 该端 `src-tauri/src/plugin/**`（每域一个文件，端口 adapter + 白名单条目同处，**先读文件头注释**）+ 能力仓对应 crate；跑该端 `cargo test` |
+| 改插件机制 / 生命周期 / 能力接线（Rust） | 该端 `src-tauri/src/plugin/**`（`app/` 生命周期 / `domains/` 能力域接线 / `commands/` 命令面 / `host/` 平台缝；每域一文件，端口 adapter + 白名单条目同处，**先读文件头注释**）+ 能力仓对应 crate；跑该端 `cargo test` |
 | 改权限 / 授权闸门 | 本端 SDK `rust/src/permission.rs`（词汇真源）+ docs/contracts.md §4 + docs/security.md §1；生成物重出（桌面 SDK 目录 `pnpm run gen:permissions`）；跑相关锁 |
 | 改 WIT / ABI / 契约 | docs/contracts.md §2/§3 全链 + `scripts/compose-wit.mjs`；**不在端生成物里改**；改完重拼、重建受影响 app 产物、同步 manifest |
 | 改 WIT 包划分 / 加能力域包（ADR 0061） | 能力仓 crate 的 `wit/<domain>.wit`（`package` 行 + `WIT_PACKAGE`）→ 端 `compose.json` 的 `caps.<key>.{file,package}` → 端 `wit-src/` 新分片（含 `world cap-<key>`）→ `node scripts/compose-wit.mjs --all` → 宿主 `MODULE_INTERFACES` / SDK import 路径按包改写 → docs/testing.md §3「拆包最小验证集」；顶层 `wit/` 只放 `wasmnest:plugin` 包（其余进 `deps/`） |
@@ -214,7 +214,7 @@ wasmnest-mobile/src-tauri/resources/plugins/mobile/<id>/     { 同上 }
 
 ## 7. 代码查找纪律
 
-- 探索定位**先读目录级头注释**：本文 §1 树 → 目标目录（如 `src-tauri/src/plugin/` 每域一个文件，头注释写明职责与接线口径）→ 再 `ls` / `rg` 找文件；禁止未读头注释就全仓盲 grep。
+- 探索定位**先读目录级头注释**：本文 §1 树 → 目标目录（如 `src-tauri/src/plugin/` 二级分层：`commands/` / `app/` / `domains/` / `host/`，头注释写明职责与接线口径）→ 再 `ls` / `rg` 找文件；禁止未读头注释就全仓盲 grep。
 - 两端同构文件（`frontendLogger` / `invoke` / `check-target-size` / `dev-run` / i18n 等）改动前先看另一端是否有同源副本——同构纪律要求同批修改或写明只改一端的原因。
 - 生成物与源文件同名混淆高发（`rust/wit` vs `compose.json`；权限词汇 vs `permission.rs`）：改前确认自己在改「真源」还是「生成物」（docs/contracts.md §2.3）。
 - 锁索引：分析「为什么这么写」时，优先找同名 `.test.ts` / `*_lock.rs`——本仓大量设计约束以锁形态存在，读锁最快（锁清单见 §8）。

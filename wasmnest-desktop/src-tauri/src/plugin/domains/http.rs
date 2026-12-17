@@ -48,7 +48,7 @@ use crate::plugin::bindings::wasmnest;
 // 该 crate 的 inventory 自报静态不进最终二进制（装载期 missing 方向点名）；漏白名单
 // ⇒ unlisted 方向点名。判据：白名单条目与强制引用行必须同处，漏一处即装载期点名。
 wasmnest_host_kit::expect_host_module!(wasmnest_server_http::plugin_binding::MODULE_NAME);
-use crate::plugin::host_app::CtxAppHandle;
+use crate::plugin::host::host_app::CtxAppHandle;
 use wasmnest_server_http as _;
 
 /// 端口的宿主实现

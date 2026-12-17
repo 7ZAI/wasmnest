@@ -7,7 +7,7 @@
 //!
 //! **落点变迁**：原住 wasm-core `utils/auth/test_tokens.rs`（依赖其内部
 //! `test_seed_plugin_secret`）；host-auth 域（含该种子函数）迁宿主
-//! `src/plugin/auth.rs` 后，本夹具**随依赖迁回 lib**——
+//! `src/plugin/domains/auth.rs` 后，本夹具**随依赖迁回 lib**——
 //! 旧理由（「迁回会让 wasm-core 自己的闭环测试失去造 token 通路」）随域迁出失效。
 //! 消费方 = lib 集成测试（`src-tauri/tests/*`：session_e2e / system_component_test /
 //! auth_center_perf），经 `wasmnest_desktop_lib::utils::auth::test_tokens` 消费；
@@ -37,7 +37,7 @@ pub fn seed_keyring(host_ctx: &WasmHostContext, center_plugin_id: &str, key: &[u
         "keys": { "1": hex::encode(key) },
     })
     .to_string();
-    crate::plugin::auth::test_seed_plugin_secret(host_ctx, host_ctx, center_plugin_id, "jwt.keyring", &value)
+    crate::plugin::domains::auth::test_seed_plugin_secret(host_ctx, host_ctx, center_plugin_id, "jwt.keyring", &value)
         .unwrap_or_else(|e| panic!("seed auth center keyring failed: {e}"));
 }
 

@@ -1,6 +1,6 @@
 //! host-crypto 端到端（wasm-core 纯净性收口票 02 批次 04）
 //!
-//! WIT 实现迁宿主（`src/plugin/crypto.rs`，路径 B：宿主自带 bindgen + `Host` impl +
+//! WIT 实现迁宿主（`src/plugin/domains/crypto.rs`，路径 B：宿主自带 bindgen + `Host` impl +
 //! 域函数同处）后的 **wasm→宿主原语通路**验证——插件从 wasm 侧按名调用宿主加密引擎
 //! 原语（AEAD 往返 + 未知名 fail-visible + X25519 双端共享 + KDF 派生），验证「插件
 //! 真正用起来了」而非仅 SDK 绑定可编译。

@@ -763,7 +763,7 @@ pub fn report_frontend_log(logs: Vec<FrontendLogEntry>) {
 
 // ==================== 插件命令 ====================
 
-// 插件系统命令定义在 `plugin/api_bridge.rs`，注册面直接写真实路径
+// 插件系统命令定义在 `plugin/commands/`，注册面直接写真实路径
 // （`bootstrap/run.rs`）。本文件只保留 app 前端白名单查询这一条宿主命令，
 // 不再做 glob / 逐个再导出——`#[tauri::command]` 生成的 `__cmd__*` 辅助项
 // 不会随 `pub use` 再导出，经 `commands::plugin_*` 注册会让 generate_handler!
@@ -772,7 +772,7 @@ pub fn report_frontend_log(logs: Vec<FrontendLogEntry>) {
 /// app 前端 env.invoke 白名单（审计/DX 面，非安全边界）
 ///
 /// 真源语义：app 挂载环境的 `env.invoke` 只放行本表命令；安全边界仍在 Rust 命令门禁
-/// （管理类命令的宿主面凭证门，见宿主 `plugin/api_bridge`）。来源 = 2026-10-24 全仓盘点
+/// （管理类命令的宿主面凭证门，见宿主 `plugin/commands`）。来源 = 2026-10-24 全仓盘点
 ///（2026-10-24 全仓盘点）：auth-center / monitor 调 plugin_list_loaded，bedcode 调设置三命令；
 /// 2026-11-03 增链路加密**只读**能力查询；2026-11-04 应用策略写入口改为 app 通道
 /// 令牌门（`set_app_link_crypto_policy`），不在本白名单——白名单是无身份代理，
@@ -847,7 +847,7 @@ pub async fn surface_open_lease(app_id: &str) -> Result<()> {
         return Ok(());
     }
     let ctx = crate::system::app_context::AppContext::global();
-    crate::plugin::services::acquire_for_surface(ctx.service_registry(), app_id, "plugin_surface_open")
+    crate::plugin::app::services::acquire_for_surface(ctx.service_registry(), app_id, "plugin_surface_open")
         .await
         .map_err(crate::AppError::Internal)
 }
@@ -882,7 +882,7 @@ pub async fn surface_close_lease(app_id: &str) -> Result<()> {
         return Ok(());
     }
     let ctx = crate::system::app_context::AppContext::global();
-    crate::plugin::services::release_for_surface(ctx.service_registry(), app_id, "plugin_surface_close")
+    crate::plugin::app::services::release_for_surface(ctx.service_registry(), app_id, "plugin_surface_close")
         .await
         .map_err(crate::AppError::Internal)
 }
@@ -1053,7 +1053,12 @@ pub async fn get_app_link_crypto_policy(
     credential: String,
     plugin_host: State<'_, Arc<PluginHost>>,
 ) -> Result<link_crypto::EncryptionPolicy> {
-    crate::plugin::api_bridge::authorize_plugin_call(plugin_host.inner(), webview.label(), &plugin_id, &credential)?;
+    crate::plugin::commands::identity::authorize_plugin_call(
+        plugin_host.inner(),
+        webview.label(),
+        &plugin_id,
+        &credential,
+    )?;
     Ok(link_crypto::app_policy(&plugin_id))
 }
 
@@ -1073,7 +1078,12 @@ pub async fn set_app_link_crypto_policy(
     plugin_host: State<'_, Arc<PluginHost>>,
     db: State<'_, Arc<std::sync::Mutex<Database>>>,
 ) -> Result<()> {
-    crate::plugin::api_bridge::authorize_plugin_call(plugin_host.inner(), webview.label(), &plugin_id, &credential)?;
+    crate::plugin::commands::identity::authorize_plugin_call(
+        plugin_host.inner(),
+        webview.label(),
+        &plugin_id,
+        &credential,
+    )?;
     if !plugin_host.is_activated(&plugin_id).await {
         return Err(crate::AppError::Plugin(format!("Plugin {plugin_id} is not activated")));
     }

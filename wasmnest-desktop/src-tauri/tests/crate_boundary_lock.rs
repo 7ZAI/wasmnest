@@ -136,7 +136,7 @@ const ALLOWED_DOWNWARD_EDGES: &[(&str, &[&str])] = &[
     ("wasmnest-discovery-engine", &["wasmnest-host-kit"]),
     // host-pty 能力域（引擎体迁入后整面迁出）：引擎面 + WIT 接线 +
     // 域机制都住在本 crate（自带 `bindgen!` + `HostModule` 自报）；端口 adapter 自
-    // 住宿主 `src/plugin/pty.rs`（宿主直接消费，wasm-core 不再依赖
+    // 住宿主 `src/plugin/domains/pty.rs`（宿主直接消费，wasm-core 不再依赖
     // 本 crate）。向下边与四域同形：基础层（错误 / 常量）+ 机制内核 host-kit
     // （`WasmPluginState` / `HostModule` / `ModuleEntry` 是 `add_to_linker` 与自报
     // 的前提，与 http / ws / peer-net / discovery 完全一致）。
@@ -157,7 +157,7 @@ const ALLOWED_DOWNWARD_EDGES: &[(&str, &[&str])] = &[
             "wasmnest-server-peer-net",
             "wasmnest-server-http",
             // `wasmnest-pty-engine` 边已摘除（端口 adapter 随域迁宿主
-            // `src/plugin/pty.rs` 且内核不再引用该 crate）。
+            // `src/plugin/domains/pty.rs` 且内核不再引用该 crate）。
             //
             // **peer / ws / http 三条边仍是保留边**（本清单 + 下方 REQUIRED 表同时登记）：
             // 内核继续消费这些 crate 的**引擎面**（peer 的 `PeerCtx` 类型 / ws / http
@@ -209,7 +209,7 @@ const REQUIRED_DOWNWARD_EDGES: &[(&str, &str)] = &[
     //
     // 端事实收口（2026-10-13，同批）：wasm-core → server-core 的**生产必填边已摘除**
     // ——`network.port` 不再由内核直读 ServerSupervisor，改由桌面宿主实现
-    // `HostFactsPort`（`src-tauri/src/plugin/host_facts.rs`）并经
+    // `HostFactsPort`（`src-tauri/src/plugin/host/host_facts.rs`）并经
     // `PluginHost::new` 注入；server-core 降为 wasm-core 的 dev-dependency
     // （`host_harness` 测试起服），故本表不再要求生产边（ALLOWED 仍登记 dev 边）。
     // wasm-core → ws / peer-net / http 三条必须边已摘除：内核生产树对三个传输面
@@ -229,12 +229,16 @@ const REQUIRED_DOWNWARD_EDGES: &[(&str, &str)] = &[
 /// 两个例外都只**读**注册表、不装配面、不调 `serve()`：
 /// - `src/commands.rs`：`get_link_crypto_app_policies` 枚举 HTTP / WS 端点注册表
 ///   （`list_all()`）展示「哪些应用当前有暴露面」，是审计读模型。
-/// - `src/plugin/http.rs`：`HostTransportEndpointUsage::has_endpoints` 把两个
+/// - `src/plugin/domains/http.rs`：`HostTransportEndpointUsage::has_endpoints` 把两个
 ///   `count_by_owner` 合并成内核 `backgroundTransport` 租约要问的一个窄问题
 ///   （该插件启动链路内是否已注册对外端点），是宿主端口实现，不是接线点。
 ///
 /// 新增写面 / 装配面后仍必须回组合根。
-const BOTH_FACES_ALLOWLIST: &[&str] = &["src/server/composition.rs", "src/commands.rs", "src/plugin/http.rs"];
+const BOTH_FACES_ALLOWLIST: &[&str] = &[
+    "src/server/composition.rs",
+    "src/commands.rs",
+    "src/plugin/domains/http.rs",
+];
 
 /// 宿主源码里**允许**调 `ports::init`（装全局端口注册表）的文件（断言 ⑤ 的登记表）
 ///

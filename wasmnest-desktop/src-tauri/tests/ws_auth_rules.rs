@@ -123,9 +123,7 @@ async fn init_test_app_context() {
                 abi: wasmnest_wasm_core::runtime::AbiPolicy {
                     form: Some(wasmnest_desktop_lib::wasm_core::runtime::FORM_COMPONENT),
                 },
-                host_facts: std::sync::Arc::new(
-                    wasmnest_desktop_lib::plugin::host_facts::DesktopHostFacts,
-                ),
+                host_facts: std::sync::Arc::new(wasmnest_desktop_lib::plugin::host::host_facts::DesktopHostFacts),
                 platform_picker: None,
                 service_registry: None,
             },

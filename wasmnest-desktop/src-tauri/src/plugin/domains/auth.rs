@@ -3,7 +3,7 @@
 //! 自内核迁出（原 `host_api/auth.rs` 已删除，内核反向锁
 //! `auth_domain_must_not_return_to_wasm_core` 防回接）。与 pty / mdns / ws / http
 //! 等「窄端口」域不同，host-auth-center **没有独立能力 crate**——装配方就是宿主本
-//! crate（孤儿规则见 [`super::bindings`]），域函数与 WIT impl 同处。
+//! crate（孤儿规则见 [`crate::plugin::bindings`]），域函数与 WIT impl 同处。
 //!
 //! ## 域面形状
 //!

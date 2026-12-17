@@ -259,7 +259,7 @@ pub fn register_core_lifecycle_hooks() {
         }
     });
 
-    // 浏览器 sidecar 回收（优先级 12）由 `plugin::browser::register_shutdown_hook`
+    // 浏览器 sidecar 回收（优先级 12）由 `plugin::domains::browser::register_shutdown_hook`
     // 自注册——`system` 不反向依赖插件域；bootstrap 在装配期调用它。
 
     // PluginHost 通知插件关闭 — 优先级 15，在 deactivate 之前

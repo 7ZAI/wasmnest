@@ -57,7 +57,7 @@ asset 协议取件动态 import 挂载，宿主不 import 任何 app 源码。�
 - `wasmnest-desktop/src/shell/ShellHost.vue:97` —— 壳装载挂载包、不 import app 源码
 - `wasmnest-desktop/src/i18n/host-zh-CN.ts:296`、`host-en.ts:304` —— 应用整包挂载面两态文案注释
 - `wasmnest-desktop/src-tauri/src/lib.rs:522`、`:751`、`:954` —— asset 协议同源取件与整包目录装配
-- `wasmnest-desktop/src-tauri/src/plugin.rs:31`、`src-tauri/src/plugin/assets.rs:1` —— 挂载包目录宿主事实
+- `wasmnest-desktop/src-tauri/src/plugin.rs:31`、`src-tauri/src/plugin/app/assets.rs:1` —— 挂载包目录宿主事实
 - `wasmnest-desktop/src-tauri/tests/app_bundle_asset_scope_lock.rs:3` —— asset scope 锁背景
 - `wasmnest-desktop/src-tauri/tests/retired_session_command_lock.rs:33` —— 宿主 shell 前端退役扫描口径
 

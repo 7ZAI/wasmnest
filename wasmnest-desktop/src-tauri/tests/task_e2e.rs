@@ -429,7 +429,8 @@ fn test_task_execute_batch_empty_units_rejected() {
     let (_, host_ctx) = setup_wasm_runtime();
     let plugin = task_fixture_plugin_id();
     wasmnest_desktop_lib::wasm_core::host_api::grant_permissions(&host_ctx, &plugin, &["task:run"]);
-    let err = wasmnest_desktop_lib::plugin::task::execute_batch(&host_ctx, &plugin, r#"{"units":[]}"#).unwrap_err();
+    let err =
+        wasmnest_desktop_lib::plugin::domains::task::execute_batch(&host_ctx, &plugin, r#"{"units":[]}"#).unwrap_err();
     assert!(err.contains("no units"), "got: {err}");
 }
 
@@ -457,7 +458,8 @@ fn test_task_execute_batch_unknown_kind_fails_in_that_unit_only() {
         "jobTimeoutMs": 60000,
     })
     .to_string();
-    let raw = wasmnest_desktop_lib::plugin::task::execute_batch(&host_ctx, &plugin, &plan).expect("batch runs");
+    let raw =
+        wasmnest_desktop_lib::plugin::domains::task::execute_batch(&host_ctx, &plugin, &plan).expect("batch runs");
     let v: serde_json::Value = serde_json::from_str(&raw).expect("results json");
     let results = v["results"].as_array().expect("results array");
     assert_eq!(results.len(), 2, "fail-collect：所有单元都有结果条目");

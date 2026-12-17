@@ -4,7 +4,7 @@
 //! 请求 → 等待 → id/属主校验 → 清理）是内核互调**机制**（`host_api/api.rs` 的
 //! `api_call` + `ReplyHandler`），内核的 `intercall` 与 `auth_center` 桥接经
 //! `call_plugin_api_host` 消费同一条编排。编排留内核，装配方自带 bindgen（孤儿
-//! 规则见 [`super::bindings`]）。
+//! 规则见 [`crate::plugin::bindings`]）。
 //!
 //! 语义：无权限门——互调的准入判据是**目标 api 的声明登记**
 //! （`ApiRegistry`，门禁在总线 `bus_publish` 内），不是权限位；调用方身份取

@@ -3,7 +3,7 @@
 //! 自 wasm-core `manager/runtime/tests/pty_e2e.rs` 迁入（wasm-core 纯净性收口票 02
 //! 批次 02）：这些用例跨 crate（wasm-core 运行时 + pty-engine 域 + 宿主端口 adapter），
 //! 跨 crate 集成测试一律住宿主 `src-tauri/tests/`——wasm-core 已不依赖
-//! `wasmnest-pty-engine`，也不再持有 pty 端口 adapter（真源见 `src/plugin/pty.rs`）。
+//! `wasmnest-pty-engine`，也不再持有 pty 端口 adapter（真源见 `src/plugin/domains/pty.rs`）。
 //!
 //! 共享脚手架从 wasm-core 的 `mod tests` 改为 `mod support`（pty 一族断言助手 /
 //! fixture 只读读取 / e2e 串行锁 / 超时兜底）；用例本体逐字保留。

@@ -37,7 +37,7 @@ pub mod utils;
 // **`pty` 不在再导出名单里**：host-pty 能力域（引擎 + WIT 接线 + 域机制）已整面迁到
 // `wasmnest-pty-engine`，内核不再有 PTY 面可垫；调用点一律写显式路径
 // `wasmnest_pty_engine::plugin_binding::*`。宿主侧端口 adapter 落
-// `crate::plugin::pty`（原 wasm-core `host_api/pty.rs`）。
+// `crate::plugin::domains::pty`（原 wasm-core `host_api/pty.rs`）。
 pub use wasmnest_wasm_core as wasm_core;
 // T09：核心不再有 `db` 垫片；宿主主库类型真源 = 唯一 SQLite 实现 crate。
 // 保 `crate::db::Database` 既有路径（宿主域/命令面大量引用）。

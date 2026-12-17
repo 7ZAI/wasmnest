@@ -128,7 +128,9 @@ pub fn setup_wasm_runtime() -> (WasmRuntime, Arc<WasmHostContext>) {
         sqlite_storage_parts(),
     );
     runtime.set_guest_events(Arc::new(wasmnest_desktop_lib::plugin::guest_events::DesktopGuestEvents));
-    ctx.set_host_facts(Arc::new(wasmnest_desktop_lib::plugin::host_facts::DesktopHostFacts));
+    ctx.set_host_facts(Arc::new(
+        wasmnest_desktop_lib::plugin::host::host_facts::DesktopHostFacts,
+    ));
     (runtime, ctx)
 }
 
@@ -166,7 +168,7 @@ pub fn sqlite_storage_parts_for_db(
 }
 // 常用类型 re-export（05c 批量迁移文件的公共面；pty 一族见文末 host-pty 段）
 pub use wasmnest_desktop_lib::db::Database;
-pub use wasmnest_desktop_lib::plugin::pty::HostPtyPorts;
+pub use wasmnest_desktop_lib::plugin::domains::pty::HostPtyPorts;
 pub use wasmnest_desktop_lib::system::config::AppConfig;
 pub use wasmnest_desktop_lib::wasm_core::config::CallModel;
 pub use wasmnest_desktop_lib::wasm_core::host_api::context::WasmHostContext;
@@ -284,7 +286,7 @@ fn host_assembly_parts() -> wasmnest_desktop_lib::wasm_core::manager::host::Host
         abi: wasmnest_wasm_core::runtime::AbiPolicy {
             form: Some(wasmnest_desktop_lib::wasm_core::runtime::FORM_COMPONENT),
         },
-        host_facts: std::sync::Arc::new(wasmnest_desktop_lib::plugin::host_facts::DesktopHostFacts),
+        host_facts: std::sync::Arc::new(wasmnest_desktop_lib::plugin::host::host_facts::DesktopHostFacts),
         platform_picker: None,
         service_registry: None,
     }

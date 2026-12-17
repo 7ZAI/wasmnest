@@ -11,7 +11,7 @@
 //! `auth_center` 裁决面/桥接门留在本模块（auth 桥接是宿主薄壳）；注册表真源仍在
 //! wasm-core 的 `host_api::auth_center`（WIT 绑定面），本模块单向依赖取用。
 //!
-//! host-auth 域（含 `test_seed_plugin_secret` 种子函数）迁宿主 `src/plugin/auth.rs`
+//! host-auth 域（含 `test_seed_plugin_secret` 种子函数）迁宿主 `src/plugin/domains/auth.rs`
 //! 后，`test_tokens` 测试夹具随依赖**迁回本模块**。消费方 = lib 集成测试
 //!（session_e2e / system_component_test / auth_center_perf）。
 

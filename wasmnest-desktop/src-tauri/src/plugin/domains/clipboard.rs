@@ -20,7 +20,7 @@ use wasmnest_wasm_core::host_api::context::WasmHostContext;
 use wasmnest_wasm_core::permission::{PERMISSION_CLIPBOARD_READ, PERMISSION_CLIPBOARD_WRITE};
 
 use crate::plugin::bindings::wasmnest;
-use crate::plugin::host_app::CtxAppHandle;
+use crate::plugin::host::host_app::CtxAppHandle;
 
 // 能力模块白名单条目
 wasmnest_host_kit::expect_host_module!(MODULE_NAME);

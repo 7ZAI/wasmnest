@@ -1,10 +1,19 @@
-//! 宿主侧插件能力面：能力域端口 adapter 与宿主侧能力实现
+//! 宿主侧插件能力面：应用生命周期编排 + 能力域接线 + 命令面
 //!
 //! **为什么存在这个目录**：
 //! 内核只留「应用无关的通用引擎」；能力域实现搬进 `packages/` 的能力 crate 后，
 //! 剩下**宿主侧那一半**（端口 adapter / 强制引用行 / 白名单条目 / 生命周期接线）
 //! 一律落在本目录——每个域一个文件，几样东西**同处**，避免「注册在 A、装配在 B」
 //! 的静默漂移。
+//!
+//! **二级分层**（2026-12-17 按性质拆分，与移动端 `plugin/host_domains` +
+//! `plugin/manager` 对齐）：
+//! - [`app`] —— 应用生命周期编排与装配（lifecycle / services / assets / dev_watcher）；
+//! - [`domains`] —— 能力域宿主接线（端口 adapter + WIT impl，每域一文件）；
+//! - [`commands`] —— 前端 invoke 命令面（原 `api_bridge.rs` 按域拆分）；
+//! - [`host`] —— 宿主平台缝（句柄 / 事实 / 选择器 / provider 登记）；
+//! - 本层根 —— WIT 绑定（[`bindings`]）、guest 事件派发（[`guest_events`]）、
+//!   测试上下文（[`test_ctx`]）。
 //!
 //! 接线口径（host-kit 装配自报面）：
 //!
@@ -22,65 +31,18 @@
 //! 宿主无实现；实现本体除 fs 三函数（内核 `host_api/fs.rs` 提 pub 双消费者机制）外
 //! 随域走宿主。2026-10-13 通知功能统一后：
 //! `host-events-desktop` 退役，`notify` 归共享域契约 `host-notify`，桌面实现落
-//! 本目录 `notify.rs`。
+//! `domains/notify.rs`。
 
-pub mod api_bridge;
-pub mod api_call;
 pub mod app;
-/// 应用前端挂载包目录的宿主事实（壳装载 app 整包的路径真源）
-pub mod assets;
-/// 音频采集（host-audio）能力域端口 adapter 与装配自报
-pub mod audio;
-pub mod auth;
 pub mod bindings;
-/// 浏览器渲染（host-browser 能力域端口 adapter + 装配自报）
-pub mod browser;
-/// 宿主侧窄口适配器（T10；`bootstrap/run.rs` 在**生产装配**里注入
-/// `HostStorageParts`，故本模块不得门控——release 也要编入）
-pub mod host_adapters;
-/// 宿主应用句柄登记（T10）
-pub mod host_app;
+pub mod commands;
+pub mod domains;
+/// 桌面 guest 事件派发器：`events` 导出的调用契约面
+pub mod guest_events;
+pub mod host;
 /// 宿主侧测试上下文构造（T09；仅 dev/test 构建）
 #[cfg(any(test, debug_assertions))]
 pub mod test_ctx;
-
-/// 剪贴板（共享域契约 `host-clipboard` 的桌面实现）
-pub mod clipboard;
-pub mod connection;
-pub mod crypto;
-/// 开发模式插件产物监听（notify + 前端 dev-reload 事件）：平台驱动住宿主
-#[cfg(debug_assertions)]
-pub mod dev_watcher;
-pub mod fs;
-/// 桌面 guest 事件派发器：`events` 导出的调用契约面
-pub mod guest_events;
-/// 宿主端事实（平台标识 / 入站服务器端口）——wasm-core 单形态收口后从内核迁出的
-/// 端差异实现（内核只持 `HostFactsPort` 端口词汇）
-pub mod host_facts;
-pub mod http;
-/// 外部应用包安装的选取与识别（原生对话框 + peek 应用 id；安装本体在 api_bridge 凭证门内）
-pub mod install_picker;
-/// 宿主侧插件生命周期编排层（与移动端 PluginManager 同构；2026-10-17 lifecycle-sync）
-pub mod lifecycle;
-pub mod mdns;
-/// 通知（共享域契约 `host-notify` 的桌面实现；2026-10-13 自 events.rs 统一迁来）
-pub mod notify;
-pub mod peer;
-/// 对等网络上下文装配端口的宿主侧登记（provider 捕获本端句柄；核心零 `PeerCtx` 类型）
-pub mod peer_ctx;
-pub mod platform;
-/// 平台选择器（`host-platform.pick-*` 的桌面实现：原生对话框）——与 `host_facts`
-/// 同批从内核迁出的端差异实现（内核只持 `PlatformPickerPort` 端口词汇）
-pub mod platform_picker;
-pub mod process;
-pub mod pty;
-/// 应用作用域服务租约的宿主侧 acquire 薄壳（endpoint 注册 → net.transport）
-pub mod services;
-pub mod task;
-pub mod timer;
-/// 内网穿透（`host-tunnel`）：端口 adapter + 对等面启动器 + 装配自报
-pub mod tunnel;
-pub mod ws;
 
 /// 宿主面凭证门（管理类命令只认宿主前端凭证）
 ///

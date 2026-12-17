@@ -26,7 +26,7 @@ mod support;
 use std::sync::Arc;
 
 use support::*;
-use wasmnest_desktop_lib::plugin::lifecycle::{
+use wasmnest_desktop_lib::plugin::app::lifecycle::{
     PluginLifecycleManager, AUTOSTART_KEY_PREFIX, ENABLED_KEY_PREFIX, SYSTEM_PLUGIN_ID,
 };
 

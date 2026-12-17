@@ -2,7 +2,7 @@
 //!
 //! 自内核迁出（原 `host_api/app.rs` 已删除，内核反向锁
 //! `path_b_domains_must_not_return_to_wasm_core` 防回接）。与 auth / crypto 同款：
-//! **没有独立能力 crate**——装配方就是宿主本 crate（孤儿规则见 [`super::bindings`]）。
+//! **没有独立能力 crate**——装配方就是宿主本 crate（孤儿规则见 [`crate::plugin::bindings`]）。
 //!
 //! 应用域宿主实现（随包 CLI 生命周期，v8 host-app）：WASM 插件无注册表/PATH 直接
 //! 通道：安装/卸载全部由宿主侧完成（`PluginServices::install_cli/uninstall_cli`

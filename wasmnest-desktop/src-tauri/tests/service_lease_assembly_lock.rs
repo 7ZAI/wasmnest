@@ -79,8 +79,8 @@ fn boot_assembles_and_injects_service_registry_before_plugin_host() {
 #[test]
 fn endpoint_host_impls_only_preregister_without_starting_transport() {
     for (file, binding) in [
-        ("src/plugin/http.rs", "http_register_endpoint"),
-        ("src/plugin/ws.rs", "ws_register_endpoint"),
+        ("src/plugin/domains/http.rs", "http_register_endpoint"),
+        ("src/plugin/domains/ws.rs", "ws_register_endpoint"),
     ] {
         let src = read(file);
         let register = src
@@ -99,7 +99,7 @@ fn endpoint_host_impls_only_preregister_without_starting_transport() {
         assert!(
             !block.contains("acquire_transport_for") && !block.contains("acquire_for_surface"),
             "{file} 的 register_endpoint 不得启动/租用传输面——注册是预登记，\
-             启动信号是应用界面打开（plugin/services.rs）"
+             启动信号是应用界面打开（plugin/app/services.rs）"
         );
     }
 }
@@ -127,7 +127,7 @@ fn surface_commands_acquire_and_release_transport() {
         );
     }
 
-    let services = read("src/plugin/services.rs");
+    let services = read("src/plugin/app/services.rs");
     for needle in ["plugin_uses_transport", "TRANSPORT_SERVICE_KEY"] {
         assert!(services.contains(needle), "services.rs 缺 `{needle}`（租约薄壳漂移）");
     }
@@ -148,7 +148,7 @@ fn shell_mount_drives_surface_lease_open_and_close() {
 
 #[test]
 fn desktop_peer_port_exposes_service_registry() {
-    let peer = read("src/plugin/peer.rs");
+    let peer = read("src/plugin/domains/peer.rs");
     assert!(
         peer.contains("fn service_registry"),
         "桌面 HostPeerPorts 必须实现 service_registry()"
@@ -257,7 +257,7 @@ fn background_transport_lease_follows_runtime_not_surface() {
     );
 
     // 界面租约薄壳只服务未声明应用：运行期租约不在宿主重复实现
-    let services = read("src/plugin/services.rs");
+    let services = read("src/plugin/app/services.rs");
     assert!(
         !services.contains("acquire_for_runtime"),
         "运行期租约只允许内核建（宿主重复实现会分裂租约真源）"
@@ -266,7 +266,7 @@ fn background_transport_lease_follows_runtime_not_surface() {
 
 #[test]
 fn service_lease_helpers_use_mechanism_key_constant() {
-    let services = read("src/plugin/services.rs");
+    let services = read("src/plugin/app/services.rs");
     assert!(
         services.contains("TRANSPORT_SERVICE_KEY"),
         "宿主 acquire 必须引用能力仓导出的服务键常量，不另写字符串"

@@ -103,7 +103,7 @@ fn rel_key(path: &std::path::Path) -> String {
 ///   认证中间件（唯一正当的裁决消费方）；两个面抽 crate 后它们都经 `base::ports` 的
 ///   `AuthCenter` 端口字段取裁决，**扫描面必须跟着代码走**（见 `l2_scan_roots()`）：
 ///   只扫宿主 `src` 会让这些白名单悬空、并把 crate 里新长出的越界消费点静默放行；
-/// - `src-tauri/src/plugin/auth.rs`（**宿主 adapter，票 02 批次 04 自 wasm-core
+/// - `src-tauri/src/plugin/domains/auth.rs`（**宿主 adapter，票 02 批次 04 自 wasm-core
 ///   `host_api/auth.rs` 迁入**）：**组合式认证原语**（ADR 0031 K1/K6）——权限门 +
 ///   唯一性仲裁的调用方 + 零解析窄转发，属安全闸门；（注册表本体
 ///   `wasm_core/host_api/auth_center.rs` 不在本表：它是 L2 侧的**注册表**，
@@ -143,7 +143,7 @@ const L2_CONSUMER_ALLOWLIST: &[&str] = &[
     "../wasmnest-lib/wasmnest-server-http/src/middleware/auth_gateway.rs",
     "../wasmnest-lib/wasmnest-server-websocket/src/channel/plugin.rs",
     "wasmnest-desktop/src-tauri/src/server/ports_impl.rs",
-    "wasmnest-desktop/src-tauri/src/plugin/auth.rs",
+    "wasmnest-desktop/src-tauri/src/plugin/domains/auth.rs",
     "../wasmnest-lib/wasmnest-wasm-core/src/manager/host/boot.rs",
     "../wasmnest-lib/wasmnest-wasm-core/src/manager/host/activation.rs",
 ];

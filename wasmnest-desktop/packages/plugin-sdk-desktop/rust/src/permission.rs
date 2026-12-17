@@ -167,7 +167,7 @@ pub const PERMISSION_NOTIFY: &str = "notify";
 /// 与 `clipboard:write` 分域：读是「获取其他应用放入剪贴板的数据」——用户隐私面
 /// （剪贴板可能含密码 / 令牌等敏感文本），写是「把数据放入剪贴板供其他应用消费」
 /// ——数据泄露面方向不同。分开授权让「只需粘贴」的插件不获得复制面，反之亦然。
-/// 门禁落点 = 各端宿主 `src/plugin/clipboard.rs` 的 `require_clipboard_read` /
+/// 门禁落点 = 各端宿主 `src-tauri/src/plugin/domains/clipboard.rs` 的 `require_clipboard_read` /
 /// `require_clipboard_write`（fail-closed，未声明即拒）。
 pub const PERMISSION_CLIPBOARD_READ: &str = "clipboard:read";
 /// 系统剪贴板写入（共享域契约 `host-clipboard`，ADR-0006）
@@ -501,7 +501,7 @@ pub static PERMISSION_API_MAP: &[(&str, &[&str])] = &[
     // 运行监控（WASM-only：宿主 `host-metrics.snapshot`，无前端调用点）
     (PERMISSION_METRICS_READ, &["metrics.snapshot"]),
     // 系统剪贴板读写（WASM-only：宿主 `host-clipboard.read-text/write-text`，无前端调用点）。
-    // 门禁落点 = 各端 `src/plugin/clipboard.rs` 的 Host impl 首行（同 notify 范式）。
+    // 门禁落点 = 各端 `src-tauri/src/plugin/domains/clipboard.rs` 的 Host impl 首行（同 notify 范式）。
     // 读 / 写分域授权：「只需粘贴」的插件不获得复制面，反之亦然（ADR-0006）。
     (PERMISSION_CLIPBOARD_READ, &["clipboard.readText"]),
     (PERMISSION_CLIPBOARD_WRITE, &["clipboard.writeText"]),
