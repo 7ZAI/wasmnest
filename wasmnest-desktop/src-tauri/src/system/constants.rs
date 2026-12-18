@@ -11,6 +11,9 @@
 
 pub use wasmnest_base::constants::*;
 
+/// 无应用运行时请求前端选择关闭方式（直接关闭 / 后台运行）— 桌面宿主自持事件
+pub const WINDOW_CLOSE_CHOICE_REQUESTED: &str = "window-close-choice-requested";
+
 /// 终端背景图片文件名前缀（复制后的文件统一命名为 `<前缀>.<ext>`）
 pub const TERMINAL_BG_FILE_PREFIX: &str = "terminal_bg";
 

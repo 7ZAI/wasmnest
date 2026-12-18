@@ -290,6 +290,12 @@ dbus = "0.9"
 # 的 =2.0.2 一致（tauri-runtime-wry → wry 传递依赖，声明为直接依赖不改变解析）
 webkit2gtk = { version = "=2.0.2", features = ["v2_38"] }
 
+# 托盘点击事件：tauri 传递依赖的 tray-icon 默认 libappindicator 后端在 Linux
+# 不派发任何点击事件（AppIndicator 只有菜单）；启用 ksni 后端后 StatusNotifier
+# 的 Activate（左键单击 / 双击的首击）才能送达宿主，用于显示主窗口。
+# 版本与 tauri 传递依赖一致（0.25），feature 合流；Windows/macOS 不受影响。
+tray-icon = { version = "0.25.1", default-features = false, features = ["ksni"] }
+
 [dev-dependencies]
 # 伪随机（测试 nonce/密钥生成；运行依赖的随机在 wasm-core/crypto-engine）
 rand = "0.8"

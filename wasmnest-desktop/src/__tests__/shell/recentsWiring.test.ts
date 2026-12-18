@@ -88,7 +88,11 @@ vi.mock('@/stores/settings', () => ({
 }))
 
 vi.mock('@/composables/useTheme', () => ({
-  useTheme: () => ({ isSystemDark: ref(false) }),
+  useTheme: () => ({
+    isSystemDark: ref(false),
+    // 组件统一经 useTheme().isDark 判深浅（与 currentThemeIsDark 同判据）
+    isDark: ref(true),
+  }),
 }))
 
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => null }))

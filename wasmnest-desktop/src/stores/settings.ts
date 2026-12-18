@@ -43,6 +43,8 @@ export interface Settings {
     terminal_bg_image?: string | null
     // 终端背景图片不透明度（0-100，越小图片越淡）
     terminal_bg_opacity?: number
+    // 关闭主窗口时的行为（ask 每次询问 / quit 直接退出 / tray 隐藏到系统托盘）
+    close_behavior?: string
   }
 }
 
@@ -62,7 +64,14 @@ const defaultSettings: Settings = {
     language: 'zh-CN',
     terminal_bg_image: undefined,
     terminal_bg_opacity: 30,
+    close_behavior: 'ask',
   },
+}
+
+/** 设置补丁：顶层小节可选，小节内字段也逐个可选（调用方可只回传改动字段） */
+export type SettingsPatch = {
+  network?: Partial<Settings['network']>
+  ui?: Partial<Settings['ui']>
 }
 
 export const useSettingsStore = defineStore('settings', () => {
@@ -88,9 +97,14 @@ export const useSettingsStore = defineStore('settings', () => {
     }
   }
 
-  async function saveSettings(newSettings: Partial<Settings>) {
+  async function saveSettings(newSettings: SettingsPatch) {
     try {
-      const merged = { ...settings.value, ...newSettings }
+      // 深合并两个小节：调用方可以只回传改动的字段（如 { ui: { theme: 'dark' } }），
+      // 未声明的字段沿用 store 现值；整表回传等价旧行为。
+      const merged: Settings = {
+        network: { ...settings.value.network, ...newSettings.network },
+        ui: { ...settings.value.ui, ...newSettings.ui },
+      }
       const mySeq = ++saveSeq
       // 宿主面凭证（ADR 0058 方案 A）：全局设置写入口只认宿主前端，
       // 应用前端同 webview 不带凭证即被拒（安全审查 #45/#48）

@@ -12,13 +12,22 @@ import { mount } from '@vue/test-utils'
  */
 
 const storeMocks = vi.hoisted(() => ({
-  settings: { network: { prevent_sleep: true } },
+  settings: {
+    network: { prevent_sleep: true },
+    ui: { close_behavior: 'ask' },
+  },
+  saveSettings: vi.fn(),
 }))
 
 vi.mock('@/stores/settings', async () => {
   const { reactive } = await import('vue')
   // Pinia store 是响应式的：计算属性才随写重算，测试 mock 也要响应式
-  return { useSettingsStore: () => ({ settings: reactive(storeMocks.settings) }) }
+  return {
+    useSettingsStore: () => ({
+      settings: reactive(storeMocks.settings),
+      saveSettings: storeMocks.saveSettings,
+    }),
+  }
 })
 
 const loggerMocks = vi.hoisted(() => ({ error: vi.fn() }))
@@ -36,6 +45,8 @@ beforeEach(() => {
   vi.clearAllMocks()
   clearShellExtensions()
   storeMocks.settings.network.prevent_sleep = true
+  storeMocks.settings.ui.close_behavior = 'ask'
+  storeMocks.saveSettings.mockClear()
 })
 
 describe('设置页 — 系统设置', () => {
@@ -55,6 +66,18 @@ describe('设置页 — 系统设置', () => {
   it('无注册时不渲染扩展行（无固定「扩展设置」占位）', () => {
     const wrapper = mount(SettingsSystemSection)
     expect(wrapper.findAll('[data-entry-id]')).toHaveLength(0)
+  })
+
+  it('关闭主窗口行为三档写 settings store，默认每次询问', async () => {
+    const wrapper = mount(SettingsSystemSection)
+    const buttons = wrapper.findAll('.shell-seg button')
+    const tray = buttons.find((b) => b.text() === 'settings.system.closeBehaviorTray')
+    expect(tray).toBeTruthy()
+
+    await tray!.trigger('click')
+
+    expect(storeMocks.settings.ui.close_behavior).toBe('tray')
+    expect(storeMocks.saveSettings).toHaveBeenCalledWith({ ui: { close_behavior: 'tray' } })
   })
 
   it('注册项按 order 渲染；有动作是按钮，无动作是静态行', async () => {

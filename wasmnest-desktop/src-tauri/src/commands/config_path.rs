@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 
 /// 应用数据目录（`app_data_dir`）
-pub(super) fn app_data_dir(app_handle: &tauri::AppHandle) -> crate::Result<PathBuf> {
+pub(crate) fn app_data_dir(app_handle: &tauri::AppHandle) -> crate::Result<PathBuf> {
     use tauri::Manager;
 
     app_handle
@@ -17,6 +17,6 @@ pub(super) fn app_data_dir(app_handle: &tauri::AppHandle) -> crate::Result<PathB
 }
 
 /// 应用配置文件路径（`<app_data_dir>/config.properties`）
-pub(super) fn config_path(app_handle: &tauri::AppHandle) -> crate::Result<PathBuf> {
+pub(crate) fn config_path(app_handle: &tauri::AppHandle) -> crate::Result<PathBuf> {
     app_data_dir(app_handle).map(|dir| dir.join("config.properties"))
 }

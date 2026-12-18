@@ -252,6 +252,13 @@ export default {
         quittingHint: 'The app will force-quit if it stops responding.',
         quittingButton: 'Quitting…',
       },
+      closeChoice: {
+        title: 'Close WasmNest',
+        desc: 'No apps are running. Close WasmNest now, or keep it running in the system tray.',
+        remember: "Don't ask again (remember my choice)",
+        quit: 'Close now',
+        tray: 'Run in background',
+      },
     },
     settings: {
       // Appearance entry card (first card on settings): style items live in the
@@ -621,6 +628,10 @@ export default {
     system: {
       title: 'System Settings',
       preventSleep: 'Prevent System Sleep',
+      closeBehavior: 'When closing the window',
+      closeBehaviorAsk: 'Ask every time',
+      closeBehaviorQuit: 'Quit',
+      closeBehaviorTray: 'Run in background',
     },
     // Link encryption (2026-11-04 decision): policy belongs to the app; the host
     // only enforces and audits it read-only.

@@ -58,6 +58,44 @@
             </div>
           </template>
 
+          <!-- ==================== 关闭方式（无应用运行时：直接关闭 / 后台运行） ==================== -->
+          <template v-else-if="dialog === 'close-choice'">
+            <div class="dlg-h">
+              <span class="dlg-ic"><ShellIcon name="exit" :size="15" /></span>
+              <span class="t">{{ t('shell.dialog.closeChoice.title') }}</span>
+              <button
+                class="dlg-x"
+                :disabled="closeChoiceBusy"
+                :aria-label="t('shell.dialog.close')"
+                @click="close"
+              >
+                <ShellIcon name="x" :size="13" />
+              </button>
+            </div>
+            <div class="dlg-b">
+              <p class="note">{{ t('shell.dialog.closeChoice.desc') }}</p>
+              <label class="remember-choice">
+                <input v-model="closeChoiceRemember" type="checkbox" :disabled="closeChoiceBusy" />
+                <span>{{ t('shell.dialog.closeChoice.remember') }}</span>
+              </label>
+            </div>
+            <div class="dlg-f">
+              <button class="shell-btn ghost" :disabled="closeChoiceBusy" @click="close">
+                {{ t('shell.dialog.cancel') }}
+              </button>
+              <button class="shell-btn ghost" :disabled="closeChoiceBusy" @click="chooseBackground">
+                <ShellIcon name="minus" :size="13" /> {{ t('shell.dialog.closeChoice.tray') }}
+              </button>
+              <button
+                class="shell-btn danger-fill"
+                :disabled="closeChoiceBusy"
+                @click="chooseDirectClose"
+              >
+                <ShellIcon name="exit" :size="13" /> {{ t('shell.dialog.closeChoice.quit') }}
+              </button>
+            </div>
+          </template>
+
           <!-- ==================== 审批（D5：preauthorize → activate → NeedsApproval → 批准后激活） ==================== -->
           <template v-else-if="dialog === 'approval'">
             <div class="dlg-h">
@@ -244,9 +282,12 @@
  *   未运行）时先确认，确认 = confirmInstallUpgrade（就地升级保数据；新装不经弹窗）。
  * - 旧数据恢复确认（2026-11-07）：新装同 id 留有 keep-data 卸载的旧数据时先确认，
  *   确认 = confirmInstallRestoreData（默认不恢复；恢复才保留私有库 + KV）。
+ * - 关闭方式选择（无应用运行时）：直接关闭走 confirm_window_close；后台运行只隐藏
+ *   主窗口（进程驻留系统托盘）；勾选「不再提示」把选择写入 ui.close_behavior。
  * 窗口关闭按钮与 requestClose 统一走退出确认，避免绕过会话关窗守卫。
- * 宿主侧会话守卫拦截关窗时广播 `window-close-requested`（存活 PTY 场景），
- * 本组件在主窗口自监听并打开确认面；确认后调 `confirm_window_close` 启动
+ * 宿主侧会话守卫拦截关窗时广播 `window-close-requested`（有运行中应用场景）；
+ * 无运行中应用且偏好「每次询问」时广播 `window-close-choice-requested`。
+ * 本组件在主窗口自监听并打开对应确认面；确认后调 `confirm_window_close` 启动
  * **有界优雅关闭**（宿主 hooks 超时后 watchdog 强制退出），**不能再调 window.close()**
  * ——会话守卫会再次拦截，形成「点仍然退出没反应」的循环（2026-11-05 用户缺陷）。
  * 确认后进入 quitting 态：保持进度可见、禁止关闭弹窗/重复触发；命令失败才恢复。
@@ -258,6 +299,7 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { ensureHostCredential } from '@/utils/appCommands'
 import { logger } from '@/utils/frontendLogger'
+import { useSettingsStore } from '@/stores/settings'
 import { isHighRisk } from '../composables/state'
 import { permissionDescKey } from '../permissions'
 import { useShellState } from '../composables/useShellState'
@@ -270,6 +312,8 @@ const appsStore = useShellApps()
 
 /** 宿主关窗守卫广播的 unlisten（仅主窗口装配；独立终端窗口不消费退出确认） */
 let unlistenWindowClose: UnlistenFn | null = null
+/** 无应用运行时「关闭方式选择」事件的 unlisten */
+let unlistenCloseChoice: UnlistenFn | null = null
 
 /**
  * 已确认退出：宿主正在有界优雅关闭，禁止关闭弹窗 / 重复触发。
@@ -303,14 +347,22 @@ onMounted(async () => {
       state.dialogAppId.value = null
       state.dialog.value = 'exit'
     })
+    unlistenCloseChoice = await listen('window-close-choice-requested', () => {
+      // 无应用运行且偏好「每次询问」：宿主已拦下关窗，交给用户选择直接关闭或后台运行。
+      if (quitting.value) return
+      state.dialogAppId.value = null
+      state.dialog.value = 'close-choice'
+    })
   } catch (e) {
-    logger.warn('[Shell] window-close-requested listener unavailable:', e)
+    logger.warn('[Shell] window close listener unavailable:', e)
   }
 })
 
 onUnmounted(() => {
   unlistenWindowClose?.()
   unlistenWindowClose = null
+  unlistenCloseChoice?.()
+  unlistenCloseChoice = null
 })
 
 const dialog = computed(() => state.dialog.value)
@@ -349,14 +401,24 @@ const restoreTargetId = computed(() => state.installTarget.value?.pluginId ?? ''
 
 /** 卸载时保留应用数据（缺省删除；勾选 = 保留私有库 + 存储） */
 const keepData = ref(false)
+/** 「不再提示」：记住本次关闭方式（直接关闭 / 后台运行），下次不再弹选择面 */
+const closeChoiceRemember = ref(false)
+/** 关闭方式动作进行中：防重复点击（保存偏好 + 隐藏 / 退出都有异步往返） */
+const closeChoiceBusy = ref(false)
 watch(dialog, (next) => {
   if (next === 'uninstall') keepData.value = false
+  if (next === 'close-choice') {
+    closeChoiceRemember.value = false
+    closeChoiceBusy.value = false
+  }
 })
 
 const dlgTitle = computed(() => {
   switch (dialog.value) {
     case 'exit':
       return t('shell.dialog.exit.title')
+    case 'close-choice':
+      return t('shell.dialog.closeChoice.title')
     case 'approval':
       return t('shell.dialog.approval.title', { name: app.value?.name ?? '' })
     case 'uninstall':
@@ -397,6 +459,48 @@ async function confirmExit() {
     // 命令失败必须显性：恢复确认面供重试，详情进日志。
     setQuitting(false)
     logger.error('[Shell] confirm exit failed:', e)
+  }
+}
+
+/**
+ * 「不再提示」勾选时把本次关闭方式写进宿主配置（ui.close_behavior）。
+ * 保存失败不阻断本次动作——只是下次仍会询问（fail-visible 进日志）。
+ */
+async function rememberCloseChoice(behavior: 'quit' | 'tray'): Promise<void> {
+  if (!closeChoiceRemember.value) return
+  try {
+    await useSettingsStore().saveSettings({ ui: { close_behavior: behavior } })
+  } catch (e) {
+    logger.error('[Shell] save close behavior failed:', e)
+  }
+}
+
+/** 选择「直接关闭」：记住偏好后转入退出进度面，走宿主有界优雅关闭 */
+async function chooseDirectClose(): Promise<void> {
+  if (closeChoiceBusy.value || quitting.value) return
+  closeChoiceBusy.value = true
+  try {
+    await rememberCloseChoice('quit')
+    state.dialog.value = 'exit'
+    await confirmExit()
+  } finally {
+    closeChoiceBusy.value = false
+  }
+}
+
+/** 选择「后台运行」：记住偏好后仅隐藏主窗口，进程继续驻留系统托盘 */
+async function chooseBackground(): Promise<void> {
+  if (closeChoiceBusy.value || quitting.value) return
+  closeChoiceBusy.value = true
+  try {
+    await rememberCloseChoice('tray')
+    state.dialog.value = null
+    state.dialogAppId.value = null
+    await getCurrentWindow().hide()
+  } catch (e) {
+    logger.error('[Shell] hide to tray failed:', e)
+  } finally {
+    closeChoiceBusy.value = false
   }
 }
 
@@ -554,6 +658,23 @@ function confirmInstallUpgrade() {
 }
 .keep-data input {
   accent-color: var(--color-danger-ink);
+  flex-shrink: 0;
+}
+/* 「不再提示」勾选：常规偏好不是破坏性动作，强调色走主色 */
+.remember-choice {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 11px;
+  border-radius: var(--radius-button);
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  font-size: calc(12.5px * var(--ui-scale));
+  cursor: pointer;
+  user-select: none;
+}
+.remember-choice input {
+  accent-color: var(--color-primary);
   flex-shrink: 0;
 }
 .mono {

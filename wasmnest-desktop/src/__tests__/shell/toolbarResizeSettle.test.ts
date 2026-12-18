@@ -10,7 +10,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
-import { reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import type { Ref } from 'vue'
 
 const mocks = vi.hoisted(() => ({
@@ -27,7 +27,15 @@ vi.mock('@/stores/settings', () => ({
 }))
 
 vi.mock('@/composables/useTheme', () => ({
-  useTheme: () => ({ isSystemDark: mocks.isSystemDark }),
+  useTheme: () => ({
+    isSystemDark: mocks.isSystemDark,
+    // 组件统一经 useTheme().isDark 判深浅（与 currentThemeIsDark 同判据）
+    isDark: computed(
+      () =>
+        mocks.settings.ui.theme === 'dark' ||
+        (mocks.settings.ui.theme === 'system' && mocks.isSystemDark.value),
+    ),
+  }),
 }))
 
 vi.mock('@/shell/composables/useShellState', () => ({

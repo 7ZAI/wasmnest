@@ -22,6 +22,19 @@
       </label>
     </div>
 
+    <!-- 关闭主窗口时的行为：无应用运行时直接退出 / 后台运行 / 每次询问 -->
+    <div class="row-sw">
+      <div class="lb">
+        <b>{{ t('settings.system.closeBehavior') }}</b>
+      </div>
+      <ShellSeg
+        class="shrink-0"
+        :options="closeBehaviorOptions"
+        :model-value="closeBehavior"
+        @update:model-value="closeBehavior = $event"
+      />
+    </div>
+
     <!-- 应用贡献的动态扩展设置项：别的应用对系统设置的动态扩展（用户 2026-10-22
          裁决——有注册才在「系统设置」内动态渲染，无固定「扩展设置」分组）。
          宿主不解释 label / hint 的业务含义；动作失败只进日志，不拖垮设置页。 -->
@@ -68,6 +81,7 @@ import type { ShellSettingsEntry } from '../extensions/types'
 import { logger } from '@/utils/frontendLogger'
 import ShellIcon from '../components/ShellIcon.vue'
 import ShellCard from '../components/ShellCard.vue'
+import ShellSeg from '../components/ShellSeg.vue'
 
 const { t } = useI18n()
 const settingsStore = useSettingsStore()
@@ -77,6 +91,23 @@ const preventSleep = computed({
   get: () => settingsStore.settings.network.prevent_sleep ?? true,
   set: (value: boolean) => {
     settingsStore.settings.network.prevent_sleep = value
+  },
+})
+
+/**
+ * 关闭主窗口时的行为（ui.close_behavior）：无应用运行时生效；
+ * 有应用运行仍先给未关闭应用确认。默认「每次询问」。
+ */
+const closeBehaviorOptions = computed(() => [
+  { value: 'ask', label: t('settings.system.closeBehaviorAsk') },
+  { value: 'quit', label: t('settings.system.closeBehaviorQuit') },
+  { value: 'tray', label: t('settings.system.closeBehaviorTray') },
+])
+const closeBehavior = computed({
+  get: () => settingsStore.settings.ui.close_behavior ?? 'ask',
+  set: (value: string) => {
+    settingsStore.settings.ui.close_behavior = value
+    void settingsStore.saveSettings({ ui: { close_behavior: value } })
   },
 })
 

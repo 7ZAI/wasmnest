@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
-import { nextTick, reactive, ref } from 'vue'
+import { computed, nextTick, reactive, ref } from 'vue'
 import type { Ref } from 'vue'
 import hostZhCN from '@/i18n/host-zh-CN'
 import hostEn from '@/i18n/host-en'
@@ -38,7 +38,15 @@ vi.mock('@/stores/settings', () => ({
 }))
 
 vi.mock('@/composables/useTheme', () => ({
-  useTheme: () => ({ isSystemDark: mocks.isSystemDark }),
+  useTheme: () => ({
+    isSystemDark: mocks.isSystemDark,
+    // 组件统一经 useTheme().isDark 判深浅（与 currentThemeIsDark 同判据）
+    isDark: computed(
+      () =>
+        mocks.settings.ui.theme === 'dark' ||
+        (mocks.settings.ui.theme === 'system' && mocks.isSystemDark.value),
+    ),
+  }),
 }))
 
 vi.mock('@/shell/composables/useShellState', () => ({
@@ -103,7 +111,8 @@ describe('主题切换按钮：图标画当前态、文案说目标态（挂载�
 
     await darkBtn.trigger('click')
     expect(mocks.settings.ui.theme).toBe('light')
-    expect(mocks.saveSettings).toHaveBeenCalledWith({ ui: mocks.settings.ui })
+    // 只回传改动的字段（saveSettings 深合并其余 ui 字段）
+    expect(mocks.saveSettings).toHaveBeenCalledWith({ ui: { theme: 'light' } })
     await nextTick()
 
     const lightBtn = wrapper.find('button[aria-label="shell.toolbar.themeToDark"]')

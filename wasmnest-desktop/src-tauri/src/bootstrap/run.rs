@@ -975,7 +975,7 @@ fn assemble_plugin_host(assembly: HostAssembly) {
             system::lifecycle::register_window_close_hooks();
             // 浏览器 sidecar 回收钩子由插件域自注册（system 不反向依赖 plugin）
             plugin::domains::browser::register_shutdown_hook();
-            register_main_window_close_guard(&app_handle);
+            super::window_close::register_main_window_close_guard(&app_handle);
 
             // 触发 Startup 钩子
             system::lifecycle::lifecycle_registry().run_startup_hooks().await;
@@ -1008,66 +1008,4 @@ fn assemble_plugin_host(assembly: HostAssembly) {
             "装配结束事件广播失败：前端将退回「门超时 + 重试」路径"
         );
     }
-}
-
-/// 主窗口关闭守卫（装配完成后注册；装配期关窗不需要守卫——此时还没有运行中会话）
-fn register_main_window_close_guard(app_handle: &tauri::AppHandle) {
-    let Some(window) = app_handle.get_webview_window("main") else {
-        tracing::warn!("main window not found; close guard not registered");
-        return;
-    };
-    let close_app_handle = app_handle.clone();
-    window.on_window_event(move |event| {
-        if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-            // 始终先阻止默认关闭，避免 block_on 死锁
-            // 在同步回调中使用 block_on 会在 Tokio 运行时繁忙时死锁，
-            // 因此改为先阻止关闭，再 spawn 异步任务检查钩子
-            api.prevent_close();
-
-            let ah = close_app_handle.clone();
-            tauri::async_runtime::spawn(async move {
-                let should_close = system::lifecycle::lifecycle_registry().run_window_close_hooks().await;
-
-                if should_close {
-                    // 主窗口关闭 = 退出整个应用。先走有界优雅关闭：
-                    // hooks 完成后再 app.exit(0)，超时由 shutdown 协调器 watchdog
-                    // 强制结束进程（2026-11-05 用户裁决：先优雅，实在不行再强制）。
-                    // 隐式关窗没有前端进度面，先隐藏窗口给出即时反馈。
-                    system::shutdown::begin_graceful_shutdown(&ah, system::shutdown::ShutdownFeedback::HideWindow);
-                } else {
-                    // 有运行中会话，通知前端弹窗确认。payload = 插件登记域视图
-                    // 数组原样透传（`session-list {filter:"running"}`）——「哪些状态
-                    // 算运行中需要确认」的判据在插件会话域（`ops::needs_close_confirmation`，
-                    // 2026-09-25 下沉），宿主零字段读取只取 `sessions` 数组做 emit；
-                    // **失败回退空列表**——关闭路径不能被插件异步调用阻塞
-                    // （2026-09-23 用户定案）
-                    let ctx = system::app_context::AppContext::global();
-                    let host_ctx = ctx.plugin_host().wasm_host_ctx();
-                    let running = match crate::utils::session_gateway::running_views(host_ctx).await {
-                        Ok(reply) => reply.get("sessions").and_then(|s| s.as_array()).cloned().unwrap_or_else(|| {
-                            tracing::warn!(error = %reply, "window close payload: reply missing sessions array, fallback to empty list");
-                            Vec::new()
-                        }),
-                        Err(e) => {
-                            tracing::warn!(
-                                error = %e,
-                                "window close payload: plugin running list unavailable, fallback to empty list"
-                            );
-                            Vec::new()
-                        }
-                    };
-
-                    tracing::info!(
-                        count = running.len(),
-                        "Window close requested with {} running session(s), emitting to frontend",
-                        running.len()
-                    );
-
-                    if let Err(e) = ah.emit(system::constants::WINDOW_CLOSE_REQUESTED, &running) {
-                        tracing::error!(error = %e, "Failed to emit window-close-requested");
-                    }
-                }
-            });
-        }
-    });
 }

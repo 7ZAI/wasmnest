@@ -176,7 +176,8 @@
  * ShellToolbar — 壳顶部工具栏
  *
  * 结构（spec-c §1 布局）：品牌 · 当前位置 │ 返回/主屏（可隐藏）│ 多任务 · 通知 · 主题 │ 窗口控制。
- * 窗口控制与 TitleBar 同源（getCurrentWindow）；关闭走退出确认弹窗（壳内 dialog）。
+ * 窗口控制与 TitleBar 同源（getCurrentWindow）；关闭统一触发宿主 CloseRequested
+ * 守卫裁决（有应用运行 → 退出确认；无应用运行 → 按偏好询问 / 直接退出 / 后台运行）。
  */
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -191,7 +192,8 @@ import ShellIcon from './ShellIcon.vue'
 const { t } = useI18n()
 const state = useShellState()
 const settingsStore = useSettingsStore()
-const { isSystemDark } = useTheme()
+/** 当前生效暗色（system 跟随系统偏好）：与壳其余处共用 `useTheme().isDark` 唯一判据 */
+const { isDark } = useTheme()
 const { entries: globalEntries } = useGlobalEntries()
 
 // 窗口控制：Tauri 环境取真窗口；浏览器预览（无 __TAURI_INTERNALS__）时降级空操作，
@@ -217,15 +219,6 @@ const where = computed(() =>
     读屏仍会播报当前位置变化）。 */
 const hasWhere = computed(() => state.screen.value === 'card')
 
-/** 当前生效暗色（system 跟随系统偏好） */
-const isDark = computed(() =>
-  settingsStore.settings.ui.theme === 'dark'
-    ? true
-    : settingsStore.settings.ui.theme === 'light'
-      ? false
-      : isSystemDark.value,
-)
-
 /**
  * 主题按钮文案：说「点一下会变成什么」。
  *
@@ -238,8 +231,8 @@ const themeActionLabel = computed(() =>
 
 function toggleTheme() {
   settingsStore.settings.ui.theme = isDark.value ? 'light' : 'dark'
-  // 保存走整表回传（settings store 已有编排）；useTheme watch 会即时应用
-  void settingsStore.saveSettings({ ui: settingsStore.settings.ui })
+  // 只回传改动的字段（saveSettings 做深合并）；useTheme watch 会即时应用
+  void settingsStore.saveSettings({ ui: { theme: settingsStore.settings.ui.theme } })
 }
 
 /**
@@ -328,9 +321,18 @@ async function toggleMaximize() {
   }
 }
 
-/** 关窗：走退出确认弹窗（有运行中应用时给确认） */
-function requestClose() {
-  state.dialog.value = 'exit'
+/** 关窗：交给宿主关闭守卫统一裁决（无应用时按偏好询问 / 直接退出 / 后台运行） */
+async function requestClose() {
+  if (!appWindow) {
+    // 浏览器预览没有宿主窗口守卫，保留壳内退出确认面作为降级
+    state.dialog.value = 'exit'
+    return
+  }
+  try {
+    await appWindow.close()
+  } catch {
+    /* 预览环境忽略 */
+  }
 }
 
 /** 打开全局入口对应的应用（openApp 收口：preauthorize → activate → 进全屏） */

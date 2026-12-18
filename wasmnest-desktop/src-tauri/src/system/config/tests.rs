@@ -75,6 +75,47 @@ fn test_to_properties_roundtrip() {
 }
 
 #[test]
+fn test_close_behavior_defaults_parse_and_roundtrip() {
+    // 缺键（旧配置文件）默认每次询问，不得改变既有行为
+    let config = AppConfig::from_properties(&HashMap::new());
+    assert_eq!(config.ui.close_behavior, CloseBehavior::Ask);
+
+    // 合法值解析 + 序列化往返
+    for (raw, expected) in [
+        ("quit", CloseBehavior::Quit),
+        ("tray", CloseBehavior::Tray),
+        ("quiet", CloseBehavior::Ask),
+        ("", CloseBehavior::Ask),
+        ("  TRAY  ", CloseBehavior::Tray),
+    ] {
+        let mut props = HashMap::new();
+        props.insert("ui.close_behavior".to_string(), raw.to_string());
+        let parsed = AppConfig::from_properties(&props);
+        assert_eq!(parsed.ui.close_behavior, expected, "raw={raw:?}");
+
+        if expected != CloseBehavior::Ask {
+            let reparsed = AppConfig::from_properties(&parse_properties(&parsed.to_properties_string()));
+            assert_eq!(reparsed.ui.close_behavior, expected, "roundtrip raw={raw:?}");
+        }
+    }
+
+    // properties 输出始终带稳定字面量（默认 ask 也显式写盘）
+    let content = AppConfig::default().to_properties_string();
+    assert!(content.contains("ui.close_behavior=ask"));
+}
+
+#[test]
+fn test_close_behavior_serializes_lowercase_for_frontend() {
+    // 前端 Settings 契约按字符串 'ask' / 'quit' / 'tray' 读写，枚举 JSON 必须是同形小写字面量
+    let json = serde_json::to_value(UiConfig::default()).unwrap();
+    assert_eq!(json["close_behavior"], "ask");
+
+    let mut config = UiConfig::default();
+    config.close_behavior = CloseBehavior::Tray;
+    assert_eq!(serde_json::to_value(config).unwrap()["close_behavior"], "tray");
+}
+
+#[test]
 fn test_terminal_letter_spacing_override_roundtrip() {
     // 正例：配置里写 3px → 解析生效；序列化再解析保持同值
     let mut props = HashMap::new();

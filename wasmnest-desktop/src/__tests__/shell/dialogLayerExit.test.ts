@@ -22,9 +22,11 @@ const mocks = vi.hoisted(() => ({
   plugins: { value: [] as Array<{ id: string; name?: string; state: string; kind?: string }> },
   windowLabel: 'main',
   closeHandler: null as ((event: { payload: unknown }) => void) | null,
+  choiceHandler: null as ((event: { payload: unknown }) => void) | null,
   unlisten: vi.fn(),
-  listen: vi.fn(async (_name: string, handler: (event: { payload: unknown }) => void) => {
-    mocks.closeHandler = handler
+  listen: vi.fn(async (name: string, handler: (event: { payload: unknown }) => void) => {
+    if (name === 'window-close-requested') mocks.closeHandler = handler
+    if (name === 'window-close-choice-requested') mocks.choiceHandler = handler
     return mocks.unlisten
   }),
   invoke: vi.fn(async () => undefined),
@@ -89,6 +91,7 @@ beforeEach(() => {
   mocks.plugins.value = []
   mocks.windowLabel = 'main'
   mocks.closeHandler = null
+  mocks.choiceHandler = null
   mocks.listen.mockClear()
   mocks.unlisten.mockClear()
   mocks.invoke.mockClear()

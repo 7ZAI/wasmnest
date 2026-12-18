@@ -6,7 +6,7 @@
 //! 域之间用 `// ====================` 分隔注释分组；命令注册面在
 //! `bootstrap/run.rs` 的 `generate_handler!`，与本文件物理顺序解耦——按域就近维护。
 
-mod config_path;
+pub(crate) mod config_path;
 mod image_picker;
 
 use crate::db::Database;
@@ -763,7 +763,7 @@ pub fn report_frontend_log(logs: Vec<FrontendLogEntry>) {
 
 // ==================== 插件命令 ====================
 
-// 插件系统命令定义在 `plugin/commands/`，注册面直接写真实路径
+// 插件系统命令定义在 `plugin/commands/`（按域分文件），注册面直接写真实路径
 // （`bootstrap/run.rs`）。本文件只保留 app 前端白名单查询这一条宿主命令，
 // 不再做 glob / 逐个再导出——`#[tauri::command]` 生成的 `__cmd__*` 辅助项
 // 不会随 `pub use` 再导出，经 `commands::plugin_*` 注册会让 generate_handler!

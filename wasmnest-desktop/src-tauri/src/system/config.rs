@@ -74,6 +74,10 @@ static PROPERTY_COMMENTS: &[(&str, &str)] = &[
         "ui.animations_enabled",
         "全局动画效果总开关（true/false，关闭后禁用所有页面过渡/动画，默认开启）",
     ),
+    (
+        "ui.close_behavior",
+        "关闭主窗口时的行为（ask 每次询问 / quit 直接退出 / tray 隐藏到系统托盘）",
+    ),
     ("channels.lifecycle_capacity", "生命周期事件广播容量 - PTY 进程状态变更"),
     ("terminal.default_cols", "默认终端列数"),
     ("terminal.default_rows", "默认终端行数"),
@@ -141,6 +145,7 @@ static PROPERTY_GROUPS: &[(&str, &[&str])] = &[
             "ui.terminal_bg_image",
             "ui.terminal_bg_opacity",
             "ui.animations_enabled",
+            "ui.close_behavior",
         ],
     ),
     ("Channel 容量配置", &["channels.lifecycle_capacity"]),
@@ -185,6 +190,43 @@ pub struct AppConfig {
     pub log: LogConfig,
 }
 
+/// 关闭主窗口时的行为
+///
+/// 只作用于「没有应用在运行」的场景：有应用运行时仍先展示未关闭应用的确认面，
+/// 不因本偏好静默退出。`ask` 弹关闭方式选择（直接关闭 / 后台运行），
+/// `quit` 直接走优雅退出，`tray` 只隐藏主窗口、进程继续驻留系统托盘。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CloseBehavior {
+    /// 每次询问（默认）
+    #[default]
+    Ask,
+    /// 直接退出
+    Quit,
+    /// 隐藏到系统托盘
+    Tray,
+}
+
+impl CloseBehavior {
+    /// 解析配置值；未知值一律回退 `ask`（旧配置缺键 / 手改错值都不改变关闭安全性）
+    pub fn parse(value: &str) -> Self {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "quit" => Self::Quit,
+            "tray" => Self::Tray,
+            _ => Self::Ask,
+        }
+    }
+
+    /// properties 文件的持久化字面量
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Ask => "ask",
+            Self::Quit => "quit",
+            Self::Tray => "tray",
+        }
+    }
+}
+
 /// UI 界面配置
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct UiConfig {
@@ -218,6 +260,9 @@ pub struct UiConfig {
     /// 全局动画效果总开关（关闭时禁用所有页面过渡/动画），默认开启
     #[serde(default = "default_animations_enabled")]
     pub animations_enabled: bool,
+    /// 关闭主窗口时的行为（ask / quit / tray，默认 ask）
+    #[serde(default)]
+    pub close_behavior: CloseBehavior,
 }
 
 fn default_terminal_theme() -> String {
@@ -262,6 +307,7 @@ impl Default for UiConfig {
             terminal_bg_image: None,
             terminal_bg_opacity: default_terminal_bg_opacity(),
             animations_enabled: default_animations_enabled(),
+            close_behavior: CloseBehavior::default(),
         }
     }
 }
@@ -487,6 +533,9 @@ impl AppConfig {
                 terminal_bg_image: parse_optional(props, "ui.terminal_bg_image"),
                 terminal_bg_opacity: parse_value(props, "ui.terminal_bg_opacity", default_terminal_bg_opacity()),
                 animations_enabled: parse_value(props, "ui.animations_enabled", default_animations_enabled()),
+                close_behavior: CloseBehavior::parse(
+                    props.get("ui.close_behavior").map(String::as_str).unwrap_or_default(),
+                ),
             },
             channels: ChannelsConfig {
                 lifecycle_capacity: parse_value(props, "channels.lifecycle_capacity", 16),
@@ -603,6 +652,10 @@ impl AppConfig {
         map.insert(
             "ui.animations_enabled".to_string(),
             self.ui.animations_enabled.to_string(),
+        );
+        map.insert(
+            "ui.close_behavior".to_string(),
+            self.ui.close_behavior.as_str().to_string(),
         );
         map.insert(
             "channels.lifecycle_capacity".to_string(),

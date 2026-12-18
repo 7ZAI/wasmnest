@@ -246,6 +246,13 @@ export default {
         quittingHint: '若长时间无响应，将自动强制退出。',
         quittingButton: '正在退出…',
       },
+      closeChoice: {
+        title: '关闭 WasmNest',
+        desc: '当前没有应用在运行。可以直接关闭，或让 WasmNest 在系统托盘中继续运行。',
+        remember: '不再提示（记住我的选择）',
+        quit: '直接关闭',
+        tray: '后台运行',
+      },
     },
     settings: {
       // 外观入口卡（设置页首卡）：样式调整项在二级页 SysAppearanceView
@@ -593,6 +600,10 @@ export default {
     system: {
       title: '系统设置',
       preventSleep: '防止系统休眠',
+      closeBehavior: '关闭主窗口时',
+      closeBehaviorAsk: '每次询问',
+      closeBehaviorQuit: '直接退出',
+      closeBehaviorTray: '后台运行',
     },
     // 链路加密（2026-11-04 用户裁决）：策略属于应用，宿主只执行与只读审计。
     linkCrypto: {
