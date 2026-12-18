@@ -265,7 +265,8 @@ const wallDimFill = computed(() => `${(prefs.value.wallDim / 70) * 100}%`)
 
 function setTheme(v: string) {
   settingsStore.settings.ui.theme = v
-  void settingsStore.saveSettings({ ui: settingsStore.settings.ui })
+  // 只回传改动的字段（saveSettings 做深合并）
+  void settingsStore.saveSettings({ ui: { theme: v } })
 }
 function setLanguage(v: string) {
   void i18nStore.setLanguage(v)
@@ -281,7 +282,7 @@ function setFontSize(n: number) {
   setupFontSize()
   if (fontSizeSaveTimer) clearTimeout(fontSizeSaveTimer)
   fontSizeSaveTimer = setTimeout(() => {
-    void settingsStore.saveSettings({ ui: settingsStore.settings.ui })
+    void settingsStore.saveSettings({ ui: { font_size: settingsStore.settings.ui.font_size } })
   }, 250)
 }
 /** 滑杆档位 → 落盘档位 px（索引钳到 [0, 4]，range 输入本身已保证，防御 NaN/越界事件） */
@@ -294,7 +295,9 @@ function toggleAnimations() {
   settingsStore.settings.ui.animations_enabled = !(
     settingsStore.settings.ui.animations_enabled !== false
   )
-  void settingsStore.saveSettings({ ui: settingsStore.settings.ui })
+  void settingsStore.saveSettings({
+    ui: { animations_enabled: settingsStore.settings.ui.animations_enabled },
+  })
 }
 </script>
 

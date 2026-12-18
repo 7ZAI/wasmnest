@@ -17,7 +17,7 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { readFileSync } from 'node:fs'
 import type { Ref } from 'vue'
 
@@ -59,7 +59,11 @@ vi.mock('@/stores/settings', () => ({
   useSettingsStore: () => ({ settings, saveSettings }),
 }))
 vi.mock('@/composables/useTheme', () => ({
-  useTheme: () => ({ isSystemDark: ref(false) }),
+  useTheme: () => ({
+    isSystemDark: ref(false),
+    // 组件统一经 useTheme().isDark 判深浅（与 currentThemeIsDark 同判据）
+    isDark: computed(() => settings.ui.theme === 'dark'),
+  }),
 }))
 vi.mock('@/shell/composables/useShellState', () => ({
   useShellState: () => ({ quickSettingsOpen }),
@@ -130,7 +134,8 @@ describe('Q-4/Q-5 既有磁贴与收面不受影响', () => {
     const wrapper = mount(ShellQuickSettings)
     await tileAt(wrapper, 0).trigger('click')
     expect(settings.ui.theme).toBe('dark')
-    expect(saveSettings).toHaveBeenCalledWith({ ui: settings.ui })
+    // 只回传改动的字段（saveSettings 深合并补齐其余 ui 字段）
+    expect(saveSettings).toHaveBeenCalledWith({ ui: { theme: 'dark' } })
   })
 
   it('关闭按钮把 quickSettingsOpen 置 false', async () => {

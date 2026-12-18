@@ -32,54 +32,44 @@
         </div>
         <div class="appgrid" role="list" :aria-label="t('shell.home.appsTitle')">
           <div
-            v-for="app in apps"
-            :key="app.id"
+            v-for="tile in tiles"
+            :key="tile.id"
             class="appicon"
-            :class="{ 'is-activating': appsStore.isActivating(app.id) }"
+            :class="{ 'is-activating': tile.activating }"
             role="listitem"
             tabindex="0"
-            :aria-busy="appsStore.isActivating(app.id) ? 'true' : undefined"
-            :aria-label="
-              appsStore.isActivating(app.id)
-                ? `${app.name}，${t('shell.apps.loading')}`
-                : `${app.name}，${chipMeta(appsStore.displayStates.value[app.id]).text}`
-            "
-            @click="onTileClick(app.id)"
-            @keydown.enter="onTileClick(app.id)"
-            @pointerdown="lp.down($event, app.id)"
+            :aria-busy="tile.activating ? 'true' : undefined"
+            :aria-label="tile.ariaLabel"
+            @click="onTileClick(tile.id)"
+            @keydown.enter="onTileClick(tile.id)"
+            @pointerdown="lp.down($event, tile.id)"
             @pointermove="lp.move"
             @pointerup="lp.up"
             @pointercancel="lp.cancel"
-            @contextmenu.prevent="onCtx(app, $event)"
+            @contextmenu.prevent="onCtx(tile.id, $event)"
           >
             <span class="glyph-wrap">
               <ShellAppTile
-                :icon="app.icon"
-                :plugin-id="app.id"
-                :icon-file="app.iconFile"
-                :tone="appsStore.tones.value[app.id] ?? 'system'"
+                :icon="tile.icon"
+                :plugin-id="tile.id"
+                :icon-file="tile.iconFile"
+                :tone="tile.tone"
                 :size="64"
                 class="icon-hover"
               />
-              <span v-if="appsStore.displayStates.value[app.id] === 'approval'" class="bdg-approval"
-                >!</span
-              >
+              <span v-if="tile.approval" class="bdg-approval">!</span>
               <!-- 绿点 = 真实运行 + 当前会话（或显式自启）；纯后台实例不画点
                    （判据单表：state.ts#appDotState） -->
-              <span
-                v-else-if="dotStateOf(app)"
-                class="sdot"
-                :class="dotStateOf(app) ?? undefined"
-              ></span>
+              <span v-else-if="tile.dot" class="sdot" :class="tile.dot"></span>
               <!-- 启动中：图块上叠一圈轻量进度环。激活可能包含 WASM 首次编译，
                    不能让点击后长期没有任何界面反馈（视觉状态由 aria-busy 同步）。 -->
-              <span v-if="appsStore.isActivating(app.id)" class="tile-busy" aria-hidden="true">
+              <span v-if="tile.activating" class="tile-busy" aria-hidden="true">
                 <span class="tile-busy-ring"></span>
               </span>
             </span>
-            <span class="nm truncate">{{ app.name }}</span>
+            <span class="nm truncate">{{ tile.name }}</span>
           </div>
-          <div v-if="!apps.length" class="note" style="grid-column: 1 / -1; padding: 14px 2px">
+          <div v-if="!tiles.length" class="note" style="grid-column: 1 / -1; padding: 14px 2px">
             {{ emptyAppsHint }}
           </div>
         </div>
@@ -138,10 +128,10 @@ let homeEntrancePlayed = false
  */
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { SYS_PAGES, appDotState, chipMetaOf } from '../composables/state'
+import { SYS_PAGES, appDotState, chipMetaOf, type AppTone } from '../composables/state'
 import { useLongPress } from '../composables/useLongPress'
 import { useShellState } from '../composables/useShellState'
-import { isServiceKind, useShellApps, type ShellAppEntry } from '../composables/useShellApps'
+import { isServiceKind, useShellApps } from '../composables/useShellApps'
 import ShellIcon from './ShellIcon.vue'
 import ShellAppTile from './ShellAppTile.vue'
 
@@ -185,6 +175,50 @@ const matchedSys = computed(() =>
 
 const apps = filterApps
 
+/**
+ * 主屏图块展示模型：每个应用预计算一次（激活态 / 审批徽标 / 状态点 / chip 文案），
+ * 模板里不再对同一图块反复 `isActivating()` + `displayStates[...]` + `hasAppSession()`
+ * 查找（原先每块每渲染 4~5 次数组/对象查找）。
+ */
+interface HomeTile {
+  id: string
+  name: string
+  icon: string
+  iconFile?: string
+  tone: AppTone | 'system'
+  activating: boolean
+  approval: boolean
+  dot: 'running' | 'degraded' | null
+  ariaLabel: string
+}
+
+const tiles = computed<HomeTile[]>(() => {
+  const displayStates = appsStore.displayStates.value
+  const tones = appsStore.tones.value
+  return apps.value.map((app) => {
+    const activating = appsStore.isActivating(app.id)
+    const displayState = displayStates[app.id] ?? 'dormant'
+    const chip = chipMeta(displayState)
+    const dot = appDotState(displayState, {
+      hasSession: state.hasAppSession(app.id),
+      autostart: app.autostart,
+    })
+    return {
+      id: app.id,
+      name: app.name,
+      icon: app.icon,
+      iconFile: app.iconFile,
+      tone: tones[app.id] ?? 'system',
+      activating,
+      approval: displayState === 'approval',
+      dot,
+      ariaLabel: activating
+        ? `${app.name}，${t('shell.apps.loading')}`
+        : `${app.name}，${chip.text}`,
+    }
+  })
+})
+
 /** 空网格文案：搜索无匹配 → noApps；无搜索但业务应用全被停用 → noneEnabled
     （入口在应用管理可恢复）；连业务应用都没有 → noApps，
     不误报「应用入口已全部停用」。 */
@@ -202,21 +236,10 @@ function chipMeta(st: string): { text: string; cls: string } {
   return meta ? { text: t(meta.textKey), cls: meta.cls } : { text: st, cls: '' }
 }
 
-/**
- * 图标状态点（绿 / 黄）：真实运行 + 当前会话（或显式自启）才返回状态类，
- * 否则 null 不渲染。判据在 state.ts#appDotState（纯函数单测覆盖）。
- */
-function dotStateOf(app: ShellAppEntry): 'running' | 'degraded' | null {
-  return appDotState(appsStore.displayStates.value[app.id] ?? 'dormant', {
-    hasSession: state.hasAppSession(app.id),
-    autostart: app.autostart,
-  })
-}
-
 /** 右键菜单 */
-function onCtx(app: ShellAppEntry, e: MouseEvent) {
+function onCtx(appId: string, e: MouseEvent) {
   lp.cancel() // 右键先行：撤销可能按压中的长按计时，避免菜单打开后计时又触发
-  state.ctxMenu.value = { appId: app.id, x: e.clientX, y: e.clientY }
+  state.ctxMenu.value = { appId, x: e.clientX, y: e.clientY }
 }
 
 /**

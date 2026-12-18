@@ -344,6 +344,8 @@ const busyId = ref<string | null>(null)
  * 这里按 appId 合流在途请求：同一应用只发一轮 preauthorize → activate。
  */
 const activatingIds = ref<string[]>([])
+/** 激活中集合（`isActivating` O(1) 查找；由 activatingIds 派生） */
+const activatingSet = computed<ReadonlySet<string>>(() => new Set(activatingIds.value))
 const activationRuns = new Map<string, Promise<boolean>>()
 /** 外部应用包安装/升级进行中（安装无属主应用，不占 busyId；安装入口据此禁用） */
 const installing = ref(false)
@@ -356,8 +358,13 @@ const installing = ref(false)
  */
 const lastError = ref<string | null>(null)
 
+/** 注册表投影：id → 条目（`appOf` O(1) 查找；随 plugins 重投影刷新） */
+const appById = computed<ReadonlyMap<string, ShellAppEntry>>(
+  () => new Map(plugins.value.map((a) => [a.id, a])),
+)
+
 function appOf(id: string): ShellAppEntry | undefined {
-  return plugins.value.find((a) => a.id === id)
+  return appById.value.get(id)
 }
 
 /** 在途清单请求（single-flight；并发入口共享同一次往返，且调用方都拿到真实结果） */
@@ -570,7 +577,7 @@ async function activate(appId: string): Promise<boolean> {
 
 /** 该应用当前是否在激活中（主屏图块据此显示启动态、拒绝重复点击） */
 function isActivating(appId: string): boolean {
-  return activatingIds.value.includes(appId)
+  return activatingSet.value.has(appId)
 }
 
 /** 关闭应用：deactivate（**真停用**；持久化停用态，下次 boot 不复活） */
@@ -692,29 +699,32 @@ const approvalApps = computed<ShellAppEntry[]>(() =>
   plugins.value.filter((a) => a.state === 'approval'),
 )
 
+/** 壳应用面单例（同上：状态本身是模块级，返回对象固定一份，避免每次 setup 重建） */
+const shellApps = {
+  plugins,
+  loading,
+  listReady,
+  busyId,
+  activatingIds,
+  isActivating,
+  installing,
+  lastError,
+  appOf,
+  load,
+  refresh,
+  displayStates,
+  tones,
+  approvalApps,
+  activate,
+  deactivate,
+  approve,
+  uninstall,
+  installFromZip,
+  setEnabled,
+  setAutostart,
+  isRunning,
+}
+
 export function useShellApps() {
-  return {
-    plugins,
-    loading,
-    listReady,
-    busyId,
-    activatingIds,
-    isActivating,
-    installing,
-    lastError,
-    appOf,
-    load,
-    refresh,
-    displayStates,
-    tones,
-    approvalApps,
-    activate,
-    deactivate,
-    approve,
-    uninstall,
-    installFromZip,
-    setEnabled,
-    setAutostart,
-    isRunning,
-  }
+  return shellApps
 }

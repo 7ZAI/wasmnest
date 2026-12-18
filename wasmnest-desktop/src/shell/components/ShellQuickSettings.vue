@@ -134,33 +134,32 @@ const { t } = useI18n()
 const state = useShellState()
 const settingsStore = useSettingsStore()
 const { prefs } = useShellSettings()
-const { isSystemDark } = useTheme()
+/** 当前生效暗色：与工具栏 / 快捷键共用 `useTheme().isDark` 唯一判据 */
+const { isDark } = useTheme()
 const { activeEntry, enabled: overlayEnabled, setEnabled: setOverlayEnabled } = useShellOverlays()
 
 const open = computed(() => state.quickSettingsOpen.value)
 
-const isDark = computed(() =>
-  settingsStore.settings.ui.theme === 'dark'
-    ? true
-    : settingsStore.settings.ui.theme === 'light'
-      ? false
-      : isSystemDark.value,
-)
 const animationsEnabled = computed(() => settingsStore.settings.ui.animations_enabled !== false)
 const preventSleep = computed(() => settingsStore.settings.network.prevent_sleep ?? false)
 const floatingNav = computed(() => prefs.value.floatingNav === true)
 
 function toggleTheme() {
   settingsStore.settings.ui.theme = isDark.value ? 'light' : 'dark'
-  void settingsStore.saveSettings({ ui: settingsStore.settings.ui })
+  // 只回传改动的字段（saveSettings 做深合并）；useTheme watch 会即时应用
+  void settingsStore.saveSettings({ ui: { theme: settingsStore.settings.ui.theme } })
 }
 function toggleAnimations() {
   settingsStore.settings.ui.animations_enabled = !animationsEnabled.value
-  void settingsStore.saveSettings({ ui: settingsStore.settings.ui })
+  void settingsStore.saveSettings({
+    ui: { animations_enabled: settingsStore.settings.ui.animations_enabled },
+  })
 }
 function togglePreventSleep() {
   settingsStore.settings.network.prevent_sleep = !preventSleep.value
-  void settingsStore.saveSettings({ network: settingsStore.settings.network })
+  void settingsStore.saveSettings({
+    network: { prevent_sleep: settingsStore.settings.network.prevent_sleep },
+  })
 }
 function toggleFloatingNav() {
   // 壳偏好：deep watch 已在 useShellSettings 内写穿 localStorage，这里只改值

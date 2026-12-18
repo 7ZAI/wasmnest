@@ -152,15 +152,29 @@ function readShortcuts(raw: unknown): ShellUiPrefs['shortcuts'] {
   return Object.keys(out).length > 0 ? out : undefined
 }
 
-// 持久化（写穿）：值变化即存盘，异常静默回落（UI 偏好丢失可接受，不打断主流程）
+// 持久化（写穿）：值变化后合帧写入（100ms 防抖），异常静默回落（UI 偏好丢失可接受）。
+// 拖动壁纸遮罩滑杆 / 悬浮导航方向键步进等连续输入原先每步都 `JSON.stringify`
+// 整表并同步写 localStorage（主线程阻塞），这里合并到一次写入。
+let saveTimer: ReturnType<typeof setTimeout> | null = null
+let lastSerialized: string | null = null
+
+function writePrefs(): void {
+  saveTimer = null
+  try {
+    const json = JSON.stringify(prefs.value)
+    if (json === lastSerialized) return
+    lastSerialized = json
+    localStorage.setItem(STORAGE_KEY, json)
+  } catch {
+    /* localStorage 不可用（隐私模式等）时忽略——偏好仅本次会话生效 */
+  }
+}
+
 watch(
   prefs,
-  (v) => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(v))
-    } catch {
-      /* localStorage 不可用（隐私模式等）时忽略——偏好仅本次会话生效 */
-    }
+  () => {
+    if (saveTimer) clearTimeout(saveTimer)
+    saveTimer = setTimeout(writePrefs, 100)
   },
   { deep: true },
 )

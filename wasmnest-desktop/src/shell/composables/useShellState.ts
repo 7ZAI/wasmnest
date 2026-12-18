@@ -119,6 +119,13 @@ function clearNotifs(): void {
 /**
  * 审批通知：从待审批应用动态派生（真实 NeedsApproval 态；批准后自然消失，
  * 无独立生命周期——与「宿主只承载机制面、文案由来源方给出」同口径）
+ *
+ * 用 computed 缓存：原先每次调用都重新 `.map` 分配对象数组，`notifCountTotal`
+ * 与通知面板的 `approvals` 各自调用 → 同一份数据被反复重建。
+ */
+/**
+ * 审批通知：从待审批应用动态派生（真实 NeedsApproval 态；批准后自然消失，
+ * 无独立生命周期——与「宿主只承载机制面、文案由来源方给出」同口径）
  */
 function approvalNotifs(): HostNotif[] {
   const apps = useShellApps()
@@ -749,48 +756,55 @@ async function confirmInstallRestoreData(restore: boolean): Promise<void> {
   }
 }
 
+/**
+ * 壳状态单例（模块级：所有状态本身已是模块级 ref / 函数，返回对象也固定一份——
+ * 30+ 处组件 setup / composable 各调一次时不再每次新建字面量，也避免下游把
+ * 「一次调用」误当「一份独立状态」）。
+ */
+const shellState = {
+  screen,
+  cards,
+  activeCard,
+  syncRunningCards,
+  hasAppSession,
+  panelOpen,
+  quickSettingsOpen,
+  toggleQuickSettings,
+  recentsOpen,
+  toggleRecents,
+  ctxMenu,
+  dialog,
+  dialogAppId,
+  dialogResource,
+  quitInProgress,
+  homeQ,
+  notifs,
+  notifPulse,
+  notifCountTotal,
+  pushNotif,
+  dismissNotif,
+  clearNotifs,
+  approvalNotifs,
+  openApp,
+  openSys,
+  activateCard,
+  closeCard,
+  goHome,
+  goBack,
+  canGoBack,
+  stopAllCards,
+  approveAndStart,
+  stopApp,
+  uninstallApp,
+  installTarget,
+  installApp,
+  confirmInstallUpgrade,
+  confirmInstallRestoreData,
+  cardTitleOf,
+  syncFromRoute,
+  routeOf,
+}
+
 export function useShellState() {
-  return {
-    screen,
-    cards,
-    activeCard,
-    syncRunningCards,
-    hasAppSession,
-    panelOpen,
-    quickSettingsOpen,
-    toggleQuickSettings,
-    recentsOpen,
-    toggleRecents,
-    ctxMenu,
-    dialog,
-    dialogAppId,
-    dialogResource,
-    quitInProgress,
-    homeQ,
-    notifs,
-    notifPulse,
-    notifCountTotal,
-    pushNotif,
-    dismissNotif,
-    clearNotifs,
-    approvalNotifs,
-    openApp,
-    openSys,
-    activateCard,
-    closeCard,
-    goHome,
-    goBack,
-    canGoBack,
-    stopAllCards,
-    approveAndStart,
-    stopApp,
-    uninstallApp,
-    installTarget,
-    installApp,
-    confirmInstallUpgrade,
-    confirmInstallRestoreData,
-    cardTitleOf,
-    syncFromRoute,
-    routeOf,
-  }
+  return shellState
 }

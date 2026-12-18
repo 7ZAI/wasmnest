@@ -97,11 +97,13 @@ describe('floatingNav 读取', () => {
 
 describe('floatingNav 写穿', () => {
   it('should_persistToStorage_when_prefsMutated', async () => {
+    vi.useFakeTimers()
     const prefs = await loadPrefs()
 
     prefs.value.floatingNav = true
     prefs.value.floatingNavPos = { x: 0.9, y: 0.1 }
-    await Promise.resolve()
+    // 写穿有 100ms 防抖（连续拖拽 / 步进合并成一次写入）：推进定时器后落盘
+    await vi.advanceTimersByTimeAsync(150)
 
     const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') as {
       floatingNav?: boolean
@@ -109,6 +111,7 @@ describe('floatingNav 写穿', () => {
     }
     expect(stored.floatingNav).toBe(true)
     expect(stored.floatingNavPos).toEqual({ x: 0.9, y: 0.1 })
+    vi.useRealTimers()
   })
 })
 

@@ -32,16 +32,30 @@ export const FLUSH_THRESHOLD = 50
 /** 定时发送间隔（毫秒），保证低频日志也能及时落盘 */
 export const FLUSH_INTERVAL_MS = 400
 
+/**
+ * 单条日志参数序列化后的长度上限（字符）。
+ *
+ * release 下 `error/warn` 会攒批经 IPC 落盘；`logger.error(..., e)` 传的多是
+ * Tauri 错误信封（含 params），若不截断，大对象会被同步 `JSON.stringify` 卡住
+ * 主线程并整包发进日志。截断后仍保留前缀特征，排障够用。
+ */
+const MAX_ARG_CHARS = 4096
+
+/** 超长截断（保留前缀 + 省略标记，避免 JSON 结构看起来被写坏） */
+function truncate(text: string): string {
+  return text.length > MAX_ARG_CHARS ? `${text.slice(0, MAX_ARG_CHARS)}…[truncated]` : text
+}
+
 /** 将单个日志参数序列化为文本：Error 取 stack，对象尝试 JSON，其余 String 化 */
 function stringifyArg(arg: unknown): string {
   if (arg instanceof Error) {
     // stack 比 message 信息全（含调用栈），AI agent 排查更有效
-    return arg.stack || arg.message
+    return truncate(arg.stack || arg.message)
   }
   if (typeof arg === 'object' && arg !== null) {
     try {
       const json = JSON.stringify(arg)
-      return json ?? String(arg)
+      return truncate(json ?? String(arg))
     } catch {
       // 循环引用等无法直接 JSON 化：用 visited-set replacer 保留字段可读性
       const seen = new WeakSet<object>()
@@ -53,19 +67,20 @@ function stringifyArg(arg: unknown): string {
           }
           return value
         })
-        return json ?? String(arg)
+        return truncate(json ?? String(arg))
       } catch {
-        return String(arg)
+        return truncate(String(arg))
       }
     }
   }
   if (arg === undefined) return 'undefined'
-  return String(arg)
+  return truncate(String(arg))
 }
 
-/** 将多参数拼接为单条文本（落盘后可直接 grep） */
+/** 将多参数拼接为单条文本（落盘后可直接 grep）；整体再封顶一次，防参数堆积 */
 export function formatLogArgs(args: unknown[]): string {
-  return args.map(stringifyArg).join(' ')
+  const joined = args.map(stringifyArg).join(' ')
+  return joined.length > MAX_ARG_CHARS * 4 ? `${joined.slice(0, MAX_ARG_CHARS * 4)}…[truncated]` : joined
 }
 
 /** 批量转发状态（仅 dev 建立，release 不触碰） */

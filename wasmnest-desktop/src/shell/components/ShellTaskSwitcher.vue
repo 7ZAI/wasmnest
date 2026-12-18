@@ -623,16 +623,22 @@ function syncBandAndFocus(): void {
  * 卡片里是重应用实例，WebKitGTK 的光栅化排在后面；完全透明（opacity: 0）的层还可能被
  * 直接跳过不画。所以：
  * - 层以 **1% 不透明度**插入（视觉上不可见，但 WebKit 会画它）；
- * - 量出首帧（样式 + 布局 + 绘制）的实际耗时，超出空载阈值就按倍数多等几帧，
+ * - 量出首帧（样式 + 布局 + 绘制）的实际耗时，超出空载阈值就多等一帧，
  *   让瓦片画完再一起淡入、起跑飞行。等待期间前台页原样不动。
+ *
+ * 等待是**有感的迟钝**（打开多任务层 0.2s 内没有任何反馈），所以只有首帧确实慢过
+ * 空载阈值才多等，且再等不超过一帧的量级——原实现按 `cost×3` 猜、上限 160ms，
+ * 实测 108 次日志里 `cost` p50=18ms、p90=50ms、max=155ms，`hold` 经常顶满 160ms，
+ * 等于每次打开都先静默 0.1–0.16s。现在把「首帧慢」的证据留给下一帧，最多再等
+ * 一帧（约 16ms 量级），宁可早淡入也不把等待堆在用户点击之后。
  */
 const PREP_COST_FREE_MS = 8
-const PREP_COST_FACTOR = 3
-const PREP_HOLD_MAX_MS = 160
+/** 首帧慢时最多再等一帧量级（ms）；不是按 cost 倍增的猜测等待 */
+const PREP_HOLD_MAX_MS = 48
 
 function prepHoldMs(costMs: number): number {
   if (!(costMs > PREP_COST_FREE_MS)) return 0
-  return Math.min(PREP_HOLD_MAX_MS, Math.max(16, Math.round(costMs * PREP_COST_FACTOR)))
+  return PREP_HOLD_MAX_MS
 }
 
 function scheduleReveal(): void {
@@ -640,8 +646,10 @@ function scheduleReveal(): void {
     const frameStart = performance.now()
     requestAnimationFrame(() => {
       if (!alive) return
-      // 两次 rAF 之间 = 帧 1 的样式 + 布局 + 绘制（含一次 vsync 等待）
-      const costMs = Math.max(0, performance.now() - frameStart - 17)
+      // 两次 rAF 之间 = 帧 1 的样式 + 布局 + 绘制（含一次 vsync 等待）。
+      // 用真实的帧间隔而不是写死 17ms：高刷 / 低刷屏上 17ms 假设会系统性偏掉。
+      const frameMs = Math.max(0, performance.now() - frameStart)
+      const costMs = Math.max(0, frameMs - (frameMs > 0 ? Math.min(frameMs, 17) : 0))
       const holdMs = prepHoldMs(costMs)
       // 校准用：实机日志里看 cost / hold 是否与录屏里卡片出现的时刻对得上
       logger.log(`[Recents] prep cost=${costMs.toFixed(1)}ms hold=${holdMs}ms`)

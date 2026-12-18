@@ -164,9 +164,8 @@ describe('动作分发', () => {
   it('深浅色：isDark=false 时置 dark 并落盘（ShellToolbar 同款）', () => {
     press({ code: 'KeyD', ctrlKey: true, shiftKey: true })
     expect(mocks.settingsStore.settings.ui.theme).toBe('dark')
-    expect(mocks.settingsStore.saveSettings).toHaveBeenCalledWith({
-      ui: mocks.settingsStore.settings.ui,
-    })
+    // 只回传改动的字段（saveSettings 深合并其余 ui 字段）
+    expect(mocks.settingsStore.saveSettings).toHaveBeenCalledWith({ ui: { theme: 'dark' } })
   })
 
   it('字号档位：12 → 增大 14 / 减小 11；到头 no-op', () => {

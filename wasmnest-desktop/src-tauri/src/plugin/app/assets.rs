@@ -82,7 +82,13 @@ pub async fn plugin_get_asset_text(app: AppHandle, app_id: String, file: String)
     }
     let dir = resolve_app_dir(&app, Some(&app_id)).await?;
     let path = dir.join(&file);
-    let bytes = std::fs::read(&path)
+    // 同步读盘搬 `spawn_blocking`：该命令在主屏图标 / facet 扫描时会被并发调用
+    // （随包应用 × icon + plugin.json），直接 `std::fs::read` 会占住 async worker，
+    // 让后续 IPC 排队（首屏 / 清单刷新可见的卡顿来源）。
+    let read_path = path.clone();
+    let bytes = tokio::task::spawn_blocking(move || std::fs::read(&read_path))
+        .await
+        .map_err(|e| crate::AppError::Plugin(format!("app asset read task failed: {file} ({e})")))?
         .map_err(|e| crate::AppError::Plugin(format!("app asset unreadable: {} ({e})", path.display())))?;
     if bytes.len() > MAX_TEXT_ASSET_BYTES {
         return Err(crate::AppError::Plugin(format!(

@@ -124,7 +124,8 @@ export function useShellShortcuts() {
         // ShellToolbar.toggleTheme 同款（currentThemeIsDark 处理 system 档）
         const settingsStore = useSettingsStore()
         settingsStore.settings.ui.theme = currentThemeIsDark() ? 'light' : 'dark'
-        void settingsStore.saveSettings({ ui: settingsStore.settings.ui })
+        // 只回传改动的字段（saveSettings 做深合并），不把整表对象再传一遍
+        void settingsStore.saveSettings({ ui: { theme: settingsStore.settings.ui.theme } })
         return
       }
       case 'font.increase':
@@ -136,7 +137,7 @@ export function useShellShortcuts() {
         if (next < 0 || next >= FONT_SIZE_LEVELS.length) return
         settingsStore.settings.ui.font_size = FONT_SIZE_LEVELS[next].px
         applyCurrentFontSize()
-        void settingsStore.saveSettings({ ui: settingsStore.settings.ui })
+        void settingsStore.saveSettings({ ui: { font_size: settingsStore.settings.ui.font_size } })
         return
       }
     }

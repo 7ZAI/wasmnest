@@ -40,6 +40,9 @@ export interface ManifestFacets {
 
 const cache = new Map<string, Promise<ManifestFacets | null>>()
 
+/** 单应用在途读取（按 appId 合流）：同一次清单刷新里多个消费方并发取同一 app 只发一次 IPC */
+const inflight = new Map<string, Promise<ManifestFacets | null>>()
+
 function asString(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() !== '' ? value : undefined
 }
@@ -102,6 +105,8 @@ function parseFacets(raw: unknown): ManifestFacets {
 export function loadManifestFacets(appId: string): Promise<ManifestFacets | null> {
   const cached = cache.get(appId)
   if (cached) return cached
+  const running = inflight.get(appId)
+  if (running) return running
   const pending = (async () => {
     try {
       const text = await invoke<string>('plugin_get_asset_text', { appId, file: 'plugin.json' })
@@ -111,15 +116,34 @@ export function loadManifestFacets(appId: string): Promise<ManifestFacets | null
       return null
     }
   })()
+  inflight.set(appId, pending)
   cache.set(appId, pending)
   void pending.then((facets) => {
+    // 失败不缓存（下次可重试）；成功留在 cache
     if (!facets && cache.get(appId) === pending) cache.delete(appId)
+    if (inflight.get(appId) === pending) inflight.delete(appId)
   })
   return pending
 }
 
+/**
+ * 批量预取一批应用的 facet（清单落地后一次铺开）。
+ *
+ * 多个壳消费方（浮层 / 全局入口 / 应用设置面板）都在清单变化时扫描全部应用，
+ * 各自 `Promise.all(loadManifestFacets)` 会让同一个 appId 并发重复请求；
+ * 这里收口成单一入口并借助在途合流 / 缓存，重复调用无额外 IPC。
+ */
+export function prefetchManifestFacets(appIds: readonly string[]): Promise<void> {
+  return Promise.all(appIds.map((appId) => loadManifestFacets(appId))).then(() => undefined)
+}
+
 /** 清掉缓存（应用升级 / 重装后调用；正常情况下进程内产物不变） */
 export function invalidateManifestFacets(appId?: string): void {
-  if (appId) cache.delete(appId)
-  else cache.clear()
+  if (appId) {
+    cache.delete(appId)
+    inflight.delete(appId)
+  } else {
+    cache.clear()
+    inflight.clear()
+  }
 }
